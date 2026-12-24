@@ -46,7 +46,7 @@ jobs:
         run: npm run test:core
 
       - name: Build Windows NSIS installer
-        run: npm run build
+        run: npm run build -- --publish never
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
