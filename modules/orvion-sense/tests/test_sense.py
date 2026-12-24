@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Tests unitaires pour Orvion Sense (sans télécharger de modèles lourds)."""
+
+from __future__ import annotations
+
+import io
+import os
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from orvion_sense.config import SenseConfig, load_config, save_config
+from orvion_sense.vision import MotionDetector, prepare_vision_data_url
+from orvion_sense.voices import FRENCH_PIPER_VOICES, list_voices_with_status
+
+
+def _make_png(color: tuple[int, int, int]) -> bytes:
+    img = Image.new("RGB", (64, 48), color=color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_config_forces_localhost(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg = SenseConfig(host="0.0.0.0", port=8791, llm_api_key="secret-demo")
+    save_config(cfg, cfg_file)
+    loaded = load_config(cfg_file)
+    assert loaded.host == "127.0.0.1"
+    assert loaded.port == 8791
+    public = loaded.to_public_dict()
+    assert "llm_api_key" not in public
+    assert public["llm_api_key_configured"] is True
+
+
+def test_voice_catalog_all_free_licenses(tmp_path: Path) -> None:
+    voices = list_voices_with_status(tmp_path)
+    assert len(voices) == len(FRENCH_PIPER_VOICES) == 4
+    for v in voices:
+        assert "noncommercial" not in v["license"].lower()
+        assert "nc" not in v["license"].lower().split()
+        assert v["installed"] is False
+
+
+def test_motion_detector_and_vision_prep() -> None:
+    det = MotionDetector(threshold=0.05)
+    black = _make_png((0, 0, 0))
+    white = _make_png((255, 255, 255))
+
+    first = det.analyze(black)
+    assert first["motion"] is False
+    assert first["initialized"] is True
+
+    same = det.analyze(black)
+    assert same["motion"] is False
+    assert same["score"] == 0.0
+
+    moved = det.analyze(white)
+    assert moved["motion"] is True
+    assert moved["score"] > 0.9
+
+    data_url = prepare_vision_data_url(white, max_side=32)
+    assert data_url.startswith("data:image/jpeg;base64,")
+
+
+def test_fastapi_endpoints_and_host_guard(tmp_path: Path) -> None:
+    os.environ["ORVION_SENSE_MODELS_DIR"] = str(tmp_path / "models")
+    from orvion_sense.server import app
+
+    client = TestClient(app)
+
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    body = r_health.json()
+    assert body["ok"] is True
+    assert body["service"] == "orvion-sense"
+    assert body["license"] == "GPL-3.0-only"
+
+    r_voices = client.get("/api/voices")
+    assert r_voices.status_code == 200
+    assert len(r_voices.json()["voices"]) == 4
+
+    r_motion = client.post(
+        "/api/vision/motion",
+        files={"image": ("f.png", _make_png((10, 10, 10)), "image/png")},
+    )
+    assert r_motion.status_code == 200
+    assert r_motion.json()["ok"] is True
+
+    r_evil = client.get("/health", headers={"host": "evil.example.com"})
+    assert r_evil.status_code == 403
+
+    r_mirror = client.get("/")
+    assert r_mirror.status_code == 200
+    assert "Orvion Sense" in r_mirror.text
+
+
+def test_tts_missing_voice_returns_409(tmp_path: Path) -> None:
+    from orvion_sense import server
+
+    server.models_path = tmp_path
+    server.tts_engine.models_dir = tmp_path
+    client = TestClient(server.app)
+    resp = client.post("/api/tts", json={"text": "Bonjour Orvion", "voice": "fr_FR-siwis-medium"})
+    assert resp.status_code == 409
+
+
+def test_web_search_trigger_and_offline_guard() -> None:
+    from orvion_sense import server
+    from orvion_sense.search import format_search_context, should_trigger_web_search
+
+    assert should_trigger_web_search("Cherche les dernières actualités sur Python") is True
+    assert should_trigger_web_search("Quelle est la météo aujourd'hui ?") is True
+    assert should_trigger_web_search("Explique-moi une boucle for") is False
+
+    ctx = format_search_context(
+        "test",
+        [{"title": "Exemple", "url": "https://example.com", "snippet": "Extrait factuel"}],
+    )
+    assert "<web_results>" in ctx
+    assert "https://example.com" in ctx
+
+    prev = server.cfg.offline_strict
+    try:
+        server.cfg.offline_strict = True
+        client = TestClient(server.app)
+        resp = client.post("/api/search", json={"query": "python"})
+        assert resp.status_code == 403
+    finally:
+        server.cfg.offline_strict = prev

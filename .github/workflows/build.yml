@@ -1,0 +1,96 @@
+name: CI & Build Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Syntax check all JS files
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path src,scripts -Recurse -Filter "*.js" | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Run core unit tests
+        run: npm run test:core
+
+      - name: Build Windows NSIS installer
+        run: npm run build
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem -Path dist -Filter "*.exe" | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          if (Test-Path "docs/Guide-Utilisation-Orvion.pdf") {
+            $pdfHash = (Get-FileHash -Algorithm SHA256 "docs/Guide-Utilisation-Orvion.pdf").Hash.ToLower()
+            $lines += "$pdfHash  Guide-Utilisation-Orvion.pdf"
+          }
+          [System.IO.File]::WriteAllLines("dist/SHA256SUMS.txt", $lines, (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Upload installer & checksums artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvion-windows-installer
+          path: |
+            dist/*.exe
+            dist/SHA256SUMS.txt
+            docs/Guide-Utilisation-Orvion.pdf
+
+  publish-release:
+    needs: verify-and-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: orvion-windows-installer
+          path: release-assets
+
+      - name: Publish GitHub Release on tag
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/*.exe
+            release-assets/SHA256SUMS.txt
+            release-assets/Guide-Utilisation-Orvion.pdf
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

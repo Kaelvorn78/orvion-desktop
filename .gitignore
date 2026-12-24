@@ -1,0 +1,41 @@
+# Dépendances & builds
+node_modules/
+dist/
+*.blockmap
+*.exe
+
+# Fichiers sensibles & données locales (ne jamais versionner)
+.env
+.env.*
+*.bak
+*.log
+vault.json
+chats.json
+config.json
+briefing_config.json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.safetensors
+*.gguf
+*.strata
+*.onnx
+*.bin
+*.pth
+*.pt
+*.whl
+*.part
+
+# Python / Orvion Sense (ne jamais versionner venv ni caches ni audio temporaire)
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.wav
+
+# Système & éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

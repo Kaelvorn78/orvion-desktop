@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orvion v2.2</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
+        <div>
+          <div class="brand-title">Orvion</div>
+          <div class="brand-sub" id="sidebar-tier">v2.0 · Analyse…</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="dashboard">Tableau de bord</button>
+        <button class="nav-btn" data-tab="models">Modèles &amp; Matériel</button>
+        <button class="nav-btn" data-tab="voice">Voix &amp; Style</button>
+        <button class="nav-btn" data-tab="chat">Chat IA</button>
+        <button class="nav-btn" data-tab="briefing">Telegram &amp; Calendriers</button>
+        <button class="nav-btn" data-tab="logs">Journaux &amp; Diagnostic</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-row">
+          <button id="btn-cmd-palette" class="btn btn-sm btn-ghost" style="width:100%">Commandes (Ctrl+K)</button>
+        </div>
+        <label class="switch-inline small muted" style="margin:8px 0">
+          <input type="checkbox" id="toggle-simple-mode" />
+          <span>Mode simple</span>
+        </label>
+        <div class="mini-status" id="global-status">Vérification…</div>
+        <div class="mini-time" id="last-update">—</div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- TAB: DASHBOARD -->
+      <section id="tab-dashboard" class="tab active">
+        <header class="page-header">
+          <div>
+            <h1>Tableau de bord</h1>
+            <p class="muted">Pilotez votre LLM local, Telegram, la voix et la vision — adapté automatiquement à votre PC.</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-mode-max" class="btn btn-primary">Mode IA Max</button>
+            <button id="btn-mode-game" class="btn btn-warn">Mode Jeu (Libérer VRAM)</button>
+            <button id="btn-mode-desk" class="btn btn-ghost">Mode Bureau</button>
+            <button id="btn-stop-all" class="btn btn-danger">Tout arrêter</button>
+            <button id="btn-refresh" class="btn btn-ghost">Actualiser</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">Mémoire GPU (VRAM)</div>
+            <div class="kpi-value" id="gpu-vram">—</div>
+            <div class="progress"><div class="progress-bar" id="gpu-bar"></div></div>
+            <div class="kpi-sub" id="gpu-name">—</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">RAM / Disque libre</div>
+            <div class="kpi-value" id="ram-info">—</div>
+            <div class="kpi-sub" id="disk-info">—</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Vitesse &amp; Démarrage auto</div>
+            <div class="toggle-row">
+              <span id="strata-speed" class="kpi-value">—</span>
+              <label class="switch" title="Démarrer automatiquement à l'ouverture de Windows">
+                <input type="checkbox" id="toggle-autostart" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="kpi-sub" id="autostart-label">tokens/s · auto Windows</div>
+          </div>
+        </div>
+
+        <h2 class="section-title">Services locaux</h2>
+        <div class="services-grid">
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
+                <div class="service-name">Strata (LLM hybride)</div>
+                <div class="service-endpoint">127.0.0.1:8080/v1</div>
+              </div>
+              <span class="badge" id="badge-strata">—</span>
+            </div>
+            <div class="service-detail" id="detail-strata">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="strata" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="strata" data-act="stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8080">Ouvrir</button>
+            </div>
+          </div>
+
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
+                <div class="service-name">Hermes Telegram</div>
+                <div class="service-endpoint">Passerelle mobile + briefing</div>
+              </div>
+              <span class="badge" id="badge-hermes">—</span>
+            </div>
+            <div class="service-detail" id="detail-hermes">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="hermes" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="hermes" data-act="stop">Arrêter</button>
+            </div>
+          </div>
+
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
+                <div class="service-name">Localive (Voix &amp; Écoute)</div>
+                <div class="service-endpoint">127.0.0.1:8787/v1</div>
+              </div>
+              <span class="badge" id="badge-localive">—</span>
+            </div>
+            <div class="service-detail" id="detail-localive">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="localive" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="localive" data-act="stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8787">Admin</button>
+            </div>
+          </div>
+
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
+                <div class="service-name">Cornelius (Miroir &amp; Vision)</div>
+                <div class="service-endpoint">127.0.0.1:3000</div>
+              </div>
+              <span class="badge" id="badge-cornelius">—</span>
+            </div>
+            <div class="service-detail" id="detail-cornelius">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="cornelius" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="cornelius" data-act="stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:3000">Ouvrir</button>
+            </div>
+          </div>
+
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
+                <div class="service-name">Orvion Sense (GPLv3)</div>
+                <div class="service-endpoint">127.0.0.1:8790 · Whisper + Piper + Miroir</div>
+              </div>
+              <span class="badge" id="badge-orvion-sense">—</span>
+            </div>
+            <div class="service-detail" id="detail-orvion-sense">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790">Ouvrir Miroir</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-title">Caméra &amp; Microphone</h3>
+            <div id="hw-summary" class="hw-list">Vérification…</div>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Actions rapides</h3>
+            <div class="quick-apps">
+              <button class="btn btn-ghost" id="btn-run-doctor-dash">Tout tester (Doctor)</button>
+              <button class="btn btn-ghost" id="btn-open-wizard">Assistant d'installation</button>
+              <button class="btn btn-ghost" id="btn-open-strata-desktop">Strata Desktop</button>
+              <button class="btn btn-ghost" id="btn-open-openwork">OpenWork Cloud</button>
+            </div>
+          </div>
+        </div>
+        <div class="card expert-only" id="local-security-badge">
+          <div class="settings-row">
+            <span><strong>Confidentialité locale :</strong> tous les services écoutent sur <code>127.0.0.1</code> uniquement (aucun port exposé au Wi-Fi/Internet).</span>
+            <label class="switch-inline"><input type="checkbox" id="toggle-watchdog" /><span>Auto-relance (Watchdog)</span></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MODELS & HARDWARE -->
+      <section id="tab-models" class="tab">
+        <header class="page-header">
+          <div>
+            <h1>Modèles &amp; Adaptation matérielle</h1>
+            <p class="muted">Recommandations calculées automatiquement selon votre GPU, VRAM, RAM et disque.</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-install-ollama" class="btn btn-ghost">Installer Ollama</button>
+            <button id="btn-rescan-hw" class="btn btn-primary">Analyser mon PC</button>
+          </div>
+        </header>
+
+        <div class="card hw-banner" id="hw-banner">Analyse matérielle en cours…</div>
+
+        <div class="filter-row">
+          <label class="muted">Filtrer :</label>
+          <select id="model-filter" class="select">
+            <option value="all">Tous les modèles</option>
+            <option value="usable">Compatibles uniquement (Optimal / Fluide)</option>
+            <option value="uncensored">Non censurés uniquement</option>
+            <option value="installed">Déjà installés</option>
+          </select>
+          <button id="btn-strata-dl-cancel" class="btn btn-sm btn-danger hidden">Pause téléchargement</button>
+          <span class="muted" id="pull-status"></span>
+        </div>
+        <div id="strata-dl-bar-wrap" class="progress hidden"><div class="progress-bar" id="strata-dl-bar"></div></div>
+
+        <div id="catalog-grid" class="catalog-grid"></div>
+
+        <div class="card">
+          <h3 class="card-title">Serveur externe / API personnalisée (LM Studio, OpenRouter, vLLM, autre PC)</h3>
+          <div class="form-row">
+            <input type="text" id="custom-url" class="input" placeholder="http://127.0.0.1:1234/v1" />
+            <input type="text" id="custom-model" class="input" placeholder="Identifiant du modèle (optionnel)" />
+            <button id="btn-apply-custom" class="btn btn-primary">Utiliser cette API</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: VOICES & STYLE -->
+      <section id="tab-voice" class="tab">
+        <header class="page-header">
+          <div>
+            <h1>Voix &amp; Style de l'agent</h1>
+            <p class="muted">Choisissez parmi 15 voix françaises Phonon et définissez la personnalité (synchronisée sur Chat IA, Hermes Telegram et Cornelius).</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-save-voice-style" class="btn btn-primary">Appliquer partout</button>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-title">Voix de l'assistant (Phonon 40M FR · Localive)</h3>
+            <div class="field">
+              <label>Voix par défaut</label>
+              <select id="voice-default-gender" class="select">
+                <option value="female">Voix féminine</option>
+                <option value="male">Voix masculine</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Phrase d'attente naturelle (après 2 s)</label>
+              <label class="switch-inline">
+                <input type="checkbox" id="voice-wait-notice" />
+                <span>Dire une courte phrase d'attente quand la réponse prend plus de 2 s</span>
+              </label>
+            </div>
+            <div class="field">
+              <label>Voix personnalisée (.safetensors — optionnel)</label>
+              <div class="form-row">
+                <input type="text" id="voice-custom-file" class="input" placeholder="Aucune (catalogue intégré)" readonly />
+                <button id="btn-pick-voice-file" class="btn btn-ghost btn-sm">Choisir…</button>
+                <button id="btn-clear-voice-file" class="btn btn-ghost btn-sm">Effacer</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Tester une voix (aperçu audio hors-ligne)</label>
+              <div class="form-row">
+                <input type="text" id="voice-sample-text" class="input" value="Bonjour ! Je suis ton assistant IA local, prêt à t'aider." />
+                <button id="btn-preview-voice" class="btn btn-primary btn-sm">Écouter</button>
+              </div>
+              <audio id="voice-audio-player" controls class="audio-player hidden"></audio>
+              <div class="muted small mt8" id="voice-preview-status"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Style &amp; Personnalité</h3>
+            <div class="two-col">
+              <div class="field">
+                <label>Langue</label>
+                <select id="style-language" class="select">
+                  <option value="fr">Français</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Adresse</label>
+                <select id="style-address" class="select">
+                  <option value="tu">Tutoiement</option>
+                  <option value="vous">Vouvoiement</option>
+                </select>
+              </div>
+            </div>
+            <div id="style-grid" class="style-grid"></div>
+            <div class="field mt8">
+              <label>Consignes supplémentaires ou style personnalisé</label>
+              <textarea id="style-custom-prompt" rows="3" placeholder="Ex. Donne toujours un exemple concret, reste bref à l'oral…"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Test en direct : Caméra &amp; Microphone</h3>
+          <div class="two-col">
+            <div>
+              <div class="service-actions" style="margin-bottom:8px">
+                <button id="btn-test-av-start" class="btn btn-primary btn-sm">Démarrer le test micro / cam</button>
+                <button id="btn-test-av-stop" class="btn btn-ghost btn-sm">Arrêter</button>
+              </div>
+              <canvas id="mic-meter" width="380" height="28" class="mic-meter"></canvas>
+              <div class="muted small mt8" id="av-test-status">Cliquez pour vérifier votre micro et votre webcam en local (rien n'est enregistré ni envoyé).</div>
+            </div>
+            <div>
+              <video id="cam-preview" autoplay muted playsinline class="cam-preview hidden"></video>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="section-title">Catalogue des 15 voix françaises Phonon</h2>
+        <div class="filter-row">
+          <button class="chip voice-filter active" data-vg="all">Toutes (15)</button>
+          <button class="chip voice-filter" data-vg="female">Féminines (9)</button>
+          <button class="chip voice-filter" data-vg="male">Masculines (6)</button>
+          <span class="muted small" id="voice-selected-summary"></span>
+        </div>
+        <div id="voices-grid" class="catalog-grid"></div>
+      </section>
+
+      <!-- TAB: CHAT -->
+      <section id="tab-chat" class="tab">
+        <div class="chat-layout">
+          <div class="card chat-sidebar">
+            <button id="btn-chat-new" class="btn btn-primary" style="width:100%">+ Nouvelle discussion</button>
+            <div id="chat-history-list" class="chat-history-list"></div>
+          </div>
+
+          <div class="card chat-box">
+            <div class="chat-topbar">
+              <div>
+                <div class="chat-title" id="chat-current-title">Discussion locale</div>
+                <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
+              </div>
+              <div class="header-actions">
+                <select id="chat-effort" class="select">
+                  <option value="off">Réflexion : Rapide</option>
+                  <option value="low">Réflexion : Léger</option>
+                  <option value="high">Réflexion : Profond</option>
+                  <option value="auto">Réflexion : Auto</option>
+                </select>
+              </div>
+            </div>
+            <div id="chat-messages" class="chat-messages">
+              <div class="chat-empty">Posez une question ou glissez une image pour discuter en streaming avec votre IA locale.</div>
+            </div>
+            <div id="chat-attachments" class="chip-list hidden"></div>
+            <form id="chat-form" class="chat-input-row">
+              <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <button type="button" id="btn-chat-image" class="btn btn-ghost" title="Joindre une image (vision)">+</button>
+              <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)"></textarea>
+              <button type="submit" id="btn-chat-send" class="btn btn-primary">Envoyer</button>
+              <button type="button" id="btn-chat-stop" class="btn btn-danger hidden">Stop</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: TELEGRAM & CALENDARS -->
+      <section id="tab-briefing" class="tab">
+        <header class="page-header">
+          <div>
+            <h1>Telegram, Calendriers &amp; Briefing</h1>
+            <p class="muted">Configurez sans éditer de fichier : vos secrets sont enregistrés localement et ne sont jamais réaffichés.</p>
+          </div>
+          <div class="header-actions">
+            <button id="btn-preview-briefing" class="btn btn-ghost">Aperçu temps réel</button>
+            <button id="btn-send-briefing" class="btn btn-primary">Envoyer maintenant</button>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-title">Bot Telegram</h3>
+            <div class="field">
+              <label>Bot Token (<code>@BotFather</code>) <span class="badge-inline" id="st-TELEGRAM_BOT_TOKEN">—</span></label>
+              <input type="password" id="in-TELEGRAM_BOT_TOKEN" class="input" placeholder="Laissez vide pour conserver l'actuel" />
+            </div>
+            <div class="field">
+              <label>Votre ID numérique (<code>@userinfobot</code>) <span class="badge-inline" id="st-TELEGRAM_ALLOWED_USERS">—</span></label>
+              <input type="text" id="in-TELEGRAM_ALLOWED_USERS" class="input" placeholder="Ex. 123456789 (laissez vide pour conserver)" />
+            </div>
+            <div class="service-actions">
+              <button id="btn-save-telegram" class="btn btn-primary btn-sm">Enregistrer</button>
+              <button id="btn-test-telegram" class="btn btn-ghost btn-sm">Tester le bot</button>
+              <button id="btn-open-env" class="btn btn-ghost btn-sm">Ouvrir .env</button>
+            </div>
+            <div class="muted small mt8" id="telegram-test-result"></div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Calendriers privés (.ics / webcal://)</h3>
+            <div class="field">
+              <label>Google Calendar <span class="badge-inline" id="st-CALENDAR_ICS_GOOGLE">—</span></label>
+              <input type="password" id="in-CALENDAR_ICS_GOOGLE" class="input" placeholder="Adresse secrète iCal" />
+            </div>
+            <div class="field">
+              <label>Apple iCloud <span class="badge-inline" id="st-CALENDAR_ICS_ICLOUD">—</span></label>
+              <input type="password" id="in-CALENDAR_ICS_ICLOUD" class="input" placeholder="webcal://..." />
+            </div>
+            <div class="field">
+              <label>Outlook / Microsoft 365 <span class="badge-inline" id="st-CALENDAR_ICS_OUTLOOK">—</span></label>
+              <input type="password" id="in-CALENDAR_ICS_OUTLOOK" class="input" placeholder="Lien ICS Outlook" />
+            </div>
+            <div class="field">
+              <label>Autre calendrier <span class="badge-inline" id="st-CALENDAR_ICS_AUTRE">—</span></label>
+              <input type="password" id="in-CALENDAR_ICS_AUTRE" class="input" placeholder="https://... ou chemin .ics" />
+            </div>
+            <div class="service-actions">
+              <button id="btn-save-calendars" class="btn btn-primary btn-sm">Enregistrer</button>
+              <button id="btn-test-calendars" class="btn btn-ghost btn-sm">Tester les liens</button>
+            </div>
+            <div class="muted small mt8" id="calendars-test-result"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Lieu du briefing (partageable pour n'importe quelle ville / gare IDF)</h3>
+          <div class="two-col">
+            <div>
+              <div class="form-row">
+                <input type="text" id="search-city-input" class="input" placeholder="Rechercher une ville météo (ex. Lyon)" />
+                <button id="btn-search-city" class="btn btn-ghost btn-sm">Chercher</button>
+              </div>
+              <div id="city-results" class="chip-list"></div>
+            </div>
+            <div>
+              <div class="form-row">
+                <input type="text" id="search-station-input" class="input" placeholder="Rechercher une gare IDF (ex. Châtelet)" />
+                <button id="btn-search-station" class="btn btn-ghost btn-sm">Chercher</button>
+              </div>
+              <div id="station-results" class="chip-list"></div>
+            </div>
+          </div>
+          <div class="muted small mt8" id="briefing-location-summary"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Aperçu temps réel</h3>
+          <pre id="briefing-preview" class="code-box">Cliquez sur « Aperçu temps réel » pour tester le script briefing_data.py.</pre>
+        </div>
+      </section>
+
+      <!-- TAB: LOGS & DIAGNOSTIC -->
+      <section id="tab-logs" class="tab">
+        <header class="page-header">
+          <div>
+            <h1>Journaux &amp; Diagnostic</h1>
+            <p class="muted">Export anonymisé pour demander de l'aide sans jamais partager vos clés ni vos chemins personnels.</p>
+          </div>
+          <div class="header-actions">
+            <select id="log-select" class="select">
+              <option value="strata">Strata (LLM)</option>
+              <option value="localive">Localive (Voix)</option>
+              <option value="cornelius">Cornelius</option>
+              <option value="hermes">Hermes Gateway</option>
+            </select>
+            <button id="btn-log-refresh" class="btn btn-primary">Actualiser</button>
+            <button id="btn-diag-copy" class="btn btn-ghost">Copier diagnostic</button>
+            <button id="btn-diag-save" class="btn btn-ghost">Enregistrer rapport</button>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="settings-row">
+            <h3 class="card-title" style="margin:0">Diagnostic complet (Doctor)</h3>
+            <button id="btn-run-doctor" class="btn btn-primary btn-sm">Tout tester</button>
+          </div>
+          <div id="doctor-results" class="doctor-list mt8"><span class="muted small">Cliquez sur « Tout tester » pour vérifier ports, GPU, tâches Hermes, sécurité et réponse LLM.</span></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3 class="card-title">Sécurité, Coffre-fort DPAPI &amp; Profil</h3>
+            <div class="field">
+              <label>Clé API externe chiffrée (DPAPI) <span class="badge-inline" id="vault-api-state">—</span></label>
+              <div class="form-row">
+                <input type="password" id="in-vault-api" class="input" placeholder="Stockée chiffrée par Windows" />
+                <button id="btn-vault-save" class="btn btn-primary btn-sm">Chiffrer</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Code PIN de verrouillage (4–8 chiffres, optionnel)</label>
+              <div class="form-row">
+                <input type="password" id="in-pin-set" class="input" placeholder="Laissez vide pour désactiver" />
+                <button id="btn-pin-save" class="btn btn-ghost btn-sm">Appliquer PIN</button>
+              </div>
+            </div>
+            <div class="service-actions">
+              <button id="btn-tighten-acl" class="btn btn-ghost btn-sm">Restreindre droits .env</button>
+              <button id="btn-export-profile" class="btn btn-ghost btn-sm">Exporter profil</button>
+              <button id="btn-import-profile" class="btn btn-ghost btn-sm">Importer profil</button>
+            </div>
+            <div class="muted small mt8" id="security-status"></div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Sauvegardes automatiques (Rollback)</h3>
+            <div id="backups-list" class="backups-list"><span class="muted small">Aucune sauvegarde affichée.</span></div>
+            <div class="service-actions mt8">
+              <button id="btn-refresh-backups" class="btn btn-ghost btn-sm">Actualiser les sauvegardes</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-row">
+          <label class="switch-inline">
+            <input type="checkbox" id="toggle-tray" />
+            <span>Réduire dans la zone de notification à la fermeture</span>
+          </label>
+          <label class="switch-inline">
+            <input type="checkbox" id="toggle-offline-strict" />
+            <span>Mode Hors-Ligne strict</span>
+          </label>
+          <button id="btn-reset-wizard" class="btn btn-ghost btn-sm">Relancer l'assistant</button>
+        </div>
+
+        <div class="card log-card">
+          <pre id="log-content" class="code-box log-box">Sélectionnez un journal et cliquez sur Actualiser.</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ONBOARDING / DISCLAIMER MODAL -->
+  <div id="wizard-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.2</h2>
+      <div id="wizard-body"></div>
+      <div class="modal-actions">
+        <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
+        <button id="wizard-next" class="btn btn-primary">Suivant</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="cmd-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Palette de commandes (Ctrl+K)</h2>
+      <input type="text" id="cmd-search" class="input" style="width:100%" placeholder="Tapez une action (ex. jeu, voix, doctor, chat)…" />
+      <div id="cmd-list" class="cmd-list mt8"></div>
+      <div class="modal-actions">
+        <button id="cmd-close" class="btn btn-ghost">Fermer (Échap)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pin-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Verrouillage Orvion</h2>
+      <p class="muted">Entrez votre code PIN pour accéder à l'application.</p>
+      <input type="password" id="pin-unlock-input" class="input mt8" style="width:100%" placeholder="Code PIN" />
+      <div class="muted small mt8" id="pin-unlock-error"></div>
+      <div class="modal-actions">
+        <button id="pin-unlock-btn" class="btn btn-primary">Déverrouiller</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="confirm-title">Confirmation</h2>
+      <p id="confirm-text" class="muted"></p>
+      <div class="modal-actions">
+        <button id="confirm-cancel" class="btn btn-ghost">Annuler</button>
+        <button id="confirm-ok" class="btn btn-primary">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

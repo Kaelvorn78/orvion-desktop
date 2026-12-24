@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""API HTTP locale FastAPI et interface miroir WebRTC pour Orvion Sense."""
+
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __license__, __version__
+from .asr import AsrEngine
+from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
+from .llm import LocalLlmClient
+from .search import format_search_context, search_web, should_trigger_web_search
+from .tts import TtsEngine
+from .vision import MotionDetector, prepare_vision_data_url
+from .voices import FRENCH_PIPER_VOICES, download_voice, list_voices_with_status
+
+MAX_AUDIO_BYTES = 15 * 1024 * 1024
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+STATIC_DIR = Path(__file__).parent / "static"
+
+cfg = load_config()
+models_path = Path(cfg.models_dir)
+asr_engine = AsrEngine(cfg.asr_model, cfg.asr_device, cfg.asr_compute_type, models_path)
+tts_engine = TtsEngine(models_path)
+motion_detector = MotionDetector(threshold=cfg.motion_threshold)
+llm_client = LocalLlmClient()
+
+app = FastAPI(
+    title="Orvion Sense",
+    version=__version__,
+    description="Module local voix et vision 100 % GPLv3 pour Orvion.",
+    docs_url="/api/docs",
+    redoc_url=None,
+)
+
+
+def _is_allowed_host_header(host_header: str) -> bool:
+    if not host_header:
+        return True
+    raw = host_header.strip().lower()
+    # Support IPv6 [::1]:8790 et hôtes de test FastAPI ("testserver")
+    if raw.startswith("["):
+        hostname = raw.split("]", 1)[0].lstrip("[")
+    else:
+        hostname = raw.split(":", 1)[0]
+    return hostname in ALLOWED_LOCAL_HOSTS or hostname == "testserver"
+
+
+@app.middleware("http")
+async def localhost_guard(request: Request, call_next: Any) -> Response:
+    if not _is_allowed_host_header(request.headers.get("host", "")):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Accès refusé : Orvion Sense n'accepte que les requêtes locales."},
+        )
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    voice: str | None = None
+    speaker_id: int | None = None
+    length_scale: float | None = Field(default=None, ge=0.5, le=2.0)
+
+
+class OpenAiSpeechRequest(BaseModel):
+    model: str = "piper"
+    input: str = Field(..., min_length=1, max_length=2000)
+    voice: str | None = None
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=200)
+    max_results: int = Field(default=5, ge=1, le=8)
+
+
+class ConfigUpdateRequest(BaseModel):
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_reasoning_none: bool | None = None
+    system_prompt: str | None = None
+    asr_model: str | None = None
+    asr_device: str | None = None
+    asr_language: str | None = None
+    tts_voice: str | None = None
+    tts_speaker_id: int | None = None
+    tts_length_scale: float | None = Field(default=None, ge=0.5, le=2.0)
+    motion_threshold: float | None = Field(default=None, ge=0.005, le=0.5)
+    web_search_enabled: bool | None = None
+    web_search_auto: bool | None = None
+    offline_strict: bool | None = None
+
+
+@app.get("/", include_in_schema=False)
+async def serve_mirror() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "service": "orvion-sense",
+        "version": __version__,
+        "license": __license__,
+        "host": cfg.host,
+        "port": cfg.port,
+    }
+
+
+@app.get("/api/status")
+async def status() -> dict[str, Any]:
+    llm_state = await llm_client.probe(cfg)
+    voices = list_voices_with_status(Path(cfg.models_dir))
+    return {
+        "ok": True,
+        "version": __version__,
+        "license": __license__,
+        "config": cfg.to_public_dict(),
+        "llm": llm_state,
+        "asr": {
+            "model": cfg.asr_model,
+            "device": cfg.asr_device,
+            "compute_type": cfg.asr_compute_type,
+            "loaded": asr_engine.loaded,
+        },
+        "tts": {
+            "voice": cfg.tts_voice,
+            "loaded_voice_id": tts_engine.loaded_voice_id,
+            "installed_voices": sum(1 for v in voices if v["installed"]),
+        },
+    }
+
+
+@app.get("/api/voices")
+async def get_voices() -> dict[str, Any]:
+    return {
+        "active": cfg.tts_voice,
+        "voices": list_voices_with_status(Path(cfg.models_dir)),
+    }
+
+
+@app.post("/api/voices/{voice_id}/download")
+async def api_download_voice(voice_id: str) -> dict[str, Any]:
+    if cfg.offline_strict:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode hors-ligne strict activé : téléchargement bloqué.",
+        )
+    if voice_id not in FRENCH_PIPER_VOICES:
+        raise HTTPException(status_code=404, detail=f"Voix inconnue : {voice_id}")
+    try:
+        info = download_voice(voice_id, Path(cfg.models_dir))
+        return {"ok": True, "voice": info}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Téléchargement impossible : {exc}") from exc
+
+
+@app.post("/api/config")
+async def update_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
+    updates = payload.model_dump(exclude_none=True)
+    if "asr_device" in updates:
+        updates["asr_device"] = "cuda" if updates["asr_device"] == "cuda" else "cpu"
+    if "tts_voice" in updates and updates["tts_voice"] not in FRENCH_PIPER_VOICES:
+        raise HTTPException(status_code=400, detail=f"Voix inconnue : {updates['tts_voice']}")
+    if "llm_base_url" in updates:
+        updates["llm_base_url"] = str(updates["llm_base_url"]).rstrip("/")
+
+    for key, val in updates.items():
+        setattr(cfg, key, val)
+
+    asr_engine.reconfigure(cfg.asr_model, cfg.asr_device, cfg.asr_compute_type)
+    motion_detector.threshold = cfg.motion_threshold
+    save_config(cfg)
+    return {"ok": True, "config": cfg.to_public_dict()}
+
+
+@app.post("/api/tts")
+async def api_tts(req: TtsRequest) -> Response:
+    voice_id = req.voice or cfg.tts_voice
+    speaker_id = req.speaker_id if req.speaker_id is not None else cfg.tts_speaker_id
+    length_scale = req.length_scale if req.length_scale is not None else cfg.tts_length_scale
+    try:
+        wav_bytes, elapsed_ms = tts_engine.synthesize_wav(
+            req.text,
+            voice_id=voice_id,
+            speaker_id=speaker_id,
+            length_scale=length_scale,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"X-Orvion-Latency-Ms": str(elapsed_ms)},
+    )
+
+
+@app.post("/v1/audio/speech")
+async def openai_speech(req: OpenAiSpeechRequest) -> Response:
+    voice_id = req.voice if (req.voice and req.voice in FRENCH_PIPER_VOICES) else cfg.tts_voice
+    length_scale = round(1.0 / max(0.5, min(2.0, req.speed)), 3)
+    try:
+        wav_bytes, elapsed_ms = tts_engine.synthesize_wav(
+            req.input,
+            voice_id=voice_id,
+            speaker_id=cfg.tts_speaker_id,
+            length_scale=length_scale,
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"X-Orvion-Latency-Ms": str(elapsed_ms)},
+    )
+
+
+async def _read_bounded(upload: UploadFile, max_bytes: int, label: str) -> bytes:
+    data = await upload.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{label} trop volumineux (max {max_bytes // (1024 * 1024)} Mo).",
+        )
+    return data
+
+
+@app.post("/api/asr")
+async def api_asr(
+    file: UploadFile = File(...),
+    language: str | None = Form(default=None),
+) -> dict[str, Any]:
+    audio_bytes = await _read_bounded(file, MAX_AUDIO_BYTES, "Fichier audio")
+    try:
+        result = asr_engine.transcribe_bytes(
+            audio_bytes,
+            language=language or cfg.asr_language,
+            local_files_only=cfg.offline_strict,
+        )
+        return {"ok": True, **result}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur ASR : {exc}") from exc
+
+
+@app.post("/v1/audio/transcriptions")
+async def openai_transcriptions(
+    file: UploadFile = File(...),
+    language: str | None = Form(default=None),
+) -> dict[str, Any]:
+    audio_bytes = await _read_bounded(file, MAX_AUDIO_BYTES, "Fichier audio")
+    try:
+        result = asr_engine.transcribe_bytes(
+            audio_bytes,
+            language=language or cfg.asr_language,
+            local_files_only=cfg.offline_strict,
+        )
+        return {"text": result["text"]}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur ASR : {exc}") from exc
+
+
+@app.post("/api/vision/motion")
+async def api_vision_motion(image: UploadFile = File(...)) -> dict[str, Any]:
+    image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+    try:
+        result = motion_detector.analyze(image_bytes)
+        return {"ok": True, **result}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Image invalide : {exc}") from exc
+
+
+@app.post("/api/search")
+async def api_search(req: SearchRequest) -> dict[str, Any]:
+    if cfg.offline_strict:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode hors-ligne strict activé : recherche web bloquée.",
+        )
+    if not cfg.web_search_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Recherche web désactivée dans la configuration.",
+        )
+    results = search_web(req.query, max_results=req.max_results)
+    return {"ok": True, "query": req.query, "results": results}
+
+
+@app.post("/api/interact")
+async def api_interact(
+    text: str | None = Form(default=None),
+    audio: UploadFile | None = File(default=None),
+    image: UploadFile | None = File(default=None),
+    history_json: str | None = Form(default=None),
+    speak: bool = Form(default=True),
+    web_search: str = Form(default="auto"),
+) -> dict[str, Any]:
+    """Pipeline complet en un appel : Audio (ASR) + Image (Vision) + Web optionnel -> LLM -> Voix (TTS)."""
+    transcript = (text or "").strip()
+    asr_ms = 0.0
+
+    if audio is not None and not transcript:
+        audio_bytes = await _read_bounded(audio, MAX_AUDIO_BYTES, "Fichier audio")
+        if audio_bytes:
+            asr_res = asr_engine.transcribe_bytes(
+                audio_bytes,
+                language=cfg.asr_language,
+                local_files_only=cfg.offline_strict,
+            )
+            transcript = asr_res["text"]
+            asr_ms = asr_res["elapsed_ms"]
+
+    image_data_url: str | None = None
+    motion_info: dict[str, Any] | None = None
+    if image is not None:
+        image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+        if image_bytes:
+            motion_info = motion_detector.analyze(image_bytes)
+            image_data_url = prepare_vision_data_url(image_bytes)
+
+    if not transcript and not image_data_url:
+        raise HTTPException(status_code=400, detail="Fournissez du texte, de l'audio ou une image.")
+
+    sources: list[dict[str, str]] = []
+    web_search_used = False
+    mode = str(web_search or "auto").strip().lower()
+    want_search = (
+        not cfg.offline_strict
+        and cfg.web_search_enabled
+        and bool(transcript)
+        and (mode == "true" or (mode == "auto" and cfg.web_search_auto and should_trigger_web_search(transcript)))
+    )
+    llm_user_text = transcript
+    if want_search:
+        sources = search_web(transcript, max_results=cfg.web_search_max_results)
+        if sources:
+            web_search_used = True
+            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {transcript}"
+
+    history: list[dict[str, str]] = []
+    if history_json:
+        try:
+            parsed = json.loads(history_json)
+            if isinstance(parsed, list):
+                history = [x for x in parsed if isinstance(x, dict)]
+        except json.JSONDecodeError:
+            history = []
+
+    try:
+        llm_res = await llm_client.chat(
+            cfg,
+            user_text=llm_user_text,
+            image_data_url=image_data_url,
+            history=history,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"LLM local inaccessible : {exc}") from exc
+
+    reply = llm_res["reply"]
+    audio_wav_b64: str | None = None
+    tts_ms = 0.0
+    tts_warning: str | None = None
+    if speak and reply:
+        try:
+            wav_bytes, tts_ms = tts_engine.synthesize_wav(
+                reply,
+                voice_id=cfg.tts_voice,
+                speaker_id=cfg.tts_speaker_id,
+                length_scale=cfg.tts_length_scale,
+            )
+            audio_wav_b64 = base64.b64encode(wav_bytes).decode("ascii")
+        except FileNotFoundError as exc:
+            tts_warning = str(exc)
+
+    return {
+        "ok": True,
+        "transcript": transcript,
+        "reply": reply,
+        "model": llm_res["model"],
+        "audio_wav_b64": audio_wav_b64,
+        "tts_warning": tts_warning,
+        "motion": motion_info,
+        "web_search_used": web_search_used,
+        "sources": sources,
+        "latencies_ms": {
+            "asr": asr_ms,
+            "llm": llm_res["elapsed_ms"],
+            "tts": tts_ms,
+        },
+    }

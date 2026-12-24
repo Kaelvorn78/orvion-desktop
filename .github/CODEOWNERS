@@ -1,0 +1,9 @@
+# Revue obligatoire sur les fichiers sensibles.
+*                           @Kaelvorn78
+/src/main.js                @Kaelvorn78
+/src/preload.js             @Kaelvorn78
+/src/core/security.js       @Kaelvorn78
+/src/core/env_store.js      @Kaelvorn78
+/src/core/strata_dl.js      @Kaelvorn78
+/.github/workflows/         @Kaelvorn78
+/LICENSE                    @Kaelvorn78

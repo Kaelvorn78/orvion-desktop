@@ -1,0 +1,11 @@
+# Orvion Sense — Dépendances CPU-first 100% compatibles GNU GPLv3
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.32.0,<1.0.0
+httpx>=0.27.0,<1.0.0
+python-multipart>=0.0.12,<1.0.0
+pydantic>=2.9.0,<3.0.0
+numpy>=1.26.0,<3.0.0
+pillow>=10.4.0,<13.0.0
+faster-whisper>=1.1.0,<2.0.0
+piper-tts>=1.2.0,<2.0.0
+ddgs>=9.0.0,<10.0.0

@@ -1,0 +1,68 @@
+{
+  "name": "orvion-desktop",
+  "version": "2.2.0",
+  "description": "Application Windows universelle pour installer, adapter à votre matériel et piloter vos IA locales (Strata, Ollama, LM Studio, Telegram, Voix & Vision)",
+  "main": "src/main.js",
+  "author": "Marceau",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "icon": "python scripts/make-icon.py",
+    "start": "electron .",
+    "test:core": "node scripts/test-core.js",
+    "build": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "fr.marceau.orvion",
+    "productName": "Orvion",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "modules/orvion-sense",
+        "to": "orvion-sense",
+        "filter": [
+          "**/*",
+          "!.venv/**",
+          "!**/__pycache__/**",
+          "!.pytest_cache/**",
+          "!tests/**"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "Orvion-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orvion",
+      "language": "1036",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "uninstallDisplayName": "Orvion"
+    }
+  }
+}

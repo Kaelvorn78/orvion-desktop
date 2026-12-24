@@ -1,0 +1,330 @@
+﻿param(
+  [string]$OutPdf = (Join-Path $PSScriptRoot '..\docs\Guide-Utilisation-Orvion.pdf')
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$htmlPath = Join-Path $env:TEMP 'orvion-guide.html'
+$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+if (-not (Test-Path $edge)) {
+  $edge = 'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
+}
+if (-not (Test-Path $edge)) {
+  throw 'Microsoft Edge introuvable pour generer le PDF.'
+}
+
+$iconPath = Join-Path $root 'assets\icon.png'
+$iconB64 = ''
+if (Test-Path $iconPath) {
+  $iconB64 = 'data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($iconPath))
+}
+
+$html = @"
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<title>Guide d'utilisation — Orvion v2.2</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+    color: #1e293b;
+    font-size: 10pt;
+    line-height: 1.5;
+    margin: 0;
+  }
+  .cover {
+    page-break-after: always;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 255mm;
+    padding: 20mm 16mm;
+    border-radius: 14px;
+    background: linear-gradient(155deg, #090e19 0%, #0f1d38 58%, #075985 100%);
+    color: #f8fafc;
+  }
+  .cover-badge {
+    display: inline-block;
+    background: rgba(56, 189, 248, 0.22);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .cover-logo { width: 78px; height: 78px; border-radius: 18px; margin-bottom: 18px; }
+  .cover h1 { font-size: 32pt; line-height: 1.12; margin: 10px 0 12px; letter-spacing: -0.02em; }
+  .cover p.lead { font-size: 12.5pt; color: #cbd5e1; max-width: 150mm; line-height: 1.6; }
+  .cover-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px;
+  }
+  .cover-kpi {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 10px; padding: 10px 12px;
+  }
+  .cover-kpi strong { display: block; font-size: 13pt; color: #7dd3fc; }
+  .cover-kpi span { font-size: 8.5pt; color: #e2e8f0; }
+  .cover-footer { font-size: 8.8pt; color: #94a3b8; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 10px; display: flex; justify-content: space-between; }
+
+  h2 {
+    color: #0f172a;
+    font-size: 15pt;
+    border-bottom: 2px solid #0284c7;
+    padding-bottom: 4px;
+    margin: 18px 0 10px;
+    page-break-after: avoid;
+  }
+  h3 { color: #0369a1; font-size: 11.2pt; margin: 13px 0 5px; page-break-after: avoid; }
+  p { margin: 5px 0 7px; }
+  ul, ol { margin: 5px 0 9px 18px; padding: 0; }
+  li { margin: 3px 0; }
+  code {
+    background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px;
+    padding: 0.5px 4px; font-family: Consolas, monospace; font-size: 8.8pt; color: #0f172a;
+  }
+  pre {
+    background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 8px;
+    font-family: Consolas, monospace; font-size: 8.6pt; line-height: 1.45; overflow: hidden;
+    page-break-inside: avoid;
+  }
+  table {
+    width: 100%; border-collapse: collapse; margin: 9px 0 12px; font-size: 9pt; page-break-inside: avoid;
+  }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #e0f2fe; color: #0c4a6e; font-weight: 700; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .box {
+    border-left: 4px solid #0284c7; background: #f0f9ff; padding: 9px 12px; border-radius: 0 8px 8px 0;
+    margin: 9px 0; font-size: 9.4pt; page-break-inside: avoid;
+  }
+  .warn {
+    border-left: 4px solid #d97706; background: #fffbeb; padding: 9px 12px; border-radius: 0 8px 8px 0;
+    margin: 9px 0; font-size: 9.4pt; page-break-inside: avoid;
+  }
+  .arch {
+    background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px;
+    margin: 10px 0; text-align: center; page-break-inside: avoid;
+  }
+  .pb { page-break-before: always; }
+  .faq-q { font-weight: 700; color: #0f172a; margin-top: 10px; margin-bottom: 2px; page-break-after: avoid; }
+  .faq-a { margin-top: 0; margin-bottom: 6px; color: #334155; }
+  .toc { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 16px; }
+  .toc li { margin: 4px 0; font-size: 10pt; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div>
+    <img src="$iconB64" class="cover-logo" alt="Orvion" />
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.2.0</span></div>
+    <h1>Orvion</h1>
+    <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local sur Windows : LLM (Strata &amp; Ollama), Telegram, Voix hors-ligne (Phonon &amp; Parakeet) et Vision (Cornelius).</p>
+    <div class="cover-grid">
+      <div class="cover-kpi"><strong>100 % Local</strong><span>Écoute sur 127.0.0.1 uniquement</span></div>
+      <div class="cover-kpi"><strong>Auto-adaptatif</strong><span>NVIDIA · AMD · Intel · CPU</span></div>
+      <div class="cover-kpi"><strong>15 Voix FR</strong><span>Phonon 40M hors-ligne + 7 styles</span></div>
+    </div>
+  </div>
+  <div class="cover-footer">
+    <span>Licence GNU GPLv3 · Open-Source</span>
+    <span>Windows 10 / 11 (x64)</span>
+    <span>Décembre 2026</span>
+  </div>
+</div>
+
+<h2>Sommaire</h2>
+<div class="toc">
+  <ol>
+    <li>Présentation générale &amp; architecture</li>
+    <li>Installation rapide &amp; assistant de premier lancement</li>
+    <li>Tableau de bord, Modes en 1 clic &amp; Palette <code>Ctrl+K</code></li>
+    <li>Choix du LLM &amp; adaptation automatique au matériel</li>
+    <li>Voix, styles &amp; test micro / caméra en direct</li>
+    <li>Chat IA multimodal en streaming</li>
+    <li>Telegram, calendriers <code>.ics</code> &amp; briefing matinal</li>
+    <li>Sécurité, Watchdog, Doctor &amp; sauvegardes</li>
+    <li>Foire aux questions (FAQ) &amp; dépannage</li>
+  </ol>
+</div>
+
+<h2>1. Présentation générale &amp; architecture</h2>
+<p><strong>Orvion</strong> centralise dans une application bureau Windows unique les quatre briques de votre assistant personnel privé :</p>
+<div class="arch">
+  <svg width="620" height="170" viewBox="0 0 620 170" xmlns="http://www.w3.org/2000/svg">
+    <rect x="130" y="8" width="360" height="44" rx="10" fill="#0f172a"/>
+    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.2 (Electron + System Tray)</text>
+    <text x="310" y="44" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI" font-size="10">Modes · Catalogue LLM · Voix &amp; Style · Chat · Doctor · Watchdog</text>
+
+    <line x1="200" y1="52" x2="100" y2="86" stroke="#0284c7" stroke-width="2"/>
+    <line x1="310" y1="52" x2="310" y2="86" stroke="#0284c7" stroke-width="2"/>
+    <line x1="420" y1="52" x2="520" y2="86" stroke="#0284c7" stroke-width="2"/>
+
+    <rect x="14" y="86" width="172" height="54" rx="9" fill="#e0f2fe" stroke="#0284c7"/>
+    <text x="100" y="108" text-anchor="middle" fill="#0c4a6e" font-family="Segoe UI" font-size="11.5" font-weight="bold">Strata / Ollama</text>
+    <text x="100" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">LLM local (port 8080 / 11434)</text>
+
+    <rect x="224" y="86" width="172" height="54" rx="9" fill="#dcfce7" stroke="#16a34a"/>
+    <text x="310" y="108" text-anchor="middle" fill="#14532d" font-family="Segoe UI" font-size="11.5" font-weight="bold">Hermes Agent</text>
+    <text x="310" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Telegram + Briefing 06h00</text>
+
+    <rect x="434" y="86" width="172" height="54" rx="9" fill="#fef3c7" stroke="#d97706"/>
+    <text x="520" y="108" text-anchor="middle" fill="#78350f" font-family="Segoe UI" font-size="11.5" font-weight="bold">Localive + Cornelius</text>
+    <text x="520" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Voix 8787 · Vision 3000</text>
+
+    <text x="310" y="162" text-anchor="middle" fill="#64748b" font-family="Segoe UI" font-size="9">Toutes les communications restent sur 127.0.0.1 (boucle locale Windows)</text>
+  </svg>
+</div>
+
+<h2>2. Installation rapide &amp; premier lancement</h2>
+<ol>
+  <li>Double-cliquez sur <code>Orvion-Setup-2.2.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
+  <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
+    <ul>
+      <li><strong>1/3 Audit matériel</strong> : détecte votre GPU, VRAM, RAM, CPU, espace disque et propose le meilleur LLM.</li>
+      <li><strong>2/3 Profil d'usage</strong> : <em>Chat seul</em>, <em>Chat + Telegram</em> ou <em>Pile complète Voix &amp; Vision</em>.</li>
+      <li><strong>3/3 Validation</strong> : enregistre votre profil dans <code>%APPDATA%\orvion-desktop\config.json</code>.</li>
+    </ul>
+  </li>
+</ol>
+<div class="warn"><strong>Note Windows SmartScreen :</strong> si Windows affiche un avertissement sur un installateur non signé commercialement, cliquez sur <em>Informations complémentaires → Exécuter quand même</em> uniquement après avoir vérifié la provenance (dépôt GitHub officiel et empreinte SHA-256).</div>
+
+<h2 class="pb">3. Tableau de bord, Modes en 1 clic &amp; Palette <code>Ctrl+K</code></h2>
+<p>Le tableau de bord regroupe la jauge <strong>VRAM GPU</strong>, la <strong>RAM libre</strong>, le <strong>disque libre</strong>, la dernière vitesse mesurée (<strong>tokens/s</strong>), l'interrupteur <strong>Démarrage auto Windows</strong> et l'état physique de la caméra / micro.</p>
+<table>
+  <tr><th>Mode</th><th>Services actifs</th><th>Quand l'utiliser ?</th></tr>
+  <tr><td><strong>Mode IA Max</strong></td><td>Strata + Hermes + Localive + Cornelius</td><td>Usage complet (chat, téléphone, voix et vision)</td></tr>
+  <tr><td><strong>Mode Jeu (Libérer VRAM)</strong></td><td>Stoppe Strata, Localive et Cornelius</td><td>Rendre immédiatement ~15 Go de VRAM pour jouer</td></tr>
+  <tr><td><strong>Mode Bureau</strong></td><td>Strata + Hermes Telegram uniquement</td><td>Travail discret (micro et caméra éteints)</td></tr>
+  <tr><td><strong>Tout arrêter</strong></td><td>Aucun</td><td>Arrêt propre de l'ensemble de la pile</td></tr>
+</table>
+<ul>
+  <li><strong>Mode simple / Mode expert</strong> : l'interrupteur en bas à gauche masque les réglages techniques avancés pour un usage fluide.</li>
+  <li><strong>Palette de commandes (<code>Ctrl+K</code>)</strong> : lancez n'importe quelle action ou onglet instantanément au clavier.</li>
+  <li><strong>Icône zone de notification (Tray)</strong> : accès rapide aux modes ; la mise en pause automatique du polling réduit le CPU à ~0 % lorsque la fenêtre est masquée.</li>
+</ul>
+
+<h2>4. Choix du LLM &amp; adaptation automatique au matériel</h2>
+<p>Dans <strong>Modèles &amp; Matériel</strong>, l'application classe chaque modèle (<strong>Optimal</strong>, <strong>Fluide</strong>, <strong>Limite</strong>, <strong>Incompatible</strong>) et adapte automatiquement <code>context</code>, <code>kv</code> (<code>int8</code> / <code>q4_0</code>), <code>vision</code> et <code>asrDevice</code> (<code>cpu</code> / <code>cuda</code>) pour éviter tout dépassement de mémoire vidéo (OOM).</p>
+<table>
+  <tr><th>Profil matériel</th><th>Modèle recommandé</th><th>Réglages auto</th><th>Vitesse indicative</th></tr>
+  <tr><td>CPU seul / &lt; 6 Go VRAM</td><td>Ollama · <code>Gemma 4 E2B / E4B Abliterated</code></td><td><code>8K</code> · <code>q4_0</code> · voix CPU</td><td>10–35 tok/s</td></tr>
+  <tr><td>8 Go VRAM</td><td>Ollama · <code>Gemma 4 12B Abliterated</code></td><td><code>16K–32K</code> · <code>q4_0</code></td><td>35–55 tok/s</td></tr>
+  <tr><td>12–16 Go VRAM</td><td>Strata · <code>Qwen4-35B-A3B Compact</code></td><td><code>64K</code> · <code>q4_0</code> · voix/vision CPU</td><td>70–165 tok/s</td></tr>
+  <tr><td>24 Go+ VRAM</td><td>Strata · <code>Qwen4-35B-A3B Balanced-v3 / Ultra</code></td><td><code>128K</code> · <code>int8</code> · vision GPU</td><td>90–200 tok/s</td></tr>
+</table>
+<ul>
+  <li><strong>Téléchargeur Strata intégré</strong> : reprend un téléchargement coupé (<code>.part</code>) et vérifie l'empreinte <strong>SHA-256</strong> de chaque fichier avant activation.</li>
+  <li><strong>Ollama intégré</strong> : installe Ollama (<code>winget</code>), télécharge ou supprime vos modèles avec suivi en direct.</li>
+  <li><strong>API externe</strong> : connectez LM Studio, OpenRouter ou vLLM ; votre clé API est chiffrée via <strong>Windows DPAPI</strong>.</li>
+</ul>
+<div class="box"><strong>Synchronisation anti-OOM :</strong> lorsque vous appliquez un modèle, <code>localive.toml</code> est automatiquement ajusté (ex. <code>Parakeet Ultra</code> en CPU sur 16 Go VRAM) afin que la voix ne entre jamais en conflit mémoire avec Strata.</div>
+
+<h2>5. Voix, styles &amp; test micro / caméra en direct</h2>
+<p>L'onglet <strong>Voix &amp; Style</strong> propose les <strong>15 voix françaises Phonon 40M</strong> de Localive (9 féminines : <em>Ninon*, Noémie, Coralie, Tiphaine, Maëlys, Orianne, Solène, Lilou, Hélène</em> — 6 masculines : <em>Lucien*, Augustin, Arnaud, Jules, Baptiste, Marius</em>). <em>*Prêtes hors-ligne par défaut.</em></p>
+<ul>
+  <li><strong>Aperçu audio (« Écouter »)</strong> : synthétise une phrase test directement dans l'application (CPU hors-ligne).</li>
+  <li><strong>Voix personnalisée</strong> : sélectionnez n'importe quel fichier <code>.safetensors</code> local.</li>
+  <li><strong>7 styles / personnalités</strong> : <em>Direct &amp; concis</em>, <em>Chaleureux &amp; naturel</em>, <em>Expert technique</em>, <em>Pédagogue</em>, <em>Dynamique &amp; motivant</em>, <em>Esprit vif / Décalé</em>, <em>Personnalisé</em> (+ langue et tutoiement/vouvoiement).</li>
+  <li><strong>Appliquer partout</strong> : met à jour en 1 clic <strong>Chat IA</strong>, <strong>Hermes (<code>SOUL.md</code>)</strong>, <strong>Localive (<code>localive.toml</code>)</strong> et <strong>Cornelius (<code>cornelius.sqlite</code>)</strong>.</li>
+  <li><strong>Test Caméra &amp; Micro en direct</strong> : aperçu webcam et vu-mètre audio temps réel local (rien n'est enregistré).</li>
+</ul>
+
+<h2 class="pb">6. Chat IA multimodal en streaming</h2>
+<ul>
+  <li><strong>Streaming token par token (SSE)</strong> avec compteur <code>tok/s</code> en direct et bouton <strong>Stop</strong>.</li>
+  <li><strong>Rendu Markdown enrichi et sécurisé</strong> (titres, listes, tableaux, citations, blocs de code avec bouton <strong>Copier</strong>).</li>
+  <li><strong>Images (Vision)</strong> : cliquez sur <code>+</code> ou glissez-déposez des images (PNG/JPG/WebP, max 8 Mo) pour les analyser.</li>
+  <li><strong>Lecture vocale</strong> : bouton <strong>Lire à voix haute</strong> sur chaque réponse assistant (via Phonon FR CPU).</li>
+  <li><strong>Historique persistant</strong> : retrouvez, ouvrez ou supprimez vos discussions depuis la colonne de gauche.</li>
+</ul>
+
+<h2>7. Telegram, calendriers <code>.ics</code> &amp; briefing matinal</h2>
+<ol>
+  <li><strong>Créer le bot Telegram</strong> : ouvrez <code>@BotFather</code> (coche bleue), envoyez <code>/newbot</code>, copiez le token. Récupérez ensuite votre ID numérique via <code>@userinfobot</code>.</li>
+  <li><strong>Enregistrer &amp; tester</strong> : saisissez les deux valeurs dans <strong>Telegram &amp; Calendriers</strong> (jamais réaffichées), cliquez <strong>Enregistrer</strong> puis <strong>Tester le bot</strong> (affiche uniquement <code>@username</code>).</li>
+  <li><strong>Calendriers privés</strong> : ajoutez vos liens <strong>Google Calendar</strong> (adresse secrète iCal), <strong>Apple iCloud</strong> (<code>webcal://</code>), <strong>Outlook</strong> ou un fichier <code>.ics</code> local, puis cliquez <strong>Tester les liens</strong>.</li>
+  <li><strong>Personnaliser la ville et la gare</strong> : utilisez les champs de recherche Open-Meteo et gares Île-de-France (<code>enretardchef.fr</code>, données IDFM ODbL).</li>
+  <li><strong>Aperçu / Envoi immédiat</strong> : vérifiez les données temps réel ou déclenchez le briefing matinal vers Telegram en un clic.</li>
+</ol>
+
+<h2>8. Sécurité, Watchdog, Doctor &amp; sauvegardes</h2>
+<ul>
+  <li><strong>Watchdog</strong> : surveille les services actifs toutes les 20 s et relance en douceur en cas de panne (<code>15 s → 45 s → 120 s</code>, max 3 essais + notification Windows).</li>
+  <li><strong>Diagnostic complet (« Tout tester / Doctor »)</strong> : vérifie GPU/VRAM libre, disque, Python, conflits de ports, tâches cron Hermes cassées, exposition locale <code>127.0.0.1</code>, Telegram et réponse réelle LLM.</li>
+  <li><strong>Coffre-fort Windows DPAPI</strong> : chiffre votre clé API distante via <code>safeStorage</code>.</li>
+  <li><strong>Restriction ACL NTFS</strong> : bouton <em>Restreindre droits .env</em> (<code>icacls</code>) réservant la lecture/écriture à votre seul compte Windows.</li>
+  <li><strong>Code PIN optionnel</strong> : verrouille l'application au lancement (hachage <code>scrypt</code>).</li>
+  <li><strong>Mode Hors-Ligne strict</strong> : bloque toute requête externe initiée depuis l'interface.</li>
+  <li><strong>Sauvegardes automatiques (Rollback)</strong> : 10 derniers instantanés conservés avant chaque modification (restauration en 1 clic).</li>
+  <li><strong>Export / Import de profil <code>.json</code></strong> : partagez votre configuration sans aucun secret.</li>
+  <li><strong>Diagnostic anonymisé</strong> : copie/enregistre un rapport technique où tokens, IDs, URLs secrètes et nom d'utilisateur Windows sont automatiquement masqués.</li>
+</ul>
+
+<h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>
+
+<p class="faq-q">L'application envoie-t-elle mes données sur Internet ?</p>
+<p class="faq-a">Non. Les services locaux écoutent uniquement sur <code>127.0.0.1</code>. Seules les intégrations que vous activez explicitement (Telegram, météo, trains, flux <code>.ics</code>, téléchargements de modèles ou API externe) accèdent au réseau. Le <em>Mode Hors-Ligne strict</em> les bloque depuis l'interface.</p>
+
+<p class="faq-q">Pourquoi Windows affiche-t-il SmartScreen lors de l'installation ?</p>
+<p class="faq-a">L'installateur n'utilise pas encore de certificat commercial de signature de code. Assurez-vous de le télécharger uniquement depuis la page Releases officielle avant de cliquer sur <em>Informations complémentaires → Exécuter quand même</em>.</p>
+
+<p class="faq-q">Comment résoudre « HTTP 400: request exceeds the context window » dans Telegram ?</p>
+<p class="faq-a">Hermes utilise ~13 000 tokens pour son prompt système et ses outils. Utilisez un contexte de <strong>64K en <code>q4_0</code></strong> sur Strata (et <code>context_length: 65536</code> dans Hermes), ou envoyez <code>/new</code> dans Telegram pour repartir d'une session vierge.</p>
+
+<p class="faq-q">Pourquoi la voix Phonon demande-t-elle parfois un jeton Hugging Face ?</p>
+<p class="faq-a">Seules <em>Ninon</em> et <em>Lucien</em> sont en cache hors-ligne par défaut. Activez <code>offline = true</code> dans <code>localive.toml</code> pour ne plus jamais en avoir besoin au quotidien. Pour télécharger une des 13 autres voix, renseignez temporairement un jeton HF dans <code>http://127.0.0.1:8787</code>.</p>
+
+<p class="faq-q">Cornelius ne me voit pas et ne m'entend pas.</p>
+<p class="faq-a">Ouvrez <strong>Voix &amp; Style → Test en direct : Caméra &amp; Microphone</strong>. Vérifiez que votre webcam USB / casque est bien branché, allumé et autorisé dans les paramètres de confidentialité Windows.</p>
+
+<p class="faq-q">Un téléchargement Strata s'est arrêté en cours de route.</p>
+<p class="faq-a">Relancez simplement le téléchargement : les fichiers <code>.part</code> sont repris automatiquement grâce à HTTP Range, puis validés par empreinte <strong>SHA-256</strong>.</p>
+
+<p class="faq-q">Puis-je annuler une modification sur mes fichiers de configuration ?</p>
+<p class="faq-a">Oui : allez dans <strong>Journaux &amp; Diagnostic → Sauvegardes automatiques (Rollback)</strong> et cliquez sur <em>Restaurer</em> sur le point de restauration souhaité.</p>
+
+<p class="faq-q">Comment signaler un bug sans dévoiler mes clés privées ?</p>
+<p class="faq-a">Cliquez sur <strong>Journaux &amp; Diagnostic → Copier diagnostic</strong>, puis collez le texte anonymisé dans une Issue GitHub (modèle <em>Rapport de bug</em>). Aucun token, ID Telegram, lien <code>.ics</code> ni nom d'utilisateur Windows n'y figure.</p>
+
+<p class="faq-q">Quelles sont les licences des outils tiers utilisés ?</p>
+<p class="faq-a"><strong>Orvion</strong> est distribué sous licence <strong>GNU GPLv3</strong>. Aucun poids ni binaire tiers n'est redistribué dans le dépôt : <em>Strata</em>, <em>Ollama</em> et <em>Hermes Agent</em> sont sous licence MIT, <em>Qwen4-35B-A3B-abliterated-Strata</em> sous Apache-2.0, tandis que <strong>Localive</strong> et <strong>Cornelius</strong> sont sous <strong>PolyForm Noncommercial 1.0.0</strong> (outils externes optionnels à installer depuis leurs dépôts officiels).</p>
+
+<h3>Commandes utiles (développeurs)</h3>
+<pre>git clone https://github.com/Kaelvorn78/orvion-desktop.git
+cd orvion-desktop
+npm install &amp;&amp; node node_modules/electron/install.js
+npm run test:core    # Lance les tests unitaires (matériel, catalogue, sécurité)
+npm start            # Lance l'application en développement
+npm run build        # Compile dist/Orvion-Setup-2.2.0.exe</pre>
+
+</body>
+</html>
+"@
+
+[System.IO.File]::WriteAllText($htmlPath, $html, (New-Object System.Text.UTF8Encoding($false)))
+$outDir = Split-Path -Parent $OutPdf
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$pdfFull = [IO.Path]::GetFullPath($OutPdf)
+if (Test-Path $pdfFull) { Remove-Item -Force $pdfFull }
+
+$proc = Start-Process -FilePath $edge -ArgumentList @(
+  '--headless=new',
+  '--disable-gpu',
+  '--no-pdf-header-footer',
+  "--print-to-pdf=$pdfFull",
+  "file:///$($htmlPath.Replace('\','/'))"
+) -Wait -PassThru
+
+Remove-Item -Force -ErrorAction SilentlyContinue $htmlPath
+if (-not (Test-Path $pdfFull)) {
+  throw "La generation du PDF a echoue (code $($proc.ExitCode))."
+}
+$info = Get-Item $pdfFull
+Write-Host "PDF OK: $($info.FullName) ($([math]::Round($info.Length/1KB, 1)) Ko)"

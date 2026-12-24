@@ -1,0 +1,66 @@
+# Changelog
+
+Toutes les modifications notables d'**Orvion** *(anciennement Mon IA Locale)* sont documentées dans ce fichier.
+Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
+
+## [Unreleased]
+
+### Modifié
+- Renommage complet du projet **Mon IA Locale → Orvion** (dépôt `orvion-desktop`, `package.json`, interface, System Tray, installateur `Orvion-Setup-2.2.0.exe`, guide PDF, CI/CD) avec migration automatique et non destructive des données depuis `%APPDATA%\mon-ia-locale` vers `%APPDATA%\orvion-desktop`.
+- Passage de la licence du projet de `MIT` à **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE`, `package.json`, `README.md`, `docs/FAQ.md`, guide PDF).
+
+### Corrigé
+- **Démarrage / arrêt Strata sous Windows** : contournement de l'erreur Node.js `spawn EINVAL` sur `strata.cmd` (CVE-2024-27980) en invoquant directement le runtime Python intégré `<Strata>\python\python.exe strata.py` (fallback sécurisé `cmd.exe /d /s /c`) sur l'ensemble des actions (*Démarrer*, *Arrêter*, *Mode Jeu*, *Mode Bureau*, *Watchdog*).
+- **Démarrage / arrêt Orvion Sense depuis l'application** : lancement direct de `.venv\Scripts\python.exe -m orvion_sense` avec redirection vers `%LOCALAPPDATA%\Orvion\sense\logs\orvion-sense.log` (évite la fermeture silencieuse sous Windows sans console / `stdio: ignore`) et filtrage strict `python*` dans `scripts/stop.ps1`.
+- **Démarrage Cornelius, Localive, Mode IA Max et Watchdog** : remplacement de `stdio: 'ignore'` sur les 5 lancements `powershell.exe -File *.ps1` par le helper `spawnPsScriptDetached()` redirigeant les sorties vers `%LOCALAPPDATA%\Orvion\logs\*.log`.
+- **Recherche web à la demande (Orvion Sense)** : ajout de `orvion_sense/search.py` (`ddgs` MIT + repli Wikipedia FR sans clé API, `POST /api/search`, mode `Auto / Toujours / Off` dans le miroir, citations cliquables, protection anti-injection et blocage strict en `offline_strict = true`).
+- **Détection caméra (Logitech C920 / classe `Image`)** : `getMediaDevices()` dans `src/main.js` reconnaît désormais les webcams USB classées `Image` sous Windows, et le miroir Orvion Sense intègre des sélecteurs de périphériques caméra/micro avec repli séparé et diagnostic des paramètres de confidentialité Windows.
+- Durcissement de la CI GitHub Actions : `permissions` minimales (`contents: read` par défaut, job `publish-release` séparé avec `contents: write`), génération de `dist/SHA256SUMS.txt` et publication du guide PDF dans les artefacts et Releases.
+
+### Ajouté
+- **Orvion Sense (`modules/orvion-sense`)** : module voix & vision **100 % GPLv3** remplaçant optionnellement Localive et Cornelius (`faster-whisper` MIT CPU, `piper-tts` GPL-3.0-or-later avec 4 voix FR libres, détection de mouvement Pillow/NumPy, miroir WebRTC `127.0.0.1:8790`, endpoints compatibles OpenAI `/v1/audio/speech` & `/v1/audio/transcriptions`, tests `pytest` et carte intégrée au tableau de bord).
+- `.github/CODEOWNERS` (revue obligatoire sur les fichiers sensibles pour `@Kaelvorn78`).
+- `.github/dependabot.yml` (mises à jour automatiques `npm` et `github-actions`).
+- Tableau vérifié **Écosystème & projets tiers (non redistribués)** dans `README.md` (avec mention explicite **PolyForm Noncommercial 1.0.0** pour Localive et Cornelius).
+- Durcissement de `.gitignore` (`*.bin`, `*.onnx`, `*.pth`, `*.pt`, `*.whl`) pour exclure tout poids ou binaire tiers.
+
+## [2.2.0] — 2026-12-24
+
+### Ajouté
+- **Watchdog** : surveillance et auto-relance progressive (`15 s → 45 s → 120 s`, max 3 essais) avec notifications Windows.
+- **Diagnostic complet (`Doctor`)** : vérification des ports, GPU/VRAM libre, disque, Python, tâches cron Hermes, sécurité Localive, Telegram et ping LLM réel.
+- **Coffre-fort chiffré Windows DPAPI** (`safeStorage`) pour les clés API externes.
+- **Restriction ACL NTFS** sur `hermes\.env` via `icacls` (compte courant uniquement).
+- **Sauvegardes automatiques horodatées + restauration** avant chaque modification de `localive.toml`, `SOUL.md`, `.env` et `cornelius.sqlite`.
+- **Verrouillage optionnel par code PIN** (`scrypt` + comparaison temps constant).
+- **Mode Hors-Ligne strict** bloquant toute requête réseau externe depuis l'interface.
+- **Modes en 1 clic** (tableau de bord et icône Tray) : *IA Max*, *Mode Jeu (Libérer VRAM)*, *Mode Bureau*, *Tout arrêter*.
+- **Mode Simple / Mode Expert** et **Palette de commandes (`Ctrl+K`)**.
+- **Export / Import de profil `.json`** (sans secrets).
+- **Téléchargeur Strata intégré** (`Compact` et `Balanced-v3`) avec reprise (`.part` / HTTP Range), barre de progression, pause et vérification **SHA-256**.
+- **Chat multimodal** : bouton `+` et glisser-déposer d'images, tableaux et citations Markdown XSS-safe, bouton **Lire à voix haute**.
+- **Test Caméra & Micro en direct** (aperçu webcam `<video>` + vu-mètre WebAudio `<canvas>`).
+- **Polling intelligent** : mise en pause quand la fenêtre est réduite ou masquée dans le Tray.
+- **Documentation complète PDF + FAQ + structure GitHub standard**.
+
+## [2.1.0] — 2026-12-24
+
+### Ajouté
+- Nouvel onglet **Voix & Style** avec les **15 voix françaises Phonon** (`gradium/phonon-voices`), filtre genre, sélection `.safetensors` et bouton **Écouter** hors-ligne.
+- **7 styles / personnalités** (*Direct & concis*, *Chaleureux & naturel*, *Expert technique*, *Pédagogue*, *Dynamique & motivant*, *Esprit vif / Décalé*, *Personnalisé*), langue et tutoiement/vouvoiement synchronisés sur **Chat IA**, **Hermes (`SOUL.md`)**, **Localive (`localive.toml`)** et **Cornelius (`cornelius.sqlite`)**.
+
+## [2.0.0] — 2026-12-24
+
+### Ajouté
+- **Détecteur matériel universel** (NVIDIA, AMD, Intel Arc, CPU seul, RAM, disque).
+- **Catalogue LLM & recommandation adaptative** (Strata & Ollama) avec calcul automatique de `context`, `kv`, `vision` et `asrDevice`.
+- **Assistant de premier lancement (3 étapes)** et configuration dynamique dans `%APPDATA%\Mon IA Locale\config.json`.
+- **Chat IA en streaming SSE**, rendu Markdown sécurisé et historique persistant.
+- **Formulaires Telegram & calendriers `.ics`**, test du bot (`getMe`), test des flux `.ics`, recherche ville météo et gare Île-de-France.
+- **Icône dans la zone de notification (System Tray)**, instance unique et **export de diagnostic anonymisé**.
+- Suite de tests unitaires `npm run test:core`.
+
+## [1.0.0] — 2026-12-24
+
+### Ajouté
+- Première version compilée en installateur Windows NSIS : tableau de bord des 4 services (**Strata**, **Hermes Telegram**, **Localive**, **Cornelius**), chat Qwen4, statut `.env`, aperçu briefing, journaux et démarrage automatique Windows.

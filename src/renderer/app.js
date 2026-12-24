@@ -1,0 +1,1318 @@
+'use strict';
+
+let currentConfig = null;
+let lastCatalog = null;
+let voiceState = { voices: [], styles: [], voice: {}, style: {}, filter: 'all' };
+let chats = [];
+let currentChat = null;
+let activeStreamEl = null;
+let streamText = '';
+let pendingImages = [];
+let pollTimer = null;
+let windowVisible = true;
+let avStream = null;
+let avAnim = null;
+let avAudioCtx = null;
+let toastTimer = null;
+let wizardStep = 0;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 4200);
+}
+
+function askConfirm(title, text) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('confirm-modal');
+    document.getElementById('confirm-title').textContent = title;
+    document.getElementById('confirm-text').textContent = text;
+    modal.classList.remove('hidden');
+    const done = (val) => {
+      modal.classList.add('hidden');
+      document.getElementById('confirm-ok').onclick = null;
+      document.getElementById('confirm-cancel').onclick = null;
+      resolve(val);
+    };
+    document.getElementById('confirm-ok').onclick = () => done(true);
+    document.getElementById('confirm-cancel').onclick = () => done(false);
+  });
+}
+
+function setBadge(id, isUp, labelUp = 'Actif', labelDown = 'Arrêté') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = isUp ? labelUp : labelDown;
+  el.className = `badge ${isUp ? 'ok' : 'off'}`;
+}
+
+function renderEnvBadges(env) {
+  for (const [key, info] of Object.entries(env || {})) {
+    const el = document.getElementById(`st-${key}`);
+    if (!el) continue;
+    if (info.configured && info.valid) {
+      el.textContent = 'Configuré';
+      el.className = 'badge-inline ok';
+    } else if (info.configured && !info.valid) {
+      el.textContent = 'Format invalide';
+      el.className = 'badge-inline warn';
+    } else {
+      el.textContent = 'Non renseigné';
+      el.className = 'badge-inline';
+    }
+  }
+}
+
+function renderHardwareSummary(media) {
+  const box = document.getElementById('hw-summary');
+  box.textContent = '';
+  const addLine = (label, text, color) => {
+    const div = document.createElement('div');
+    const s = document.createElement('strong');
+    s.textContent = `${label} : `;
+    const val = document.createElement('span');
+    val.textContent = text;
+    if (color) val.style.color = color;
+    div.append(s, val);
+    box.appendChild(div);
+  };
+  if (!media) return addLine('Périphériques', 'Indisponible');
+  addLine(
+    'Caméra active',
+    media.cameras.length ? media.cameras.join(', ') : 'Aucune détectée (rebranchez votre webcam)',
+    media.cameras.length ? '#4ade80' : '#fbbf24'
+  );
+  addLine(
+    'Micro actif',
+    media.mics.length ? media.mics.join(', ') : 'Aucun détecté (rebranchez micro/casque)',
+    media.mics.length ? '#4ade80' : '#fbbf24'
+  );
+  if (media.knownMissing && media.knownMissing.length) {
+    addLine('Connus débranchés', media.knownMissing.slice(0, 3).join(', '), '#94a3b8');
+  }
+}
+
+function renderBriefingSummary(cfg) {
+  const b = (cfg && cfg.briefing) || {};
+  const city = b.weatherPrimary ? b.weatherPrimary.name : 'Non définie';
+  const st = b.stationName ? `${b.stationName}${b.lineId ? ` (Ligne ${b.lineId})` : ''}` : 'Non définie';
+  document.getElementById('briefing-location-summary').textContent = `Météo : ${city} · Gare : ${st}`;
+}
+
+async function refreshStatus(force = false) {
+  try {
+    const st = await window.iaLocale.getStatus(force);
+    currentConfig = st.config;
+
+    setBadge('badge-strata', st.strata.up);
+    document.getElementById('detail-strata').textContent = st.strata.up
+      ? `Modèle : ${st.strata.modelId || 'actif'}`
+      : (st.strata.installed ? 'Prêt à démarrer' : 'Strata non installé');
+
+    setBadge('badge-hermes', st.hermes.up);
+    document.getElementById('detail-hermes').textContent = st.hermes.installed ? st.hermes.detail : 'Hermes non installé';
+
+    setBadge('badge-localive', st.localive.up);
+    document.getElementById('detail-localive').textContent = st.localive.up
+      ? `${st.localive.tts || 'Phonon'} · ${st.localive.asr || 'Parakeet'}`
+      : (st.localive.installed ? 'Prêt à démarrer' : 'Localive non installé');
+
+    setBadge('badge-cornelius', st.cornelius.up);
+    document.getElementById('detail-cornelius').textContent = st.cornelius.up
+      ? 'Backend + perception actifs (port 3000)'
+      : (st.cornelius.installed ? 'Prêt à démarrer' : 'Cornelius non installé');
+
+    const sense = st.orvionSense || { up: false, installed: false, ready: false };
+    setBadge('badge-orvion-sense', sense.up);
+    document.getElementById('detail-orvion-sense').textContent = sense.up
+      ? `Actif · ${sense.license || 'GPL-3.0-only'} (port 8790)`
+      : (sense.ready ? 'Prêt à démarrer (100 % GPLv3)' : (sense.installed ? 'Lancer scripts\\setup.ps1' : 'Module absent'));
+
+    const upCount = [st.strata.up, st.hermes.up, st.localive.up, st.cornelius.up, sense.up].filter(Boolean).length;
+    document.getElementById('global-status').textContent = `${upCount} / 5 services actifs`;
+    document.getElementById('last-update').textContent = `Mis à jour : ${st.timestamp}`;
+
+    const hw = st.hwSpec;
+    if (hw) {
+      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v2.0';
+      document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} Go`;
+      document.getElementById('disk-info').textContent = hw.disk
+        ? `Disque libre : ${hw.disk.freeGB} / ${hw.disk.totalGB} Go`
+        : `${hw.logicalCores} threads CPU`;
+
+      if (hw.gpu && hw.gpu.totalMiB > 0) {
+        const usedGb = (hw.gpu.usedMiB / 1024).toFixed(1);
+        const totalGb = (hw.gpu.totalMiB / 1024).toFixed(1);
+        const pct = Math.min(100, Math.round((hw.gpu.usedMiB / hw.gpu.totalMiB) * 100));
+        document.getElementById('gpu-vram').textContent = hw.gpu.exact
+          ? `${usedGb} / ${totalGb} Go`
+          : `~${totalGb} Go`;
+        document.getElementById('gpu-bar').style.width = `${pct}%`;
+        document.getElementById('gpu-name').textContent = `${hw.gpu.name} (${hw.gpu.vendor.toUpperCase()})`;
+      } else {
+        document.getElementById('gpu-vram').textContent = 'CPU seul';
+        document.getElementById('gpu-bar').style.width = '0%';
+        document.getElementById('gpu-name').textContent = hw.cpuModel;
+      }
+    }
+
+    document.getElementById('strata-speed').textContent = st.strata.lastTokPerSec
+      ? `${st.strata.lastTokPerSec.toFixed(1)} tok/s`
+      : '—';
+
+    document.getElementById('toggle-autostart').checked = Boolean(st.autostart);
+    document.getElementById('autostart-label').textContent = st.autostart ? 'Auto Windows activé' : 'Auto Windows désactivé';
+    const uiCfg = (st.config && st.config.ui) || {};
+    document.getElementById('toggle-tray').checked = Boolean(uiCfg.minimizeToTray);
+    document.getElementById('toggle-watchdog').checked = Boolean(uiCfg.watchdogEnabled);
+    document.getElementById('toggle-offline-strict').checked = Boolean(uiCfg.offlineStrict);
+    document.getElementById('toggle-simple-mode').checked = Boolean(uiCfg.simpleMode);
+    document.body.classList.toggle('simple-mode', Boolean(uiCfg.simpleMode));
+
+    if (st.config && !document.getElementById('custom-url').value) {
+      document.getElementById('custom-url').value = st.config.endpointUrl || '';
+      document.getElementById('custom-model').value = st.config.activeModel || '';
+    }
+
+    renderHardwareSummary(st.media);
+    renderEnvBadges(st.envStatus);
+    renderBriefingSummary(st.config);
+
+    if (st.config && !st.config.onboardingDone && document.getElementById('wizard-modal').classList.contains('hidden')) {
+      openWizard();
+    }
+  } catch {
+    document.getElementById('global-status').textContent = 'Erreur statut';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hardware & Adaptive LLM Catalog
+// ---------------------------------------------------------------------------
+async function loadCatalog(force = false) {
+  const banner = document.getElementById('hw-banner');
+  banner.textContent = 'Analyse matérielle et vérification des moteurs…';
+  lastCatalog = await window.iaLocale.getHardwareCatalog(force);
+  const { hw, installedEngines, ollamaModels } = lastCatalog;
+
+  banner.textContent = '';
+  const left = document.createElement('div');
+  const gText = hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} Go VRAM)` : 'Pas de GPU dédié';
+  const strong = document.createElement('strong');
+  strong.textContent = `Profil détecté : ${hw.tier.label}`;
+  const sub = document.createElement('div');
+  sub.className = 'muted small';
+  sub.textContent = `${gText} · ${hw.cpuModel} (${hw.logicalCores} threads) · RAM ${hw.totalRamGB} Go · Disque libre ${hw.disk ? hw.disk.freeGB : '?'} Go`;
+  left.append(strong, sub);
+
+  const right = document.createElement('div');
+  right.className = 'model-meta';
+  const mkChip = (label, ok) => {
+    const sp = document.createElement('span');
+    sp.className = `badge ${ok ? 'ok' : 'off'}`;
+    sp.textContent = `${label} ${ok ? '✓' : '✗'}`;
+    return sp;
+  };
+  right.append(
+    mkChip('Strata', installedEngines.strata),
+    mkChip(`Ollama (${ollamaModels.length})`, installedEngines.ollama),
+    mkChip('Localive', installedEngines.localive),
+    mkChip('Cornelius', installedEngines.cornelius)
+  );
+  banner.append(left, right);
+  renderCatalogCards();
+}
+
+function renderCatalogCards() {
+  if (!lastCatalog) return;
+  const filter = document.getElementById('model-filter').value;
+  const grid = document.getElementById('catalog-grid');
+  grid.textContent = '';
+
+  const fitMap = {
+    optimal: ['Optimal', 'ok'],
+    good: ['Fluide', 'info'],
+    tight: ['Limite', 'warn'],
+    incompatible: ['Incompatible', 'off'],
+  };
+
+  let items = lastCatalog.recommendations;
+  if (filter === 'usable') items = items.filter((m) => m.fit === 'optimal' || m.fit === 'good');
+  else if (filter === 'uncensored') items = items.filter((m) => m.uncensored);
+  else if (filter === 'installed') items = items.filter((m) => m.isInstalled);
+
+  for (const m of items) {
+    const card = document.createElement('div');
+    card.className = 'card model-card';
+
+    const top = document.createElement('div');
+    top.className = 'service-top';
+    const titleWrap = document.createElement('div');
+    const nm = document.createElement('div');
+    nm.className = 'service-name';
+    nm.textContent = m.name;
+    const ep = document.createElement('div');
+    ep.className = 'service-endpoint';
+    ep.textContent = `${m.engine.toUpperCase()} · ${m.params} · ~${m.diskGB} Go disque`;
+    titleWrap.append(nm, ep);
+
+    const [fitLabel, fitCls] = fitMap[m.fit] || ['—', ''];
+    const badge = document.createElement('span');
+    badge.className = `badge ${fitCls}`;
+    badge.textContent = fitLabel;
+    top.append(titleWrap, badge);
+
+    const desc = document.createElement('div');
+    desc.className = 'muted small';
+    desc.textContent = `${m.description} — ${m.reason}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const mkTag = (txt, cls = '') => {
+      const s = document.createElement('span');
+      s.className = `badge ${cls}`;
+      s.textContent = txt;
+      return s;
+    };
+    meta.append(mkTag(m.speedEstimate, 'info'));
+    meta.append(mkTag(m.uncensored ? 'Non censuré' : 'Standard', m.uncensored ? 'warn' : ''));
+    if (m.isInstalled) meta.append(mkTag('Installé', 'ok'));
+
+    const params = document.createElement('div');
+    params.className = 'model-params';
+    const rp = m.recommendedParams;
+    params.textContent = `Auto-réglage pour ce PC : contexte ${rp.context} · KV ${rp.kv} · vision ${rp.vision} · écoute ${rp.asrDevice.toUpperCase()}. ${rp.note}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'service-actions';
+
+    const applyBtn = document.createElement('button');
+    applyBtn.className = 'btn btn-sm btn-primary';
+    applyBtn.textContent = m.isInstalled ? 'Activer & adapter' : 'Appliquer ce profil';
+    applyBtn.disabled = m.fit === 'incompatible';
+    applyBtn.addEventListener('click', async () => {
+      if (m.uncensored && !(await askConfirm(
+        'Modèle non censuré',
+        `Vous activez « ${m.name} », dont les garde-fous de refus sont réduits. Gardez un usage légal et vérifiez les réponses importantes.`
+      ))) return;
+      const res = await window.iaLocale.applyModelSelection(m);
+      showToast(res.ok ? res.message : res.error);
+      refreshStatus(true);
+    });
+    actions.appendChild(applyBtn);
+
+    if (m.engine === 'ollama' && !m.isInstalled) {
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'btn btn-sm btn-ghost';
+      dlBtn.textContent = `Télécharger (${m.diskGB} Go)`;
+      dlBtn.disabled = !lastCatalog.installedEngines.ollama || m.fit === 'incompatible';
+      dlBtn.addEventListener('click', async () => {
+        if (m.uncensored && !(await askConfirm(
+          'Téléchargement modèle non censuré',
+          `Télécharger ${m.pullTag} (~${m.diskGB} Go) via Ollama ? Usage légal et responsable uniquement.`
+        ))) return;
+        document.getElementById('pull-status').textContent = `Téléchargement de ${m.pullTag}…`;
+        const r = await window.iaLocale.ollamaPull(m.pullTag);
+        document.getElementById('pull-status').textContent = r.ok ? `${m.pullTag} téléchargé !` : `Échec : ${r.error || r.code}`;
+        loadCatalog(true);
+      });
+      actions.appendChild(dlBtn);
+    } else if (m.engine === 'ollama' && m.isInstalled) {
+      const rmBtn = document.createElement('button');
+      rmBtn.className = 'btn btn-sm btn-danger';
+      rmBtn.textContent = 'Supprimer';
+      rmBtn.addEventListener('click', async () => {
+        if (!(await askConfirm('Supprimer le modèle', `Supprimer ${m.pullTag} du disque ?`))) return;
+        const r = await window.iaLocale.ollamaRemove(m.pullTag);
+        showToast(r.ok ? r.message : r.error);
+        loadCatalog(true);
+      });
+      actions.appendChild(rmBtn);
+    } else if (m.engine === 'strata' && !m.isInstalled && (m.pack === 'Compact' || m.pack === 'Balanced-v3')) {
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'btn btn-sm btn-ghost';
+      dlBtn.textContent = `Télécharger (${m.diskGB} Go · SHA-256)`;
+      dlBtn.disabled = m.fit === 'incompatible';
+      dlBtn.addEventListener('click', async () => {
+        if (!(await askConfirm(
+          'Téléchargement Strata + SHA-256',
+          `Télécharger le pack ${m.name} (~${m.diskGB} Go) avec reprise automatique et vérification SHA-256 ? Usage légal et responsable uniquement.`
+        ))) return;
+        document.getElementById('btn-strata-dl-cancel').classList.remove('hidden');
+        document.getElementById('strata-dl-bar-wrap').classList.remove('hidden');
+        document.getElementById('pull-status').textContent = `Téléchargement ${m.pack} démarré…`;
+        const r = await window.iaLocale.strataDownloadStart(m.pack);
+        document.getElementById('btn-strata-dl-cancel').classList.add('hidden');
+        document.getElementById('pull-status').textContent = r.ok ? `✓ Pack ${m.pack} vérifié et prêt !` : r.error;
+        if (r.ok) loadCatalog(true);
+      });
+      actions.appendChild(dlBtn);
+    } else if (m.engine === 'strata' && !m.isInstalled && m.sourceUrl) {
+      const lnkBtn = document.createElement('button');
+      lnkBtn.className = 'btn btn-sm btn-ghost';
+      lnkBtn.textContent = 'Page Hugging Face';
+      lnkBtn.addEventListener('click', () => window.iaLocale.openUrl(m.sourceUrl));
+      actions.appendChild(lnkBtn);
+    }
+
+    card.append(top, desc, meta, params, actions);
+    grid.appendChild(card);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Streaming Markdown Chat with persistent history
+// ---------------------------------------------------------------------------
+async function loadChats() {
+  chats = await window.iaLocale.listChats();
+  renderChatList();
+}
+
+function renderChatList() {
+  const list = document.getElementById('chat-history-list');
+  list.textContent = '';
+  for (const c of chats) {
+    const row = document.createElement('div');
+    row.className = `chat-item ${currentChat && currentChat.id === c.id ? 'active' : ''}`;
+    const title = document.createElement('span');
+    title.className = 'chat-item-title';
+    title.textContent = c.title || 'Discussion';
+    title.addEventListener('click', () => openChat(c));
+
+    const del = document.createElement('button');
+    del.className = 'chat-del';
+    del.textContent = '×';
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      chats = await window.iaLocale.deleteChat(c.id);
+      if (currentChat && currentChat.id === c.id) newChat();
+      else renderChatList();
+    });
+    row.append(title, del);
+    list.appendChild(row);
+  }
+}
+
+function newChat() {
+  currentChat = { id: null, title: 'Nouvelle discussion', messages: [] };
+  document.getElementById('chat-current-title').textContent = 'Nouvelle discussion';
+  const box = document.getElementById('chat-messages');
+  box.textContent = '';
+  const empty = document.createElement('div');
+  empty.className = 'chat-empty';
+  empty.textContent = 'Posez une question pour discuter en streaming avec votre IA locale.';
+  box.appendChild(empty);
+  document.getElementById('chat-meta').textContent = 'Prêt · streaming actif';
+  renderChatList();
+}
+
+function openChat(chat) {
+  currentChat = structuredClone(chat);
+  document.getElementById('chat-current-title').textContent = chat.title;
+  const box = document.getElementById('chat-messages');
+  box.textContent = '';
+  for (const m of chat.messages || []) {
+    appendMessageBubble(m.role, m.content);
+  }
+  renderChatList();
+}
+
+function appendMessageBubble(role, content) {
+  const box = document.getElementById('chat-messages');
+  const empty = box.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+  if (role === 'assistant' && window.renderSafeMarkdown) {
+    window.renderSafeMarkdown(div, content);
+    if (content && content !== '…') {
+      const act = document.createElement('div');
+      act.className = 'msg-actions';
+      const readBtn = document.createElement('button');
+      readBtn.type = 'button';
+      readBtn.className = 'md-copy-btn';
+      readBtn.textContent = 'Lire à voix haute';
+      readBtn.addEventListener('click', async () => {
+        const g = (currentConfig && currentConfig.voice && currentConfig.voice.defaultGender) || 'female';
+        const vName = g === 'male'
+          ? (currentConfig?.voice?.male || 'Lucien')
+          : (currentConfig?.voice?.female || 'Ninon');
+        readBtn.textContent = 'Synthèse…';
+        const r = await window.iaLocale.previewVoice(vName, content.slice(0, 180));
+        readBtn.textContent = 'Lire à voix haute';
+        if (!r.ok) return showToast(r.error);
+        const audio = new Audio(r.dataUrl);
+        audio.play().catch(() => {});
+      });
+      act.appendChild(readBtn);
+      div.appendChild(act);
+    }
+  } else {
+    div.textContent = content;
+  }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function renderPendingImages() {
+  const wrap = document.getElementById('chat-attachments');
+  wrap.textContent = '';
+  if (!pendingImages.length) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  pendingImages.forEach((img, idx) => {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.style.display = 'inline-flex';
+    chip.style.alignItems = 'center';
+    chip.style.gap = '6px';
+    const thumb = document.createElement('img');
+    thumb.src = img.dataUrl;
+    thumb.className = 'attach-img';
+    const nm = document.createElement('span');
+    nm.textContent = img.name.slice(0, 18);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'chat-del';
+    del.textContent = '×';
+    del.addEventListener('click', () => {
+      pendingImages.splice(idx, 1);
+      renderPendingImages();
+    });
+    chip.append(thumb, nm, del);
+    wrap.appendChild(chip);
+  });
+}
+
+function attachImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  if (file.size > 8 * 1024 * 1024) return showToast('Image trop lourde (max 8 Mo).');
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingImages.push({ name: file.name, dataUrl: reader.result });
+    renderPendingImages();
+  };
+  reader.readAsDataURL(file);
+}
+
+// ---------------------------------------------------------------------------
+// Onboarding Wizard
+// ---------------------------------------------------------------------------
+function openWizard() {
+  wizardStep = 0;
+  document.getElementById('wizard-modal').classList.remove('hidden');
+  renderWizardStep();
+}
+
+async function renderWizardStep() {
+  const title = document.getElementById('wizard-title');
+  const body = document.getElementById('wizard-body');
+  const nextBtn = document.getElementById('wizard-next');
+  body.textContent = '';
+
+  if (wizardStep === 0) {
+    title.textContent = '1/3 · Audit de votre ordinateur';
+    const cat = await window.iaLocale.getHardwareCatalog(false);
+    lastCatalog = cat;
+    const p = document.createElement('div');
+    p.className = 'wizard-step';
+    const best = cat.recommendations.find((m) => m.fit === 'optimal') || cat.recommendations[0];
+    p.textContent =
+      `Matériel détecté : ${cat.hw.tier.label}\n` +
+      `• Processeur : ${cat.hw.cpuModel} (${cat.hw.logicalCores} threads)\n` +
+      `• RAM : ${cat.hw.totalRamGB} Go · Disque libre : ${cat.hw.disk ? cat.hw.disk.freeGB : '?'} Go\n` +
+      `• Meilleur LLM recommandé : ${best ? best.name : '—'} (${best ? best.speedEstimate : ''})`;
+    p.style.whiteSpace = 'pre-line';
+    body.appendChild(p);
+    nextBtn.textContent = 'Suivant';
+  } else if (wizardStep === 1) {
+    title.textContent = '2/3 · Quel usage souhaitez-vous ?';
+    const curProfile = (currentConfig && currentConfig.profile) || 'full';
+    const opts = [
+      ['chat', 'Chat local seul', 'Le plus léger : uniquement votre LLM local (Strata ou Ollama).'],
+      ['telegram', 'Chat + Telegram', 'Pilotez votre agent et recevez le briefing matinal sur téléphone.'],
+      ['full', 'Pile complète (Voix & Vision)', 'Strata + Telegram + Localive (voix) + Cornelius (caméra).'],
+    ];
+    const wrap = document.createElement('div');
+    wrap.className = 'wizard-options';
+    for (const [val, heading, desc] of opts) {
+      const card = document.createElement('div');
+      card.className = `wizard-opt ${curProfile === val ? 'selected' : ''}`;
+      const st = document.createElement('strong');
+      st.textContent = heading;
+      const d = document.createElement('div');
+      d.className = 'muted small';
+      d.textContent = desc;
+      card.append(st, d);
+      card.addEventListener('click', () => {
+        wrap.querySelectorAll('.wizard-opt').forEach((x) => x.classList.remove('selected'));
+        card.classList.add('selected');
+        if (currentConfig) currentConfig.profile = val;
+      });
+      wrap.appendChild(card);
+    }
+    body.appendChild(wrap);
+    nextBtn.textContent = 'Suivant';
+  } else {
+    title.textContent = '3/3 · Tout est prêt !';
+    const p = document.createElement('div');
+    p.className = 'wizard-step';
+    p.textContent =
+      'Votre profil matériel est enregistré. Dans l’onglet « Modèles & Matériel », vous pouvez télécharger ou changer de LLM à tout moment : les réglages de contexte, KV et voix s’adaptent automatiquement à votre PC.';
+    body.appendChild(p);
+    nextBtn.textContent = 'Terminer';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Events wiring
+// ---------------------------------------------------------------------------
+document.querySelectorAll('.nav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+    if (btn.dataset.tab === 'models') loadCatalog(false);
+    if (btn.dataset.tab === 'voice') loadVoicesStyle();
+    if (btn.dataset.tab === 'logs') { loadLog(); loadSecurityPanel(); }
+    if (btn.dataset.tab === 'chat') loadChats();
+  });
+});
+
+document.getElementById('btn-mode-max').addEventListener('click', async () => {
+  const res = await window.iaLocale.applyMode('ia-max');
+  showToast(res.ok ? res.message : res.error);
+  setTimeout(() => refreshStatus(true), 2500);
+});
+document.getElementById('btn-mode-game').addEventListener('click', async () => {
+  showToast('Libération de la VRAM…');
+  const res = await window.iaLocale.applyMode('game');
+  showToast(res.ok ? res.message : res.error);
+  refreshStatus(true);
+});
+document.getElementById('btn-mode-desk').addEventListener('click', async () => {
+  showToast('Activation du Mode Bureau…');
+  const res = await window.iaLocale.applyMode('desk');
+  showToast(res.ok ? res.message : res.error);
+  setTimeout(() => refreshStatus(true), 2000);
+});
+document.getElementById('btn-stop-all').addEventListener('click', async () => {
+  showToast('Arrêt des services…');
+  const res = await window.iaLocale.applyMode('off');
+  showToast(res.message || res.error || 'Terminé.');
+  refreshStatus(true);
+});
+document.getElementById('btn-refresh').addEventListener('click', () => refreshStatus(true));
+document.getElementById('btn-run-doctor-dash').addEventListener('click', () => {
+  document.querySelector('[data-tab="logs"]').click();
+  runDoctorUi();
+});
+document.getElementById('toggle-watchdog').addEventListener('change', async (e) => {
+  await window.iaLocale.saveConfig({ ui: { watchdogEnabled: e.target.checked } });
+  showToast(e.target.checked ? 'Watchdog activé (auto-relance douce).' : 'Watchdog désactivé.');
+});
+document.getElementById('toggle-simple-mode').addEventListener('change', async (e) => {
+  document.body.classList.toggle('simple-mode', e.target.checked);
+  await window.iaLocale.saveConfig({ ui: { simpleMode: e.target.checked } });
+});
+document.getElementById('toggle-offline-strict').addEventListener('change', async (e) => {
+  await window.iaLocale.saveConfig({ ui: { offlineStrict: e.target.checked } });
+  showToast(e.target.checked ? 'Mode Hors-Ligne strict activé.' : 'Mode Hors-Ligne strict désactivé.');
+});
+document.getElementById('btn-strata-dl-cancel').addEventListener('click', () => window.iaLocale.strataDownloadCancel());
+window.iaLocale.onStrataDlProgress((d) => {
+  const txt = d.phase === 'verify'
+    ? `Vérification SHA-256 : ${d.file} (${d.index}/${d.total})`
+    : d.phase === 'ok'
+      ? `✓ ${d.file} (${d.index}/${d.total})`
+      : `${d.pack} : ${d.file} — ${d.pct}% (${d.index}/${d.total})`;
+  document.getElementById('pull-status').textContent = txt;
+  document.getElementById('strata-dl-bar').style.width = `${d.pct || 0}%`;
+});
+
+document.querySelectorAll('[data-svc]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const res = await window.iaLocale.serviceAction(btn.dataset.svc, btn.dataset.act);
+    showToast(res.ok ? res.message : res.error);
+    setTimeout(() => refreshStatus(true), 2000);
+  });
+});
+document.querySelectorAll('[data-open-url]').forEach((btn) => {
+  btn.addEventListener('click', () => window.iaLocale.openUrl(btn.dataset.openUrl));
+});
+document.getElementById('btn-open-strata-desktop').addEventListener('click', () => window.iaLocale.openApp('strataDesktop'));
+document.getElementById('btn-open-openwork').addEventListener('click', () => window.iaLocale.openApp('openwork'));
+document.getElementById('btn-open-wizard').addEventListener('click', openWizard);
+document.getElementById('btn-reset-wizard').addEventListener('click', openWizard);
+
+document.getElementById('toggle-autostart').addEventListener('change', async (e) => {
+  const res = await window.iaLocale.toggleAutostart(e.target.checked);
+  showToast(res.ok ? (res.enabled ? 'Démarrage auto activé.' : 'Démarrage auto désactivé.') : res.error);
+  refreshStatus(true);
+});
+document.getElementById('toggle-tray').addEventListener('change', async (e) => {
+  await window.iaLocale.saveConfig({ ui: { minimizeToTray: e.target.checked } });
+  showToast(e.target.checked ? 'Réduction dans la barre système activée.' : 'La fermeture quittera l’application.');
+});
+
+// Models
+document.getElementById('btn-rescan-hw').addEventListener('click', () => loadCatalog(true));
+document.getElementById('model-filter').addEventListener('change', renderCatalogCards);
+document.getElementById('btn-install-ollama').addEventListener('click', async () => {
+  const r = await window.iaLocale.installOllama();
+  showToast(r.message);
+});
+document.getElementById('btn-apply-custom').addEventListener('click', async () => {
+  const endpointUrl = document.getElementById('custom-url').value.trim();
+  const activeModel = document.getElementById('custom-model').value.trim();
+  if (!endpointUrl) return showToast('Entrez une URL valide.');
+  const r = await window.iaLocale.applyModelSelection({ engine: 'custom', endpointUrl, activeModel });
+  showToast(r.message);
+  refreshStatus(true);
+});
+window.iaLocale.onPullProgress((d) => {
+  if (d.line) document.getElementById('pull-status').textContent = `${d.tag} : ${d.line.slice(-60)}`;
+});
+
+// Chat streaming
+window.iaLocale.onChatChunk((d) => {
+  if (!activeStreamEl) return;
+  streamText += d.delta;
+  window.renderSafeMarkdown(activeStreamEl, streamText);
+  const box = document.getElementById('chat-messages');
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('chat-meta').textContent = `Génération… ${d.tokens} tokens (${d.tokPerSec} tok/s)`;
+});
+
+document.getElementById('btn-chat-new').addEventListener('click', newChat);
+document.getElementById('btn-chat-stop').addEventListener('click', () => window.iaLocale.chatStreamAbort());
+document.getElementById('chat-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    document.getElementById('chat-form').requestSubmit();
+  }
+});
+document.getElementById('chat-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  if (!currentChat) newChat();
+
+  input.value = '';
+  document.getElementById('btn-chat-send').disabled = true;
+  document.getElementById('btn-chat-stop').classList.remove('hidden');
+
+  if (!currentChat.messages.length) {
+    currentChat.title = text.slice(0, 48);
+    document.getElementById('chat-current-title').textContent = currentChat.title;
+  }
+  const userText = text;
+  const imagesSnap = pendingImages.slice();
+  pendingImages = [];
+  renderPendingImages();
+  appendMessageBubble('user', imagesSnap.length ? `${userText} [${imagesSnap.length} image(s)]` : userText);
+  const apiContent = imagesSnap.length
+    ? [{ type: 'text', text: userText }, ...imagesSnap.map((im) => ({ type: 'image_url', image_url: { url: im.dataUrl } }))]
+    : userText;
+  currentChat.messages.push({ role: 'user', content: apiContent });
+
+  streamText = '';
+  activeStreamEl = appendMessageBubble('assistant', '…');
+  document.getElementById('chat-meta').textContent = 'Connexion au LLM…';
+
+  const res = await window.iaLocale.chatStreamStart({
+    messages: currentChat.messages,
+    effort: document.getElementById('chat-effort').value,
+  });
+
+  document.getElementById('btn-chat-send').disabled = false;
+  document.getElementById('btn-chat-stop').classList.add('hidden');
+
+  if (!res.ok) {
+    activeStreamEl.className = 'msg error';
+    activeStreamEl.textContent = `Erreur : ${res.error}`;
+    currentChat.messages.pop();
+    activeStreamEl = null;
+    document.getElementById('chat-meta').textContent = 'Échec.';
+    return;
+  }
+
+  window.renderSafeMarkdown(activeStreamEl, res.reply || streamText || '(Vide)');
+  const prev = activeStreamEl;
+  const finalTxt = res.reply || streamText;
+  if (finalTxt) {
+    const act = document.createElement('div');
+    act.className = 'msg-actions';
+    const rb = document.createElement('button');
+    rb.type = 'button';
+    rb.className = 'md-copy-btn';
+    rb.textContent = 'Lire à voix haute';
+    rb.addEventListener('click', async () => {
+      const g = (currentConfig && currentConfig.voice && currentConfig.voice.defaultGender) || 'female';
+      const vName = g === 'male' ? (currentConfig?.voice?.male || 'Lucien') : (currentConfig?.voice?.female || 'Ninon');
+      rb.textContent = 'Synthèse…';
+      const vr = await window.iaLocale.previewVoice(vName, finalTxt.slice(0, 180));
+      rb.textContent = 'Lire à voix haute';
+      if (!vr.ok) return showToast(vr.error);
+      new Audio(vr.dataUrl).play().catch(() => {});
+    });
+    act.appendChild(rb);
+    prev.appendChild(act);
+  }
+  currentChat.messages.push({ role: 'assistant', content: finalTxt });
+  activeStreamEl = null;
+  document.getElementById('chat-meta').textContent = res.aborted
+    ? 'Génération interrompue.'
+    : `${res.tokens} tokens en ${res.elapsedSec} s (${res.tokPerSec || '—'} tok/s)`;
+
+  const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
+  currentChat.id = saved.id;
+  loadChats();
+});
+
+// Telegram & calendars forms
+document.getElementById('btn-save-telegram').addEventListener('click', async () => {
+  const updates = {};
+  const tok = document.getElementById('in-TELEGRAM_BOT_TOKEN').value.trim();
+  const uid = document.getElementById('in-TELEGRAM_ALLOWED_USERS').value.trim();
+  if (tok) updates.TELEGRAM_BOT_TOKEN = tok;
+  if (uid) updates.TELEGRAM_ALLOWED_USERS = uid;
+  if (!Object.keys(updates).length) return showToast('Rien à modifier.');
+  const res = await window.iaLocale.saveEnvSecrets(updates);
+  document.getElementById('in-TELEGRAM_BOT_TOKEN').value = '';
+  document.getElementById('in-TELEGRAM_ALLOWED_USERS').value = '';
+  renderEnvBadges(res.envStatus);
+  showToast('Paramètres Telegram enregistrés (masqués).');
+});
+document.getElementById('btn-test-telegram').addEventListener('click', async () => {
+  const out = document.getElementById('telegram-test-result');
+  out.textContent = 'Vérification auprès de Telegram…';
+  const res = await window.iaLocale.testTelegramBot();
+  out.textContent = res.ok ? `✓ Bot valide : @${res.username} (${res.name})` : `✗ ${res.error}`;
+});
+document.getElementById('btn-save-calendars').addEventListener('click', async () => {
+  const updates = {};
+  for (const k of ['CALENDAR_ICS_GOOGLE', 'CALENDAR_ICS_ICLOUD', 'CALENDAR_ICS_OUTLOOK', 'CALENDAR_ICS_AUTRE']) {
+    const v = document.getElementById(`in-${k}`).value.trim();
+    if (v) {
+      updates[k] = v;
+      document.getElementById(`in-${k}`).value = '';
+    }
+  }
+  if (!Object.keys(updates).length) return showToast('Entrez au moins un lien .ics.');
+  const res = await window.iaLocale.saveEnvSecrets(updates);
+  renderEnvBadges(res.envStatus);
+  showToast('Calendriers enregistrés (URLs masquées).');
+});
+document.getElementById('btn-test-calendars').addEventListener('click', async () => {
+  const out = document.getElementById('calendars-test-result');
+  out.textContent = 'Test des flux .ics en cours…';
+  const results = await window.iaLocale.testCalendars();
+  out.textContent = results.map((r) => `${r.status === 'ok' ? '✓' : r.status === 'empty' ? '·' : '✗'} ${r.label} : ${r.detail}`).join(' | ');
+});
+document.getElementById('btn-open-env').addEventListener('click', () => window.iaLocale.openEnv());
+document.getElementById('btn-preview-briefing').addEventListener('click', async () => {
+  const box = document.getElementById('briefing-preview');
+  box.textContent = 'Chargement temps réel…';
+  const res = await window.iaLocale.runBriefingPreview();
+  box.textContent = res.output || res.error || 'Vide.';
+});
+document.getElementById('btn-send-briefing').addEventListener('click', async () => {
+  const res = await window.iaLocale.triggerTelegramBriefing();
+  showToast(res.ok ? res.message : res.error);
+});
+
+// Briefing location search
+document.getElementById('btn-search-city').addEventListener('click', async () => {
+  const q = document.getElementById('search-city-input').value.trim();
+  const list = document.getElementById('city-results');
+  list.textContent = '';
+  const results = await window.iaLocale.searchCity(q);
+  for (const r of results) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = `${r.name} (${r.country})`;
+    chip.addEventListener('click', async () => {
+      const cfg = await window.iaLocale.saveConfig({ briefing: { weatherPrimary: { name: r.name, lat: r.lat, lon: r.lon } } });
+      renderBriefingSummary(cfg);
+      showToast(`Ville météo enregistrée : ${r.name}`);
+      list.textContent = '';
+    });
+    list.appendChild(chip);
+  }
+});
+document.getElementById('btn-search-station').addEventListener('click', async () => {
+  const q = document.getElementById('search-station-input').value.trim();
+  const list = document.getElementById('station-results');
+  list.textContent = '';
+  const results = await window.iaLocale.searchStation(q);
+  for (const r of results) {
+    const lineId = r.lines[0] || '';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = `${r.name} (${r.city}${lineId ? ` · Ligne ${lineId}` : ''})`;
+    chip.addEventListener('click', async () => {
+      const cfg = await window.iaLocale.saveConfig({ briefing: { stationId: r.id, stationName: r.name, lineId } });
+      renderBriefingSummary(cfg);
+      showToast(`Gare enregistrée : ${r.name}`);
+      list.textContent = '';
+    });
+    list.appendChild(chip);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Voices & Style Tab
+// ---------------------------------------------------------------------------
+async function loadVoicesStyle() {
+  const data = await window.iaLocale.getVoicesStyle();
+  voiceState = { ...voiceState, ...data };
+  const v = voiceState.voice || {};
+  const s = voiceState.style || {};
+
+  document.getElementById('voice-default-gender').value = v.defaultGender || 'female';
+  document.getElementById('voice-wait-notice').checked = v.waitNotice !== false;
+  document.getElementById('voice-custom-file').value = v.customFile || '';
+  document.getElementById('style-language').value = s.language || 'fr';
+  document.getElementById('style-address').value = s.addressForm || 'tu';
+  document.getElementById('style-custom-prompt').value = s.customPrompt || '';
+
+  renderStyleGrid();
+  renderVoicesGrid();
+}
+
+function renderStyleGrid() {
+  const grid = document.getElementById('style-grid');
+  grid.textContent = '';
+  const selectedId = (voiceState.style && voiceState.style.presetId) || 'warm';
+  for (const st of voiceState.styles || []) {
+    const card = document.createElement('div');
+    card.className = `style-card ${st.id === selectedId ? 'selected' : ''}`;
+    const name = document.createElement('strong');
+    name.textContent = st.name;
+    name.style.fontSize = '13px';
+    const desc = document.createElement('div');
+    desc.className = 'muted small';
+    desc.textContent = st.tagline;
+    card.append(name, desc);
+    card.addEventListener('click', () => {
+      voiceState.style.presetId = st.id;
+      renderStyleGrid();
+    });
+    grid.appendChild(card);
+  }
+}
+
+function renderVoicesGrid() {
+  const grid = document.getElementById('voices-grid');
+  grid.textContent = '';
+  const filter = voiceState.filter || 'all';
+  const curFemale = (voiceState.voice && voiceState.voice.female) || 'Ninon';
+  const curMale = (voiceState.voice && voiceState.voice.male) || 'Lucien';
+  document.getElementById('voice-selected-summary').textContent = `Sélectionnées : ♀ ${curFemale} · ♂ ${curMale}`;
+
+  const items = (voiceState.voices || []).filter((v) => filter === 'all' || v.gender === filter);
+  for (const v of items) {
+    const isSelected = (v.gender === 'female' && v.id === curFemale) || (v.gender === 'male' && v.id === curMale);
+    const card = document.createElement('div');
+    card.className = `card voice-card ${isSelected ? 'selected' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'service-top';
+    const nm = document.createElement('div');
+    nm.className = 'service-name';
+    nm.textContent = `${v.gender === 'female' ? '♀' : '♂'} ${v.id}`;
+
+    const tags = document.createElement('div');
+    tags.className = 'model-meta';
+    const t1 = document.createElement('span');
+    t1.className = 'badge info';
+    t1.textContent = v.tag;
+    const t2 = document.createElement('span');
+    t2.className = `badge ${v.cachedByDefault ? 'ok' : 'warn'}`;
+    t2.textContent = v.cachedByDefault ? 'Hors-ligne' : 'DL HF';
+    tags.append(t1, t2);
+    top.append(nm, tags);
+
+    const desc = document.createElement('div');
+    desc.className = 'muted small';
+    desc.textContent = v.desc;
+
+    const actions = document.createElement('div');
+    actions.className = 'service-actions';
+    const selBtn = document.createElement('button');
+    selBtn.className = `btn btn-sm ${isSelected ? 'btn-primary' : 'btn-ghost'}`;
+    selBtn.textContent = isSelected ? 'Sélectionnée' : `Choisir (${v.gender === 'female' ? 'F' : 'H'})`;
+    selBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (v.gender === 'female') voiceState.voice.female = v.id;
+      else voiceState.voice.male = v.id;
+      renderVoicesGrid();
+    });
+
+    const playBtn = document.createElement('button');
+    playBtn.className = 'btn btn-sm btn-ghost';
+    playBtn.textContent = 'Écouter';
+    playBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await runVoicePreview(v.id);
+    });
+    actions.append(selBtn, playBtn);
+
+    card.append(top, desc, actions);
+    card.addEventListener('click', () => {
+      if (v.gender === 'female') voiceState.voice.female = v.id;
+      else voiceState.voice.male = v.id;
+      renderVoicesGrid();
+    });
+    grid.appendChild(card);
+  }
+}
+
+async function runVoicePreview(voiceName) {
+  const status = document.getElementById('voice-preview-status');
+  const player = document.getElementById('voice-audio-player');
+  const text = document.getElementById('voice-sample-text').value.trim();
+  status.textContent = `Génération de l’aperçu avec « ${voiceName} » (CPU)…`;
+  player.classList.add('hidden');
+  const res = await window.iaLocale.previewVoice(voiceName, text);
+  if (!res.ok) {
+    status.textContent = `✗ ${res.error}`;
+    return;
+  }
+  status.textContent = `✓ Aperçu prêt : « ${voiceName} »`;
+  player.src = res.dataUrl;
+  player.classList.remove('hidden');
+  player.play().catch(() => {});
+}
+
+document.querySelectorAll('.voice-filter').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.voice-filter').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    voiceState.filter = btn.dataset.vg;
+    renderVoicesGrid();
+  });
+});
+
+document.getElementById('btn-pick-voice-file').addEventListener('click', async () => {
+  const r = await window.iaLocale.pickVoiceFile();
+  if (r.ok && r.filePath) {
+    voiceState.voice.customFile = r.filePath;
+    document.getElementById('voice-custom-file').value = r.filePath;
+  }
+});
+
+document.getElementById('btn-clear-voice-file').addEventListener('click', () => {
+  voiceState.voice.customFile = '';
+  document.getElementById('voice-custom-file').value = '';
+});
+
+document.getElementById('btn-preview-voice').addEventListener('click', async () => {
+  const g = document.getElementById('voice-default-gender').value;
+  const target = (voiceState.voice && voiceState.voice.customFile)
+    ? voiceState.voice.customFile
+    : (g === 'male' ? (voiceState.voice.male || 'Lucien') : (voiceState.voice.female || 'Ninon'));
+  await runVoicePreview(target);
+});
+
+document.getElementById('btn-save-voice-style').addEventListener('click', async () => {
+  const payload = {
+    voice: {
+      defaultGender: document.getElementById('voice-default-gender').value,
+      female: (voiceState.voice && voiceState.voice.female) || 'Ninon',
+      male: (voiceState.voice && voiceState.voice.male) || 'Lucien',
+      waitNotice: document.getElementById('voice-wait-notice').checked,
+      customFile: (voiceState.voice && voiceState.voice.customFile) || '',
+    },
+    style: {
+      presetId: (voiceState.style && voiceState.style.presetId) || 'warm',
+      language: document.getElementById('style-language').value,
+      addressForm: document.getElementById('style-address').value,
+      customPrompt: document.getElementById('style-custom-prompt').value.trim(),
+    },
+  };
+  const res = await window.iaLocale.applyVoiceStyle(payload);
+  if (res.ok) {
+    const msg = `Appliqué sur : ${res.synced.join(', ')}${res.warnings.length ? ` (⚠ ${res.warnings.join(' ; ')})` : ''}`;
+    showToast(msg);
+  }
+});
+
+// Logs & Diagnostic
+async function loadLog() {
+  const target = document.getElementById('log-select').value;
+  const res = await window.iaLocale.readLog(target);
+  const box = document.getElementById('log-content');
+  box.textContent = res.content || 'Vide.';
+  box.scrollTop = box.scrollHeight;
+}
+document.getElementById('btn-log-refresh').addEventListener('click', loadLog);
+document.getElementById('log-select').addEventListener('change', loadLog);
+document.getElementById('btn-diag-copy').addEventListener('click', async () => {
+  const r = await window.iaLocale.exportDiagnostic('copy');
+  if (r.ok) showToast(r.message);
+});
+document.getElementById('btn-diag-save').addEventListener('click', async () => {
+  const r = await window.iaLocale.exportDiagnostic('save');
+  if (r.ok) showToast(r.message);
+});
+
+// Wizard buttons
+document.getElementById('wizard-cancel').addEventListener('click', async () => {
+  document.getElementById('wizard-modal').classList.add('hidden');
+  await window.iaLocale.saveConfig({ onboardingDone: true });
+});
+document.getElementById('wizard-next').addEventListener('click', async () => {
+  if (wizardStep < 2) {
+    wizardStep += 1;
+    renderWizardStep();
+  } else {
+    document.getElementById('wizard-modal').classList.add('hidden');
+    await window.iaLocale.saveConfig({
+      onboardingDone: true,
+      profile: (currentConfig && currentConfig.profile) || 'full',
+    });
+    showToast('Configuration initiale enregistrée !');
+    refreshStatus(true);
+  }
+});
+
+// Logs, Doctor, Security & Backups
+async function runDoctorUi() {
+  const box = document.getElementById('doctor-results');
+  box.textContent = 'Diagnostic en cours…';
+  const checks = await window.iaLocale.runDoctor();
+  box.textContent = '';
+  for (const c of checks) {
+    const row = document.createElement('div');
+    row.className = 'doctor-row';
+    const left = document.createElement('span');
+    left.textContent = `${c.name} — ${c.detail}`;
+    const b = document.createElement('span');
+    b.className = `badge ${c.status === 'ok' ? 'ok' : c.status === 'warn' ? 'warn' : c.status === 'error' ? 'off' : 'info'}`;
+    b.textContent = c.status === 'ok' ? 'OK' : c.status === 'warn' ? 'Attention' : c.status === 'error' ? 'Erreur' : 'Info';
+    row.append(left, b);
+    box.appendChild(row);
+  }
+}
+
+async function loadSecurityPanel() {
+  const vs = await window.iaLocale.vaultStatus();
+  const badge = document.getElementById('vault-api-state');
+  badge.textContent = vs.keys.includes('customApiKey') ? 'Chiffrée (DPAPI)' : vs.available ? 'Vide' : 'DPAPI indispo';
+  badge.className = `badge-inline ${vs.keys.includes('customApiKey') ? 'ok' : ''}`;
+
+  const backups = await window.iaLocale.listBackups();
+  const bBox = document.getElementById('backups-list');
+  bBox.textContent = '';
+  if (!backups.length) {
+    const s = document.createElement('span');
+    s.className = 'muted small';
+    s.textContent = 'Aucune sauvegarde créée pour le moment (automatique avant chaque modification).';
+    bBox.appendChild(s);
+    return;
+  }
+  for (const bk of backups.slice(0, 8)) {
+    const row = document.createElement('div');
+    row.className = 'backup-row';
+    const nm = document.createElement('span');
+    nm.textContent = bk.name;
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-sm btn-ghost';
+    btn.textContent = 'Restaurer';
+    btn.addEventListener('click', async () => {
+      if (!(await askConfirm('Restaurer cette sauvegarde ?', `Restaurer « ${bk.name} » ? Un backup de la version actuelle sera d'abord créé.`))) return;
+      const r = await window.iaLocale.restoreBackup(bk.name);
+      showToast(r.ok ? `Restauré : ${r.restored}` : r.error);
+      loadSecurityPanel();
+    });
+    row.append(nm, btn);
+    bBox.appendChild(row);
+  }
+}
+
+document.getElementById('btn-run-doctor').addEventListener('click', runDoctorUi);
+document.getElementById('btn-refresh-backups').addEventListener('click', loadSecurityPanel);
+document.getElementById('btn-vault-save').addEventListener('click', async () => {
+  const val = document.getElementById('in-vault-api').value.trim();
+  const r = await window.iaLocale.vaultSave('customApiKey', val);
+  document.getElementById('in-vault-api').value = '';
+  showToast(r.ok ? 'Clé chiffrée dans le coffre-fort Windows DPAPI.' : r.error);
+  loadSecurityPanel();
+});
+document.getElementById('btn-pin-save').addEventListener('click', async () => {
+  const pin = document.getElementById('in-pin-set').value.trim();
+  const r = await window.iaLocale.pinSet(pin);
+  document.getElementById('in-pin-set').value = '';
+  showToast(r.ok ? (r.enabled ? 'Verrouillage PIN activé.' : 'Verrouillage PIN désactivé.') : r.error);
+});
+document.getElementById('btn-tighten-acl').addEventListener('click', async () => {
+  const r = await window.iaLocale.tightenEnvAcl();
+  document.getElementById('security-status').textContent = r.ok ? `✓ ${r.message}` : `✗ ${r.error}`;
+});
+document.getElementById('btn-export-profile').addEventListener('click', async () => {
+  const r = await window.iaLocale.exportProfile();
+  if (r.ok) showToast(r.message);
+});
+document.getElementById('btn-import-profile').addEventListener('click', async () => {
+  const r = await window.iaLocale.importProfile();
+  if (r.ok) { showToast(r.message); refreshStatus(true); }
+  else if (!r.canceled) showToast(r.error);
+});
+
+// Image attachments & drag-and-drop in chat
+document.getElementById('btn-chat-image').addEventListener('click', () => document.getElementById('chat-image-input').click());
+document.getElementById('chat-image-input').addEventListener('change', (e) => {
+  [...(e.target.files || [])].forEach(attachImageFile);
+  e.target.value = '';
+});
+const chatMsgsEl = document.getElementById('chat-messages');
+chatMsgsEl.addEventListener('dragover', (e) => { e.preventDefault(); chatMsgsEl.classList.add('drag-over'); });
+chatMsgsEl.addEventListener('dragleave', () => chatMsgsEl.classList.remove('drag-over'));
+chatMsgsEl.addEventListener('drop', (e) => {
+  e.preventDefault();
+  chatMsgsEl.classList.remove('drag-over');
+  [...(e.dataTransfer?.files || [])].forEach(attachImageFile);
+});
+
+// Live Camera & Mic test (WebAudio vu-meter + webcam video)
+function stopAvTest() {
+  if (avAnim) { cancelAnimationFrame(avAnim); avAnim = null; }
+  if (avStream) { avStream.getTracks().forEach((t) => t.stop()); avStream = null; }
+  if (avAudioCtx) { avAudioCtx.close().catch(() => {}); avAudioCtx = null; }
+  const vid = document.getElementById('cam-preview');
+  vid.srcObject = null;
+  vid.classList.add('hidden');
+}
+document.getElementById('btn-test-av-stop').addEventListener('click', () => {
+  stopAvTest();
+  document.getElementById('av-test-status').textContent = 'Test arrêté.';
+});
+document.getElementById('btn-test-av-start').addEventListener('click', async () => {
+  stopAvTest();
+  const status = document.getElementById('av-test-status');
+  status.textContent = 'Demande d’accès micro / caméra…';
+  try {
+    avStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+  } catch {
+    try {
+      avStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      status.textContent = 'Micro OK (aucune caméra branchée).';
+    } catch (err2) {
+      status.textContent = `Aucun micro/caméra détecté : ${err2.message}`;
+      return;
+    }
+  }
+  if (avStream.getVideoTracks().length) {
+    const vid = document.getElementById('cam-preview');
+    vid.srcObject = avStream;
+    vid.classList.remove('hidden');
+    status.textContent = '✓ Caméra et micro actifs ! Parlez pour voir le vu-mètre.';
+  }
+  const canvas = document.getElementById('mic-meter');
+  const ctx = canvas.getContext('2d');
+  avAudioCtx = new AudioContext();
+  const src = avAudioCtx.createMediaStreamSource(avStream);
+  const analyser = avAudioCtx.createAnalyser();
+  analyser.fftSize = 256;
+  src.connect(analyser);
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  const draw = () => {
+    analyser.getByteFrequencyData(data);
+    const avg = data.reduce((a, b) => a + b, 0) / data.length;
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const w = Math.min(canvas.width, Math.round((avg / 128) * canvas.width));
+    ctx.fillStyle = avg > 60 ? '#22c55e' : '#38bdf8';
+    ctx.fillRect(0, 0, w, canvas.height);
+    avAnim = requestAnimationFrame(draw);
+  };
+  draw();
+});
+
+// Command Palette (Ctrl+K)
+const COMMANDS = [
+  ['Mode IA Max (tout démarrer)', () => document.getElementById('btn-mode-max').click()],
+  ['Mode Jeu (libérer ~15 Go VRAM)', () => document.getElementById('btn-mode-game').click()],
+  ['Mode Bureau (texte + Telegram)', () => document.getElementById('btn-mode-desk').click()],
+  ['Tout arrêter', () => document.getElementById('btn-stop-all').click()],
+  ['Ouvrir Tableau de bord', () => document.querySelector('[data-tab="dashboard"]').click()],
+  ['Ouvrir Modèles & Matériel', () => document.querySelector('[data-tab="models"]').click()],
+  ['Ouvrir Voix & Style', () => document.querySelector('[data-tab="voice"]').click()],
+  ['Ouvrir Chat IA', () => document.querySelector('[data-tab="chat"]').click()],
+  ['Ouvrir Telegram & Calendriers', () => document.querySelector('[data-tab="briefing"]').click()],
+  ['Lancer Doctor (Tout tester)', () => { document.querySelector('[data-tab="logs"]').click(); runDoctorUi(); }],
+  ['Nouvelle discussion', () => { document.querySelector('[data-tab="chat"]').click(); newChat(); }],
+  ['Copier diagnostic anonymisé', () => document.getElementById('btn-diag-copy').click()],
+];
+function openCmdPalette() {
+  const modal = document.getElementById('cmd-modal');
+  modal.classList.remove('hidden');
+  const input = document.getElementById('cmd-search');
+  input.value = '';
+  renderCmdList('');
+  input.focus();
+}
+function renderCmdList(q) {
+  const list = document.getElementById('cmd-list');
+  list.textContent = '';
+  const f = q.toLowerCase();
+  for (const [label, fn] of COMMANDS.filter(([l]) => l.toLowerCase().includes(f))) {
+    const item = document.createElement('div');
+    item.className = 'cmd-item';
+    item.textContent = label;
+    item.addEventListener('click', () => {
+      document.getElementById('cmd-modal').classList.add('hidden');
+      fn();
+    });
+    list.appendChild(item);
+  }
+}
+document.getElementById('btn-cmd-palette').addEventListener('click', openCmdPalette);
+document.getElementById('cmd-close').addEventListener('click', () => document.getElementById('cmd-modal').classList.add('hidden'));
+document.getElementById('cmd-search').addEventListener('input', (e) => renderCmdList(e.target.value));
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
+  if (e.key === 'Escape') document.getElementById('cmd-modal').classList.add('hidden');
+});
+
+// PIN Lock check at launch
+(async () => {
+  const ps = await window.iaLocale.pinStatus();
+  if (ps.enabled) {
+    document.getElementById('pin-modal').classList.remove('hidden');
+    document.getElementById('pin-unlock-btn').onclick = async () => {
+      const r = await window.iaLocale.pinVerify(document.getElementById('pin-unlock-input').value);
+      if (r.ok) document.getElementById('pin-modal').classList.add('hidden');
+      else document.getElementById('pin-unlock-error').textContent = 'Code PIN incorrect.';
+    };
+  }
+})();
+
+// Smart idle polling: pause when hidden in tray / minimized
+function resetPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  if (windowVisible) {
+    pollTimer = setInterval(() => refreshStatus(false), 6000);
+  }
+}
+window.iaLocale.onWindowVisibility((visible) => {
+  windowVisible = Boolean(visible);
+  resetPolling();
+  if (windowVisible) refreshStatus(false);
+});
+
+newChat();
+refreshStatus(true);
+resetPolling();
