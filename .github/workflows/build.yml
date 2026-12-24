@@ -88,9 +88,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            release-assets/*.exe
-            release-assets/SHA256SUMS.txt
-            release-assets/Guide-Utilisation-Orvion.pdf
+            release-assets/dist/*.exe
+            release-assets/dist/SHA256SUMS.txt
+            release-assets/docs/Guide-Utilisation-Orvion.pdf
+          fail_on_unmatched_files: true
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
