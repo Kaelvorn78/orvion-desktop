@@ -134,6 +134,10 @@ function getDefaultConfig(customPaths = null) {
       embeddingsEnabled: false,
       embeddingModel: 'nomic-embed-text',
     },
+    web: {
+      requireApproval: true,
+      allowedDomains: [],
+    },
     activeWorkspaceId: 'perso',
     workspaces: [],
     paths: {

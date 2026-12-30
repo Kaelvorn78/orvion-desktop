@@ -13,6 +13,8 @@ const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabl
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
+const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
+const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan } = require('../src/core/agent');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -274,6 +276,25 @@ async function main() {
     assert.deepStrictEqual(matchWakeWord('Salut Orion, monte le son'), { triggered: true, command: 'monte le son' });
     assert.deepStrictEqual(matchWakeWord('Aurion !'), { triggered: true, command: '' });
     assert.deepStrictEqual(matchWakeWord('Bonjour tout le monde'), { triggered: false, command: '' });
+
+    // 15. Anti-SSRF web reader + HTML extraction
+    assert.strictEqual(validatePublicUrl('https://fr.wikipedia.org/wiki/Orvion').ok, true);
+    assert.strictEqual(validatePublicUrl('http://127.0.0.1:8790/health').ok, false);
+    assert.strictEqual(validatePublicUrl('http://192.168.1.10/admin').ok, false);
+    assert.strictEqual(validatePublicUrl('file:///C:/Windows/win.ini').ok, false);
+    const parsedHtml = extractReadableHtml('<html><head><title>Test &amp; Demo</title></head><body><script>evil()</script><article><h1>Bonjour</h1><p>Contenu lisible.</p></article></body></html>');
+    assert.strictEqual(parsedHtml.title, 'Test & Demo');
+    assert.ok(parsedHtml.text.includes('Contenu lisible') && !parsedHtml.text.includes('evil'));
+
+    // 16. Supervised Agent step validator & planner
+    assert.strictEqual(validateAgentStep({ tool: 'rm_shell', args: {} }).ok, false);
+    assert.strictEqual(validateAgentStep({ tool: 'web_fetch', args: { url: 'http://localhost:8080' } }).ok, false);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'open_app', arg: 'evil.exe' } }).ok, false);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'open_app', arg: 'calc' } }).ok, true);
+    const parsedPlan = parseAgentPlanJson('```json\n[{"tool":"web_search","description":"Chercher","args":{"query":"Python 3.13"}},{"tool":"bad_tool","args":{}}]\n```');
+    assert.strictEqual(parsedPlan.length, 1);
+    assert.strictEqual(parsedPlan[0].tool, 'web_search');
+    assert.ok(buildFallbackAgentPlan('Ouvre la calculatrice').some((s) => s.tool === 'windows_action'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -25,6 +25,7 @@ from .actions import (
 )
 from .asr import WHISPER_MODELS, AsrEngine, match_wake_word
 from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
+from .face_recognition import FaceStore, MediaPipeFaceEngine
 from .hand_tracker import (
     GESTURE_CHEATSHEET,
     HAND_CONNECTIONS,
@@ -55,8 +56,15 @@ asr_engine = AsrEngine(cfg.asr_model, cfg.asr_device, cfg.asr_compute_type, mode
 tts_engine = TtsEngine(models_path)
 motion_detector = MotionDetector(threshold=cfg.motion_threshold)
 hand_engine = MediaPipeHandEngine(models_path)
+face_engine = MediaPipeFaceEngine(models_path)
 minority_ctrl = MinorityGestureController()
 llm_client = LocalLlmClient()
+
+
+def _face_store() -> FaceStore:
+    from .knowledge import orvion_data_dir
+
+    return FaceStore(orvion_data_dir() / "sense" / "faces.json")
 
 app = FastAPI(
     title="Orvion Sense",
@@ -518,6 +526,82 @@ async def api_gestures_frame(
         "dragging": ctrl["dragging"],
         "connections": HAND_CONNECTIONS,
     }
+
+
+@app.get("/api/faces/status")
+async def api_faces_status() -> dict[str, Any]:
+    face_engine.models_dir = Path(cfg.models_dir)
+    return {
+        "ok": True,
+        **face_engine.status(),
+        "profiles_count": len(_face_store().list_profiles()),
+    }
+
+
+@app.post("/api/faces/download")
+async def api_faces_download() -> dict[str, Any]:
+    if cfg.offline_strict:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode hors-ligne strict activé : téléchargement du modèle facial bloqué.",
+        )
+    face_engine.models_dir = Path(cfg.models_dir)
+    try:
+        st = await asyncio.to_thread(face_engine.download_model)
+        return {"ok": True, **st}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Téléchargement impossible : {exc}") from exc
+
+
+@app.get("/api/faces")
+async def api_faces_list() -> dict[str, Any]:
+    return {"ok": True, "faces": _face_store().list_profiles()}
+
+
+@app.post("/api/faces/enroll")
+async def api_faces_enroll(
+    image: UploadFile = File(...),
+    name: str = Form(...),
+    workspace_id: str = Form(default=""),
+) -> dict[str, Any]:
+    image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+    face_engine.models_dir = Path(cfg.models_dir)
+    try:
+        emb = await asyncio.to_thread(face_engine.detect_embedding, image_bytes)
+    except (RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if emb is None:
+        raise HTTPException(status_code=422, detail="Aucun visage clairement détecté sur cette image.")
+    try:
+        rec = _face_store().enroll(name, emb, workspace_id=workspace_id)
+        return {"ok": True, "face": rec, "faces": _face_store().list_profiles()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/faces/identify")
+async def api_faces_identify(
+    image: UploadFile = File(...),
+    threshold: float = Form(default=0.78),
+) -> dict[str, Any]:
+    image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+    face_engine.models_dir = Path(cfg.models_dir)
+    try:
+        emb = await asyncio.to_thread(face_engine.detect_embedding, image_bytes)
+    except (RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if emb is None:
+        return {"ok": True, "face_detected": False, "matched": False, "score": 0.0, "profile": None}
+    res = _face_store().identify(emb, threshold=max(0.4, min(0.98, float(threshold))))
+    return {"ok": True, "face_detected": True, **res}
+
+
+@app.delete("/api/faces/{face_id}")
+async def api_faces_delete(face_id: str) -> dict[str, Any]:
+    deleted = _face_store().delete(face_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Profil facial introuvable.")
+    return {"ok": True, "faces": _face_store().list_profiles()}
 
 
 @app.post("/api/vision/screen")

@@ -37,7 +37,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.7\.0/);
+    await expect(page).toHaveTitle(/Orvion v2\.8\.0/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
@@ -59,7 +59,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#tab-dashboard h1')).toHaveText('Tableau de bord');
 
     // Navigation sur tous les onglets principaux
-    for (const tab of ['models', 'voice', 'chat', 'knowledge', 'briefing', 'logs']) {
+    for (const tab of ['models', 'voice', 'chat', 'knowledge', 'agent', 'briefing', 'logs']) {
       await page.click(`.nav-btn[data-tab="${tab}"]`);
       await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
     }
@@ -80,6 +80,11 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.click('.nav-btn[data-tab="knowledge"]');
     await expect(page.locator('#btn-rag-video')).toBeVisible();
     await expect(page.locator('#chk-rag-embeddings')).toBeVisible();
+    await page.click('.nav-btn[data-tab="agent"]');
+    await expect(page.locator('#btn-agent-plan')).toBeVisible();
+    await expect(page.locator('#btn-web-summarize')).toBeVisible();
+    await expect(page.locator('#btn-face-cam')).toBeVisible();
+    await page.click('.nav-btn[data-tab="knowledge"]');
     await page.fill('#memory-input', 'Test E2E : réponse courte.');
     await page.click('#btn-memory-add');
     await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');

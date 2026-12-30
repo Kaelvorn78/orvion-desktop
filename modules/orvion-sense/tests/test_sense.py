@@ -441,3 +441,41 @@ def test_minority_report_hand_poses_controller_and_api() -> None:
     finally:
         server.cfg.offline_strict = prev_off
         os.environ.pop("ORVION_CONTROL_DRY_RUN", None)
+
+
+def test_face_recognition_embeddings_store_and_api(tmp_path: Path) -> None:
+    from orvion_sense import server
+    from orvion_sense.face_recognition import FaceStore, compute_face_embedding, face_similarity
+
+    # Maillage synthétique 478 points (invariance échelle & translation)
+    def _mk_face(scale: float = 1.0, ox: float = 0.0, oy: float = 0.0) -> list[dict[str, float]]:
+        pts = [{"x": ox + (i % 17) * 0.01 * scale, "y": oy + (i // 17) * 0.01 * scale, "z": 0.0} for i in range(478)]
+        pts[33] = {"x": ox + 0.35 * scale, "y": oy + 0.40 * scale, "z": 0.0}
+        pts[263] = {"x": ox + 0.65 * scale, "y": oy + 0.40 * scale, "z": 0.0}
+        pts[1] = {"x": ox + 0.50 * scale, "y": oy + 0.52 * scale, "z": -0.04 * scale}
+        pts[152] = {"x": ox + 0.50 * scale, "y": oy + 0.78 * scale, "z": 0.0}
+        return pts
+
+    e1 = compute_face_embedding(_mk_face(scale=1.0, ox=0.0, oy=0.0))
+    e2 = compute_face_embedding(_mk_face(scale=1.45, ox=0.2, oy=0.1))
+    assert face_similarity(e1, e2) > 0.99
+
+    store = FaceStore(tmp_path / "faces.json")
+    rec = store.enroll("Alice", e1, workspace_id="travail")
+    assert rec["name"] == "Alice"
+    match = store.identify(e2, threshold=0.80)
+    assert match["matched"] is True and match["profile"]["name"] == "Alice"
+    assert store.delete(rec["id"]) is True
+    assert store.list_profiles() == []
+
+    os.environ["ORVION_DATA_DIR"] = str(tmp_path)
+    prev_off = server.cfg.offline_strict
+    try:
+        client = TestClient(server.app)
+        assert client.get("/api/faces/status").status_code == 200
+        assert client.get("/api/faces").json()["faces"] == []
+        server.cfg.offline_strict = True
+        assert client.post("/api/faces/download").status_code == 403
+    finally:
+        server.cfg.offline_strict = prev_off
+        os.environ.pop("ORVION_DATA_DIR", None)

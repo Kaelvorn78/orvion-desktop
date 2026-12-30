@@ -591,6 +591,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     if (btn.dataset.tab === 'models') loadCatalog(false);
     if (btn.dataset.tab === 'voice') loadVoicesStyle();
     if (btn.dataset.tab === 'knowledge') loadKnowledgeTab();
+if (btn.dataset.tab === 'agent') loadAgentTab();
     if (btn.dataset.tab === 'logs') { loadLog(); loadSecurityPanel(); }
     if (btn.dataset.tab === 'chat') loadChats();
   });
@@ -2779,6 +2780,321 @@ window.iaLocale.onReminderDue((r) => {
   showToast(`⏰ Rappel : ${r.text}`);
   refreshRemindersUi();
 });
+
+// ---------------------------------------------------------------------------
+// Tab: Agent supervisé (Web & Windows), Lecteur Web autorisé & Visages locaux
+// ---------------------------------------------------------------------------
+let agentSteps = [];
+let agentResults = [];
+let lastWebPage = null;
+let lastWebSummary = '';
+let faceStream = null;
+
+async function loadAgentTab() {
+  await Promise.all([refreshWebStatusUi(), refreshFacesUi()]);
+  const wsSel = document.getElementById('face-ws-select');
+  if (wsSel) {
+    const data = await window.iaLocale.workspacesList();
+    wsSel.textContent = '';
+    const optNone = document.createElement('option');
+    optNone.value = '';
+    optNone.textContent = 'Espace : inchangé';
+    wsSel.appendChild(optNone);
+    for (const w of (data && data.workspaces) || []) {
+      const opt = document.createElement('option');
+      opt.value = w.id;
+      opt.textContent = `${w.icon || '📁'} ${w.name}`;
+      wsSel.appendChild(opt);
+    }
+  }
+}
+
+async function refreshWebStatusUi() {
+  const st = await window.iaLocale.webStatus();
+  const badge = document.getElementById('web-mode-badge');
+  if (badge) {
+    badge.textContent = st.offlineStrict ? 'Hors-ligne strict' : 'Anti-SSRF · Autorisation';
+    badge.className = `badge ${st.offlineStrict ? 'warn' : 'info'}`;
+  }
+  const box = document.getElementById('web-domains-list');
+  if (!box) return;
+  box.textContent = '';
+  const domains = (st && st.allowedDomains) || [];
+  if (!domains.length) {
+    const empty = document.createElement('span');
+    empty.className = 'muted small';
+    empty.textContent = 'Aucun domaine mémorisé (demande à chaque accès).';
+    box.appendChild(empty);
+    return;
+  }
+  for (const d of domains) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.title = 'Cliquer pour révoquer l’autorisation';
+    chip.textContent = `${d} ×`;
+    chip.addEventListener('click', async () => {
+      await window.iaLocale.webRevokeDomain(d);
+      refreshWebStatusUi();
+    });
+    box.appendChild(chip);
+  }
+}
+
+async function runAuthorizedWebAction(url, mode) {
+  const out = document.getElementById('web-result-box');
+  out.textContent = mode === 'summarize' ? 'Connexion & résumé local…' : 'Lecture de la page…';
+  const call = (opts) => (mode === 'summarize'
+    ? window.iaLocale.webSummarizePage(url, opts)
+    : window.iaLocale.webFetchPage(url, opts));
+  let res = await call({ authorized: false });
+  if (res && res.needsAuthorization) {
+    const ok = await askConfirm(
+      'Autoriser l’accès Internet',
+      `Orvion souhaite consulter « ${res.domain} » (${res.url}). Autoriser cet accès ?`
+    );
+    if (!ok) { out.textContent = 'Accès annulé par l’utilisateur.'; return; }
+    res = await call({ authorized: true, alwaysAllow: true });
+    refreshWebStatusUi();
+  }
+  if (!res || !res.ok) {
+    out.textContent = (res && res.error) || 'Impossible de lire cette page.';
+    return;
+  }
+  lastWebPage = res;
+  lastWebSummary = res.summary || res.text || '';
+  out.textContent = `${res.title}\n(${res.url})\n\n${lastWebSummary}`;
+  if (mode === 'read') {
+    speakChatReply(`${res.title}. ${lastWebSummary.slice(0, 900)}`);
+  }
+}
+
+document.getElementById('btn-web-summarize').addEventListener('click', () => {
+  const url = document.getElementById('web-url-input').value.trim();
+  if (!url) return showToast('Entrez une URL publique.');
+  runAuthorizedWebAction(url, 'summarize');
+});
+document.getElementById('btn-web-read-aloud').addEventListener('click', async () => {
+  const url = document.getElementById('web-url-input').value.trim();
+  if (lastWebSummary && (!url || (lastWebPage && lastWebPage.url === url))) {
+    speakChatReply(lastWebSummary.slice(0, 900));
+    return;
+  }
+  if (!url) return showToast('Entrez une URL publique.');
+  await runAuthorizedWebAction(url, 'read');
+});
+document.getElementById('btn-web-index').addEventListener('click', async () => {
+  if (!lastWebPage) return showToast('Résumez ou lisez d’abord une page web.');
+  const r = await window.iaLocale.webIndexPage(lastWebPage);
+  if (r && r.ok) showToast(`Page « ${lastWebPage.title} » indexée dans le RAG local.`);
+  else showToast((r && r.error) || 'Indexation impossible.');
+});
+
+function renderAgentSteps() {
+  const box = document.getElementById('agent-steps-list');
+  box.textContent = '';
+  if (!agentSteps.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Saisissez un objectif puis cliquez sur « Planifier ». Aucune action ne s’exécute sans votre validation.';
+    box.appendChild(empty);
+    return;
+  }
+  agentSteps.forEach((step, idx) => {
+    const card = document.createElement('div');
+    card.className = `agent-step ${step._state || ''}`;
+    const head = document.createElement('div');
+    head.className = 'settings-row';
+    const title = document.createElement('strong');
+    title.textContent = `${idx + 1}. ${step.description}`;
+    const badge = document.createElement('span');
+    badge.className = 'badge info';
+    badge.textContent = `${step.tool} · ${step.risk}`;
+    head.append(title, badge);
+    card.appendChild(head);
+
+    const argsTxt = document.createElement('div');
+    argsTxt.className = 'muted small';
+    argsTxt.textContent = JSON.stringify(step.args || {});
+    card.appendChild(argsTxt);
+
+    if (step._output) {
+      const out = document.createElement('div');
+      out.className = 'small';
+      out.style.whiteSpace = 'pre-wrap';
+      out.textContent = step._output;
+      card.appendChild(out);
+    }
+
+    if (!step._state) {
+      const row = document.createElement('div');
+      row.className = 'service-actions';
+      const okBtn = document.createElement('button');
+      okBtn.className = 'btn btn-sm btn-primary';
+      okBtn.textContent = '✅ Valider & exécuter';
+      okBtn.addEventListener('click', async () => {
+        okBtn.disabled = true;
+        const r = await window.iaLocale.agentExecuteStep(step, true);
+        if (r && r.ok) {
+          step._state = 'done';
+          step._output = r.output || 'Exécuté.';
+          agentResults.push({ tool: step.tool, output: step._output });
+          if (r.speak) speakChatReply(r.speak);
+        } else {
+          step._output = `Erreur : ${(r && r.error) || 'échec'}`;
+          okBtn.disabled = false;
+        }
+        renderAgentSteps();
+      });
+      const skipBtn = document.createElement('button');
+      skipBtn.className = 'btn btn-sm btn-ghost';
+      skipBtn.textContent = '⏭ Ignorer';
+      skipBtn.addEventListener('click', () => {
+        step._state = 'skipped';
+        renderAgentSteps();
+      });
+      row.append(okBtn, skipBtn);
+      card.appendChild(row);
+    }
+    box.appendChild(card);
+  });
+}
+
+document.getElementById('btn-agent-plan').addEventListener('click', async () => {
+  const goal = document.getElementById('agent-goal-input').value.trim();
+  if (!goal) return showToast('Entrez un objectif pour l’agent.');
+  const btn = document.getElementById('btn-agent-plan');
+  btn.disabled = true;
+  btn.textContent = 'Planification…';
+  const r = await window.iaLocale.agentPlan(goal);
+  btn.disabled = false;
+  btn.textContent = window.orvionI18n ? window.orvionI18n.t('agent.plan', 'Planifier') : 'Planifier';
+  if (!r || !r.ok) return showToast((r && r.error) || 'Planification impossible.');
+  agentSteps = (r.steps || []).map((s) => ({ ...s, _state: '', _output: '' }));
+  agentResults = [];
+  document.getElementById('agent-summary-wrap').classList.add('hidden');
+  renderAgentSteps();
+});
+
+document.getElementById('btn-agent-synth').addEventListener('click', async () => {
+  const goal = document.getElementById('agent-goal-input').value.trim();
+  const r = await window.iaLocale.agentSynthesize(goal, agentResults);
+  if (r && r.ok) {
+    document.getElementById('agent-summary').textContent = r.summary;
+    document.getElementById('agent-summary-wrap').classList.remove('hidden');
+  }
+});
+document.getElementById('btn-agent-speak').addEventListener('click', () => {
+  const txt = document.getElementById('agent-summary').textContent.trim();
+  if (txt) speakChatReply(txt);
+});
+
+async function refreshFacesUi() {
+  const st = await window.iaLocale.facesStatus();
+  const badge = document.getElementById('face-status-badge');
+  const dlBtn = document.getElementById('btn-face-download');
+  if (st && st.ready) {
+    badge.textContent = `Prêt · ${st.profiles_count || 0} profil(s)`;
+    badge.className = 'badge ok';
+    dlBtn.classList.add('hidden');
+  } else {
+    badge.textContent = st && st.mediapipe_installed ? 'Modèle absent' : 'Sense requis';
+    badge.className = 'badge warn';
+    if (st && st.mediapipe_installed && !st.model_installed) dlBtn.classList.remove('hidden');
+  }
+  const listRes = await window.iaLocale.facesList();
+  const box = document.getElementById('faces-list');
+  box.textContent = '';
+  const faces = (listRes && listRes.faces) || [];
+  for (const f of faces) {
+    const row = document.createElement('div');
+    row.className = 'knowledge-item';
+    const left = document.createElement('div');
+    left.textContent = `👤 ${f.name}${f.workspace_id ? ` → ${f.workspace_id}` : ''} (${f.samples} éch.)`;
+    const del = document.createElement('button');
+    del.className = 'btn btn-sm btn-ghost';
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      await window.iaLocale.facesDelete(f.id);
+      refreshFacesUi();
+    });
+    row.append(left, del);
+    box.appendChild(row);
+  }
+}
+
+function captureFaceB64() {
+  const vid = document.getElementById('face-video');
+  const cvs = document.getElementById('face-canvas');
+  if (!vid || !cvs || !faceStream || vid.readyState < 2) return null;
+  cvs.width = 480;
+  cvs.height = Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * 480) || 270;
+  cvs.getContext('2d').drawImage(vid, 0, 0, cvs.width, cvs.height);
+  const url = cvs.toDataURL('image/jpeg', 0.85);
+  return url.split(',')[1] || null;
+}
+
+document.getElementById('btn-face-cam').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-face-cam');
+  if (faceStream) {
+    faceStream.getTracks().forEach((t) => t.stop());
+    faceStream = null;
+    document.getElementById('face-video').srcObject = null;
+    btn.textContent = 'Activer caméra';
+    return;
+  }
+  try {
+    faceStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
+    document.getElementById('face-video').srcObject = faceStream;
+    await document.getElementById('face-video').play().catch(() => {});
+    btn.textContent = 'Couper caméra';
+  } catch (err) {
+    showToast(`Caméra inaccessible : ${err.message}`);
+  }
+});
+document.getElementById('btn-face-download').addEventListener('click', async () => {
+  const r = await window.iaLocale.facesDownload();
+  if (r && r.ok) { showToast('Modèle facial 478 pts prêt !'); refreshFacesUi(); }
+  else showToast((r && r.error) || 'Téléchargement impossible.');
+});
+document.getElementById('btn-face-enroll').addEventListener('click', async () => {
+  const name = document.getElementById('face-name-input').value.trim();
+  const wsId = document.getElementById('face-ws-select').value;
+  if (!name) return showToast('Saisissez d’abord un prénom.');
+  const b64 = captureFaceB64();
+  if (!b64) return showToast('Activez d’abord la caméra.');
+  const r = await window.iaLocale.facesEnroll(b64, name, wsId);
+  const resEl = document.getElementById('face-result');
+  if (r && r.ok) {
+    resEl.textContent = `✓ Visage de « ${r.face.name} » enregistré (${r.face.samples} échantillon(s), 0 photo stockée).`;
+    document.getElementById('face-name-input').value = '';
+    refreshFacesUi();
+  } else {
+    resEl.textContent = `✗ ${(r && r.error) || 'Échec enregistrement'}`;
+  }
+});
+document.getElementById('btn-face-identify').addEventListener('click', async () => {
+  const b64 = captureFaceB64();
+  if (!b64) return showToast('Activez d’abord la caméra.');
+  const r = await window.iaLocale.facesIdentify(b64);
+  const resEl = document.getElementById('face-result');
+  if (!r || !r.ok) { resEl.textContent = `✗ ${(r && r.error) || 'Erreur'}`; return; }
+  if (!r.face_detected) { resEl.textContent = 'Aucun visage détecté face à la caméra.'; return; }
+  if (r.matched && r.profile) {
+    const greet = `Bonjour ${r.profile.name} !`;
+    resEl.textContent = `✓ ${greet} (similarité ${Math.round(r.score * 100)} %)`;
+    speakChatReply(greet);
+    if (r.profile.workspace_id) {
+      await window.iaLocale.workspacesSwitch(r.profile.workspace_id);
+      refreshWorkspaces();
+      loadKnowledgeTab();
+    }
+  } else {
+    resEl.textContent = `Visage inconnu (score max ${Math.round((r.score || 0) * 100)} %).`;
+  }
+});
+
+renderAgentSteps();
 
 newChat();
 refreshWorkspaces();

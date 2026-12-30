@@ -5,6 +5,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.8.0] — 2026-12-30
+
+### Ajouté
+- **Reconnaissance faciale 100 % locale** (`modules/orvion-sense/orvion_sense/face_recognition.py`, endpoints `/api/faces/*`) :
+  - Maillage **MediaPipe Face Landmarker 478 points 3D** (Apache-2.0, CPU, 0 Mo VRAM, téléchargement à la demande, jamais versionné dans Git).
+  - Stockage exclusif de **signatures géométriques anonymisées** dans `%LOCALAPPDATA%\Orvion\sense\faces.json` (aucune photo brute enregistrée).
+  - Salutation vocale automatique (*« Bonjour <Prénom> ! »*) et **bascule automatique d'espace isolé** (`Perso` / `Travail` / `Code`) à la reconnaissance.
+- **Lecteur Web sécurisé avec autorisation** (`src/core/web_reader.js`, IPC `web-*`) :
+  - Garde anti-SSRF strict (bloque `localhost`, `127.*`, `10.*`, `192.168.*`, `172.16–31.*`, `169.254.*`, `::1`, `*.local`, `file://`), respect absolu de `offlineStrict` et liste blanche de domaines autorisés (`config.web.allowedDomains`).
+  - Extraction lisible d'articles HTML, **résumé LLM local**, **lecture audio à voix haute** et **indexation directe dans le RAG local**.
+- **Agent autonome encadré (Web & Windows — validation obligatoire)** (`src/core/agent.js`, nouvel onglet **Agent, Web & Visages**, IPC `agent-*`) :
+  - Planification en étapes atomiques strictement typées (`web_search`, `web_fetch`, `web_open_browser`, `search_local_docs`, `windows_action`, `create_reminder`, `prepare_draft`, `speak_text`).
+  - **Exécution refusée sans confirmation humaine explicite** (`approved === true`) sur chaque étape, synthèse finale et lecture vocale.
+
 ## [2.7.0] — 2026-12-30
 
 ### Ajouté

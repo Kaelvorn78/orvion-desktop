@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.7.0</title>
+  <title>Orvion v2.8.0</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.7.0 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.8.0 · Analyse…</div>
         </div>
       </div>
 
@@ -29,6 +29,7 @@
         <button class="nav-btn" data-tab="voice" data-i18n="nav.voice">Voix &amp; Style</button>
         <button class="nav-btn" data-tab="chat" data-i18n="nav.chat">Chat IA</button>
         <button class="nav-btn" data-tab="knowledge" data-i18n="nav.knowledge">Mémoire &amp; Documents</button>
+        <button class="nav-btn" data-tab="agent" data-i18n="nav.agent">Agent, Web &amp; Visages</button>
         <button class="nav-btn" data-tab="briefing" data-i18n="nav.briefing">Telegram &amp; Calendriers</button>
         <button class="nav-btn" data-tab="logs" data-i18n="nav.logs">Journaux &amp; Diagnostic</button>
       </nav>
@@ -540,6 +541,78 @@
         </div>
       </section>
 
+      <!-- TAB: AGENT, WEB & FACES -->
+      <section id="tab-agent" class="tab">
+        <header class="page-header">
+          <div>
+            <h1 data-i18n="agent.title">Agent supervisé, Web &amp; Reconnaissance faciale</h1>
+            <p class="muted" data-i18n="agent.subtitle">Chaque accès Internet et chaque action de l’agent exigent votre validation explicite. Visages traités 100 % en local (0 photo enregistrée).</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="settings-row" style="margin-bottom:8px">
+            <h3 class="card-title" style="margin:0" data-i18n="agent.cardTitle">Agent autonome encadré (Web &amp; Windows)</h3>
+            <span class="badge warn" data-i18n="agent.guardBadge">Validation humaine obligatoire</span>
+          </div>
+          <div class="form-row">
+            <input type="text" id="agent-goal-input" class="input" placeholder="Ex. Cherche les dernières sorties Python et prépare un brouillon, ou ouvre la calculatrice…" />
+            <button id="btn-agent-plan" class="btn btn-primary" data-i18n="agent.plan">Planifier</button>
+            <button id="btn-agent-synth" class="btn btn-ghost" data-i18n="agent.synth">Synthétiser</button>
+          </div>
+          <div id="agent-steps-list" class="knowledge-list mt8"></div>
+          <div id="agent-summary-wrap" class="hidden mt8">
+            <pre id="agent-summary" class="code-box" style="max-height:200px"></pre>
+            <div class="service-actions mt8">
+              <button id="btn-agent-speak" class="btn btn-sm btn-ghost">🔊 Lire la synthèse</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="settings-row" style="margin-bottom:8px">
+              <h3 class="card-title" style="margin:0" data-i18n="web.cardTitle">Lecteur Web sécurisé (avec autorisation)</h3>
+              <span class="badge info" id="web-mode-badge">Anti-SSRF</span>
+            </div>
+            <div class="form-row">
+              <input type="text" id="web-url-input" class="input" placeholder="https://fr.wikipedia.org/wiki/..." />
+              <button id="btn-web-summarize" class="btn btn-primary btn-sm" data-i18n="web.summarize">Résumer</button>
+            </div>
+            <div class="service-actions mt8">
+              <button id="btn-web-read-aloud" class="btn btn-sm btn-ghost" data-i18n="web.readAloud">🔊 Lire la page</button>
+              <button id="btn-web-index" class="btn btn-sm btn-ghost" data-i18n="web.indexRag">Indexer (RAG)</button>
+            </div>
+            <div class="muted small mt8">Domaines autorisés :</div>
+            <div id="web-domains-list" class="chip-list"></div>
+            <pre id="web-result-box" class="code-box mt8" style="max-height:220px">Entrez une URL publique puis cliquez « Résumer » ou « Lire la page ».</pre>
+          </div>
+
+          <div class="card">
+            <div class="settings-row" style="margin-bottom:8px">
+              <h3 class="card-title" style="margin:0" data-i18n="face.cardTitle">Reconnaissance des visages (100 % locale)</h3>
+              <span class="badge" id="face-status-badge">—</span>
+            </div>
+            <div class="face-stage">
+              <video id="face-video" autoplay muted playsinline class="cam-preview"></video>
+              <canvas id="face-canvas" class="hidden"></canvas>
+            </div>
+            <div class="service-actions mt8">
+              <button id="btn-face-cam" class="btn btn-sm btn-primary" data-i18n="face.camStart">Activer caméra</button>
+              <button id="btn-face-identify" class="btn btn-sm btn-ghost" data-i18n="face.identify">Identifier</button>
+              <button id="btn-face-download" class="btn btn-sm btn-ghost hidden">Télécharger modèle</button>
+            </div>
+            <div class="form-row mt8">
+              <input type="text" id="face-name-input" class="input" placeholder="Prénom / Nom (ex. Alice)" />
+              <select id="face-ws-select" class="select select-xs" title="Espace à activer automatiquement"></select>
+              <button id="btn-face-enroll" class="btn btn-sm btn-primary" data-i18n="face.enroll">Enregistrer</button>
+            </div>
+            <div id="face-result" class="muted small mt8">Aucune photo enregistrée — vecteurs géométriques locaux uniquement.</div>
+            <div id="faces-list" class="knowledge-list mt8"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- TAB: TELEGRAM & CALENDARS -->
       <section id="tab-briefing" class="tab">
         <header class="page-header">
@@ -713,7 +786,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.7.0</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.0</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
