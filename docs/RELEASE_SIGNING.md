@@ -37,7 +37,7 @@ En tant que projet open-source sous licence **GNU GPLv3 (`GPL-3.0-only`)**, **Or
 À chaque nouvelle Release GitHub :
 1. Récupérer le SHA-256 du binaire **publié** dans `SHA256SUMS.txt` de la Release, puis régénérer les manifestes :
    ```powershell
-   powershell -File scripts/make-winget-manifest.ps1 -Version 2.4.0 -Sha256 <SHA256_DE_LA_RELEASE>
+   powershell -File scripts/make-winget-manifest.ps1 -Version 3.0.0 -Sha256 <SHA256_DE_LA_RELEASE>
    ```
 2. Valider la conformité :
    ```powershell
