@@ -12,8 +12,9 @@ const { buildMeetingSummaryPrompt, buildFallbackMeetingSummary, saveMeetingRepor
 const { getRecommendations } = require('../src/core/catalog');
 const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
 const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
-const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul } = require('../src/core/memory');
-const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
+const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul, extractMemorySuggestions } = require('../src/core/memory');
+const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext, IMAGE_EXTENSIONS } = require('../src/core/rag');
+const { MCP_PRESETS, loadMcpServers, saveMcpServer, deleteMcpServer, discoverMcpTools, invokeMcpTool } = require('../src/core/mcp');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
@@ -426,6 +427,69 @@ async function main() {
     assert.strictEqual(listMeetings(mDir).length, 1);
     assert.strictEqual(deleteMeeting(mDir, savedMt.filename).ok, true);
     assert.strictEqual(listMeetings(mDir).length, 0);
+
+    // 23. v3.0.0 Category 2: MCP stdio client, OCR image RAG, memory TTL & suggestions, Arena/agent mcp_tool
+    assert.ok(MCP_PRESETS.length >= 5);
+    const mcpDir = path.join(tmp, 'mcp');
+    const mockServerPath = path.join(tmp, 'mock_mcp.js');
+    fs.writeFileSync(
+      mockServerPath,
+      [
+        'const readline = require("readline");',
+        'const rl = readline.createInterface({ input: process.stdin });',
+        'rl.on("line", (line) => {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: {} } }) + "\\n");',
+        '  else if (msg.method === "tools/list") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "echo_demo", description: "Renvoie le texte" }] } }) + "\\n");',
+        '  else if (msg.method === "tools/call") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "ECHO:" + (msg.params.arguments.msg || "") }] } }) + "\\n");',
+        '});',
+      ].join('\n'),
+      'utf8'
+    );
+    const savedMcp = saveMcpServer(mcpDir, { name: 'MockMCP', command: process.execPath, args: [mockServerPath] });
+    assert.strictEqual(savedMcp.ok, true);
+    assert.strictEqual(loadMcpServers(mcpDir).length, 1);
+    const disc = await discoverMcpTools(savedMcp.server);
+    assert.strictEqual(disc.ok, true);
+    assert.strictEqual(disc.tools[0].name, 'echo_demo');
+    const denied = await invokeMcpTool(savedMcp.server, 'echo_demo', { msg: 'nope' }, false);
+    assert.strictEqual(denied.ok, false);
+    const called = await invokeMcpTool(savedMcp.server, 'echo_demo', { msg: 'orvion' }, true);
+    assert.strictEqual(called.ok, true);
+    assert.strictEqual(called.output, 'ECHO:orvion');
+    assert.strictEqual(validateAgentStep({ tool: 'mcp_tool', args: { serverId: savedMcp.server.id, toolName: 'echo_demo', arguments: { msg: 'ok' } } }).ok, true);
+    assert.strictEqual(deleteMcpServer(mcpDir, savedMcp.server.id).ok, true);
+
+    // OCR image support in RAG index
+    assert.ok(IMAGE_EXTENSIONS.has('.png'));
+    const imgFile = path.join(tmp, 'capture_test.png');
+    fs.writeFileSync(imgFile, Buffer.from('fake-png-bytes'));
+    const ocrRagFile = path.join(tmp, 'ocr_rag.json');
+    const ocrIdx = await indexFiles(ocrRagFile, [imgFile], { ocrExtractor: async () => 'Facture serveur Orion 2026 validée' });
+    assert.strictEqual(ocrIdx.added, 1);
+    const ocrHits = searchRagIndex(ocrRagFile, 'facture orion 2026', 2);
+    assert.ok(ocrHits.length === 1 && ocrHits[0].docName === 'capture_test.png');
+
+    // Memory TTL pruning & assisted suggestion detection
+    const ttlMemFile = path.join(tmp, 'ttl_memory.json');
+    fs.writeFileSync(ttlMemFile, JSON.stringify({
+      enabled: true,
+      items: [
+        { id: 'exp', category: 'note', text: 'Expiré', createdAt: '2025-01-01T00:00:00Z', expiresAt: '2025-01-02T00:00:00Z' },
+        { id: 'keep', category: 'preference', text: 'Toujours répondre brièvement', createdAt: '2026-01-01T00:00:00Z', expiresAt: null },
+      ],
+    }), 'utf8');
+    const loadedTtl = loadMemory(ttlMemFile, Date.parse('2026-12-30T00:00:00Z'));
+    assert.strictEqual(loadedTtl.items.length, 1);
+    assert.strictEqual(loadedTtl.items[0].id, 'keep');
+    const suggPref = extractMemorySuggestions('Je préfère des exemples en Python.', []);
+    assert.strictEqual(suggPref.length, 1);
+    assert.strictEqual(suggPref[0].category, 'preference');
+    const suggTmp = extractMemorySuggestions('Cette semaine je travaille sur la migration SQL.', []);
+    assert.strictEqual(suggTmp.length, 1);
+    assert.strictEqual(suggTmp[0].suggestedTtlDays, 7);
+    const suggDup = extractMemorySuggestions('Je préfère des exemples en Python.', [{ text: 'Je préfère des exemples en Python.' }]);
+    assert.strictEqual(suggDup.length, 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

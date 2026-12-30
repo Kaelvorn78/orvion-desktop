@@ -419,6 +419,41 @@
 
         <div id="catalog-grid" class="catalog-grid"></div>
 
+        <div class="card arena-card" id="arena-card">
+          <div class="settings-row" style="margin-bottom:8px">
+            <div>
+              <h3 class="card-title" style="margin:0" data-i18n="arena.title">⚔ Arena locale — Comparateur côte à côte</h3>
+              <p class="muted small" data-i18n="arena.subtitle">Comparez deux modèles locaux sur le même prompt : qualité, latence (TTFT) et vitesse (tok/s).</p>
+            </div>
+            <button type="button" id="btn-arena-refresh" class="btn btn-sm btn-ghost">↻ Moteurs</button>
+          </div>
+          <div class="form-row" style="margin-bottom:8px">
+            <select id="arena-model-a" class="select" style="flex:1;min-width:190px"><option value="">Modèle A (ex. Strata)</option></select>
+            <select id="arena-model-b" class="select" style="flex:1;min-width:190px"><option value="">Modèle B (ex. Ollama)</option></select>
+          </div>
+          <div class="form-row">
+            <input type="text" id="arena-prompt" class="input" placeholder="Posez une question ou un défi de code à comparer…" />
+            <button type="button" id="btn-arena-run" class="btn btn-primary" data-i18n="arena.run">Comparer</button>
+            <button type="button" id="btn-arena-stop" class="btn btn-danger hidden">Stop</button>
+          </div>
+          <div class="arena-grid mt8">
+            <div class="arena-col" id="arena-col-a">
+              <div class="arena-head">
+                <strong id="arena-name-a">Modèle A</strong>
+                <span class="badge" id="arena-meta-a">—</span>
+              </div>
+              <div class="arena-out" id="arena-out-a">En attente…</div>
+            </div>
+            <div class="arena-col" id="arena-col-b">
+              <div class="arena-head">
+                <strong id="arena-name-b">Modèle B</strong>
+                <span class="badge" id="arena-meta-b">—</span>
+              </div>
+              <div class="arena-out" id="arena-out-b">En attente…</div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <h3 class="card-title">Serveur externe / API personnalisée (LM Studio, OpenRouter, vLLM, autre PC)</h3>
           <div class="form-row">
@@ -695,6 +730,7 @@
             <div id="chat-messages" class="chat-messages">
               <div class="chat-empty">Posez une question ou glissez une image pour discuter en streaming avec votre IA locale.</div>
             </div>
+            <div id="chat-memory-suggest" class="chat-memory-suggest hidden"></div>
             <div id="chat-attachments" class="chip-list hidden"></div>
             <form id="chat-form" class="chat-input-row">
               <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
@@ -734,6 +770,12 @@
                 <option value="project">Projet</option>
                 <option value="note">Note</option>
               </select>
+              <select id="memory-ttl" class="select select-xs" title="Durée de conservation du souvenir">
+                <option value="">Permanent</option>
+                <option value="1">24 h</option>
+                <option value="7">7 jours</option>
+                <option value="30">30 jours</option>
+              </select>
               <input type="text" id="memory-input" class="input" placeholder="Ex. Je préfère des réponses concises…" data-i18n-placeholder="knowledge.memPlaceholder" />
               <button id="btn-memory-add" class="btn btn-primary btn-sm" data-i18n="knowledge.memAdd">Ajouter</button>
             </div>
@@ -754,8 +796,17 @@
             <div class="service-actions mt8">
               <button id="btn-rag-add-files" class="btn btn-primary btn-sm" data-i18n="knowledge.ragAddFiles">Ajouter fichiers</button>
               <button id="btn-rag-add-folder" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragAddFolder">Indexer un dossier</button>
+              <button id="btn-rag-ocr-image" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragOcr">OCR Image</button>
               <button id="btn-rag-video" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragVideo">Analyser vidéo</button>
               <button id="btn-rag-clear" class="btn btn-danger btn-sm" data-i18n="knowledge.ragClear">Vider index</button>
+            </div>
+            <div class="rag-watch-row mt8">
+              <label class="switch-inline small">
+                <input type="checkbox" id="chk-rag-watch" />
+                <span data-i18n="knowledge.ragWatch">Surveiller auto (Watch Folder + OCR)</span>
+              </label>
+              <span id="rag-watch-path" class="muted small rag-watch-path">—</span>
+              <button type="button" id="btn-rag-watch-pick" class="btn btn-ghost btn-sm">Dossier…</button>
             </div>
             <div class="form-row mt8" style="align-items:center">
               <label class="switch-inline small">
@@ -887,6 +938,22 @@
             <div id="face-result" class="muted small mt8">Aucune photo enregistrée — vecteurs géométriques locaux uniquement.</div>
             <div id="faces-list" class="knowledge-list mt8"></div>
           </div>
+        </div>
+
+        <div class="card mcp-card" id="mcp-card">
+          <div class="settings-row" style="margin-bottom:8px">
+            <div>
+              <h3 class="card-title" style="margin:0" data-i18n="mcp.title">Serveurs MCP locaux (Model Context Protocol · supervisés)</h3>
+              <p class="muted small" data-i18n="mcp.subtitle">Connectez Git, SQLite, Fichiers, Obsidian, Home Assistant… Chaque appel d’outil exige votre validation 1 clic ou vocale (« d’accord »).</p>
+            </div>
+            <span class="badge info">JSON-RPC stdio</span>
+          </div>
+          <div class="form-row">
+            <select id="mcp-preset-select" class="select" style="flex:1;min-width:220px"></select>
+            <button type="button" id="btn-mcp-add" class="btn btn-primary btn-sm" data-i18n="mcp.add">+ Ajouter serveur MCP</button>
+          </div>
+          <div id="mcp-servers-list" class="knowledge-list mt8"></div>
+          <div id="mcp-tools-output" class="code-box mt8 hidden" style="max-height:220px"></div>
         </div>
       </section>
 

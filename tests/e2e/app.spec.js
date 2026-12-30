@@ -107,6 +107,8 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
       await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
     }
 
+    await page.click('.nav-btn[data-tab="models"]');
+    await expect(page.locator('#arena-card')).toBeVisible();
     await page.click('.nav-btn[data-tab="voice"]');
     await expect(page.locator('#voice-mic-device')).toBeVisible();
     await expect(page.locator('#voice-asr-beam')).toBeVisible();
@@ -138,9 +140,13 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.click('.nav-btn[data-tab="knowledge"]');
     await expect(page.locator('#btn-rag-video')).toBeVisible();
     await expect(page.locator('#meeting-card')).toBeVisible();
+    await expect(page.locator('#memory-ttl')).toBeVisible();
+    await expect(page.locator('#chk-rag-watch')).toBeVisible();
+    await expect(page.locator('#btn-rag-ocr-image')).toBeVisible();
     await expect(page.locator('#chk-rag-embeddings')).toBeVisible();
     await page.click('.nav-btn[data-tab="agent"]');
     await expect(page.locator('#btn-agent-plan')).toBeVisible();
+    await expect(page.locator('#mcp-card')).toBeVisible();
     await expect(page.locator('#btn-web-summarize')).toBeVisible();
     await expect(page.locator('#btn-face-cam')).toBeVisible();
     await page.click('.nav-btn[data-tab="knowledge"]');

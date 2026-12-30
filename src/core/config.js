@@ -153,6 +153,9 @@ function getDefaultConfig(customPaths = null) {
     rag: {
       embeddingsEnabled: false,
       embeddingModel: 'nomic-embed-text',
+      watchEnabled: false,
+      watchFolder: path.join(p.home, 'Documents', 'Orvion-RAG'),
+      ocrEnabled: true,
     },
     web: {
       requireApproval: true,

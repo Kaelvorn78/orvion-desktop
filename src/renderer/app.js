@@ -726,7 +726,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    if (btn.dataset.tab === 'models') loadCatalog(false);
+    if (btn.dataset.tab === 'models') { loadCatalog(false); if (typeof loadArenaTargets === 'function') loadArenaTargets(); }
     if (btn.dataset.tab === 'voice') loadVoicesStyle();
     if (btn.dataset.tab === 'knowledge') loadKnowledgeTab();
 if (btn.dataset.tab === 'agent') loadAgentTab();
@@ -1207,6 +1207,9 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
   currentChat.id = saved.id;
   loadChats();
+  if (typeof maybeSuggestMemoryFromText === 'function') {
+    maybeSuggestMemoryFromText(userText);
+  }
   const autoSpeak = document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked;
   if ((chatAv.liveMode || autoSpeak) && !res.aborted) {
     if (chatAv.streamSpokenCount > 0) {
@@ -3423,6 +3426,7 @@ async function loadKnowledgeTab() {
   renderMemoryList(mem);
   renderRagDocs(rag);
   if (typeof refreshMeetingsUi === 'function') refreshMeetingsUi();
+  if (typeof syncRagWatchUi === 'function') syncRagWatchUi();
 }
 
 function renderMemoryList(mem) {
@@ -3449,6 +3453,13 @@ function renderMemoryList(mem) {
     const txt = document.createElement('span');
     txt.textContent = item.text;
     content.append(b, txt);
+    if (item.expiresAt) {
+      const exp = document.createElement('span');
+      exp.className = 'badge warn';
+      exp.style.marginLeft = '6px';
+      exp.textContent = `⏳ ${new Date(item.expiresAt).toLocaleDateString('fr-FR')}`;
+      content.appendChild(exp);
+    }
     const del = document.createElement('button');
     del.className = 'btn btn-sm btn-ghost';
     del.textContent = '×';
@@ -3520,13 +3531,15 @@ document.getElementById('toggle-memory-enabled').addEventListener('change', asyn
 document.getElementById('btn-memory-add').addEventListener('click', async () => {
   const input = document.getElementById('memory-input');
   const category = document.getElementById('memory-category').value;
+  const ttlEl = document.getElementById('memory-ttl');
+  const expiresInDays = ttlEl && ttlEl.value ? Number(ttlEl.value) : null;
   const text = input.value.trim();
   if (!text) return;
-  const r = await window.iaLocale.memoryAdd({ category, text });
+  const r = await window.iaLocale.memoryAdd({ category, text, expiresInDays });
   if (r.ok) {
     input.value = '';
     renderMemoryList(r.memory);
-    showToast('Souvenir ajouté et synchronisé.');
+    showToast(expiresInDays ? `Souvenir temporaire ajouté (${expiresInDays} j).` : 'Souvenir ajouté et synchronisé.');
   } else showToast(r.error);
 });
 document.getElementById('memory-input').addEventListener('keydown', (e) => {
@@ -3840,7 +3853,7 @@ let lastWebSummary = '';
 let faceStream = null;
 
 async function loadAgentTab() {
-  await Promise.all([refreshWebStatusUi(), refreshFacesUi()]);
+  await Promise.all([refreshWebStatusUi(), refreshFacesUi(), typeof loadMcpUi === 'function' ? loadMcpUi() : null]);
   const wsSel = document.getElementById('face-ws-select');
   if (wsSel) {
     const data = await window.iaLocale.workspacesList();
@@ -4812,8 +4825,351 @@ function bindProductivityV3Controls() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// v3.0.0 Category 2 — Supervised MCP, Watch Folder + OCR, Assisted Memory & Arena
+// ---------------------------------------------------------------------------
+async function maybeSuggestMemoryFromText(userText) {
+  const bar = document.getElementById('chat-memory-suggest');
+  if (!bar || !window.iaLocale.memorySuggest) return;
+  const suggestions = await window.iaLocale.memorySuggest(userText).catch(() => []);
+  bar.textContent = '';
+  if (!suggestions || !suggestions.length) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const s = suggestions[0];
+  const label = document.createElement('span');
+  label.textContent = `💡 Mémoriser ? « ${s.text.slice(0, 90)}${s.text.length > 90 ? '…' : ''} »`;
+  const actions = document.createElement('div');
+  actions.style.display = 'flex';
+  actions.style.gap = '6px';
+
+  const savePerm = document.createElement('button');
+  savePerm.type = 'button';
+  savePerm.className = 'btn btn-sm btn-primary';
+  savePerm.textContent = '✓ Permanent';
+  savePerm.addEventListener('click', async () => {
+    const r = await window.iaLocale.memoryAdd({ category: s.category, text: s.text, expiresInDays: null });
+    bar.classList.add('hidden');
+    showToast(r && r.ok ? 'Souvenir mémorisé (permanent).' : 'Impossible d’enregistrer.');
+  });
+
+  const saveTmp = document.createElement('button');
+  saveTmp.type = 'button';
+  saveTmp.className = 'btn btn-sm btn-ghost';
+  saveTmp.textContent = `⏳ ${s.suggestedTtlDays || 7} jours`;
+  saveTmp.addEventListener('click', async () => {
+    const days = s.suggestedTtlDays || 7;
+    const r = await window.iaLocale.memoryAdd({ category: s.category, text: s.text, expiresInDays: days });
+    bar.classList.add('hidden');
+    showToast(r && r.ok ? `Souvenir temporaire mémorisé (${days} j).` : 'Impossible d’enregistrer.');
+  });
+
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'btn btn-sm btn-ghost';
+  dismiss.textContent = '×';
+  dismiss.addEventListener('click', () => bar.classList.add('hidden'));
+
+  actions.append(savePerm, saveTmp, dismiss);
+  bar.append(label, actions);
+  bar.classList.remove('hidden');
+}
+
+function syncRagWatchUi() {
+  const chk = document.getElementById('chk-rag-watch');
+  const pEl = document.getElementById('rag-watch-path');
+  const ragCfg = (currentConfig && currentConfig.rag) || {};
+  if (chk) chk.checked = Boolean(ragCfg.watchEnabled);
+  if (pEl) pEl.textContent = ragCfg.watchFolder || 'Documents\\Orvion-RAG';
+}
+
+let mcpPresetsCache = [];
+
+async function loadMcpUi() {
+  const presetSel = document.getElementById('mcp-preset-select');
+  const listEl = document.getElementById('mcp-servers-list');
+  if (!presetSel || !listEl || !window.iaLocale.mcpList) return;
+  if (!mcpPresetsCache.length) {
+    mcpPresetsCache = (await window.iaLocale.mcpPresets()) || [];
+    presetSel.textContent = '';
+    for (const p of mcpPresetsCache) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      presetSel.appendChild(opt);
+    }
+  }
+  const servers = (await window.iaLocale.mcpList()) || [];
+  listEl.textContent = '';
+  if (!servers.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Aucun serveur MCP configuré. Sélectionnez un modèle ci-dessus (Git, SQLite, Fichiers, Obsidian…) pour en ajouter un.';
+    listEl.appendChild(empty);
+    return;
+  }
+  for (const s of servers) {
+    const row = document.createElement('div');
+    row.className = 'mcp-server-row';
+    const info = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `🔌 ${s.name}`;
+    const cmd = document.createElement('div');
+    cmd.className = 'mcp-cmd';
+    cmd.textContent = `${s.command} ${(s.args || []).join(' ')}`;
+    info.append(title, cmd);
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+    const discBtn = document.createElement('button');
+    discBtn.type = 'button';
+    discBtn.className = 'btn btn-sm btn-primary';
+    discBtn.textContent = 'Découvrir outils';
+    discBtn.addEventListener('click', async () => {
+      const out = document.getElementById('mcp-tools-output');
+      out.classList.remove('hidden');
+      out.textContent = `Connexion stdio à « ${s.name} »…`;
+      const r = await window.iaLocale.mcpDiscover(s.id);
+      if (!r || !r.ok) {
+        out.textContent = `✗ ${(r && r.error) || 'Connexion MCP impossible'}`;
+        return;
+      }
+      if (!r.tools || !r.tools.length) {
+        out.textContent = `✓ Connecté à « ${s.name} », mais aucun outil exposé.`;
+        return;
+      }
+      out.textContent = `✓ ${r.tools.length} outil(s) MCP disponible(s) pour « ${s.name} » (aussi utilisables par /agent) :\n\n` +
+        r.tools.map((t) => `• ${t.name} — ${t.description || 'Sans description'}`).join('\n');
+      showToast(`${r.tools.length} outil(s) MCP découvert(s) pour ${s.name}.`);
+    });
+    const runBtn = document.createElement('button');
+    runBtn.type = 'button';
+    runBtn.className = 'btn btn-sm btn-ghost';
+    runBtn.textContent = 'Exécuter…';
+    runBtn.addEventListener('click', async () => {
+      const vals = await askForm(
+        `Appeler un outil MCP (${s.name})`,
+        'Validation humaine obligatoire avant exécution.',
+        [
+          { id: 'toolName', label: 'Nom de l’outil', placeholder: 'Ex. list_directory' },
+          { id: 'argsJson', label: 'Arguments JSON', placeholder: '{}' },
+        ]
+      );
+      if (!vals || !vals.toolName || !vals.toolName.trim()) return;
+      let argsObj = {};
+      try { argsObj = vals.argsJson && vals.argsJson.trim() ? JSON.parse(vals.argsJson) : {}; }
+      catch { return showToast('Arguments JSON invalides.'); }
+      const ok = await askConfirm(
+        `Autoriser l’outil MCP ${vals.toolName.trim()} ?`,
+        `Serveur : ${s.name}\nArguments : ${JSON.stringify(argsObj)}`
+      );
+      if (!ok) return;
+      const out = document.getElementById('mcp-tools-output');
+      out.classList.remove('hidden');
+      out.textContent = `Exécution supervisée de ${vals.toolName.trim()}…`;
+      const r = await window.iaLocale.mcpCall(s.id, vals.toolName.trim(), argsObj, true);
+      out.textContent = r && r.ok
+        ? `✓ ${vals.toolName.trim()}\n\n${r.output || '(vide)'}`
+        : `✗ ${(r && r.error) || (r && r.output) || 'Échec'}`;
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-sm btn-ghost';
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', async () => {
+      await window.iaLocale.mcpDelete(s.id);
+      loadMcpUi();
+    });
+    actions.append(discBtn, runBtn, delBtn);
+    row.append(info, actions);
+    listEl.appendChild(row);
+  }
+}
+
+let arenaTargetsCache = [];
+const arenaBuf = { a: '', b: '' };
+
+async function loadArenaTargets() {
+  const selA = document.getElementById('arena-model-a');
+  const selB = document.getElementById('arena-model-b');
+  if (!selA || !selB || !window.iaLocale.arenaListTargets) return;
+  const r = await window.iaLocale.arenaListTargets();
+  arenaTargetsCache = (r && r.targets) || [];
+  const fill = (sel, defaultIdx) => {
+    sel.textContent = '';
+    if (!arenaTargetsCache.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Aucun modèle actif (démarrez Strata ou Ollama)';
+      sel.appendChild(opt);
+      return;
+    }
+    arenaTargetsCache.forEach((t, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = t.label;
+      if (i === Math.min(defaultIdx, arenaTargetsCache.length - 1)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  };
+  fill(selA, 0);
+  fill(selB, arenaTargetsCache.length > 1 ? 1 : 0);
+}
+
+function bindCategory2V3Controls() {
+  // Watch Folder + OCR Image
+  const chkWatch = document.getElementById('chk-rag-watch');
+  if (chkWatch) {
+    chkWatch.addEventListener('change', async (e) => {
+      const r = await window.iaLocale.ragWatchToggle(e.target.checked);
+      if (currentConfig) currentConfig.rag = { ...(currentConfig.rag || {}), watchEnabled: r.watchEnabled, watchFolder: r.watchFolder };
+      syncRagWatchUi();
+      showToast(r.watchEnabled ? `Surveillance RAG active (${r.scanned || 0} fichier(s) indexé(s)).` : 'Surveillance RAG arrêtée.');
+      loadKnowledgeTab();
+    });
+  }
+  const pickWatch = document.getElementById('btn-rag-watch-pick');
+  if (pickWatch) {
+    pickWatch.addEventListener('click', async () => {
+      const r = await window.iaLocale.ragWatchPick();
+      if (r && r.ok) {
+        if (currentConfig) currentConfig.rag = { ...(currentConfig.rag || {}), watchFolder: r.watchFolder };
+        syncRagWatchUi();
+        showToast(`Dossier surveillé : ${r.watchFolder}`);
+      }
+    });
+  }
+  const ocrBtn = document.getElementById('btn-rag-ocr-image');
+  if (ocrBtn) {
+    ocrBtn.addEventListener('click', async () => {
+      ocrBtn.disabled = true;
+      ocrBtn.textContent = 'OCR…';
+      const r = await window.iaLocale.ragOcrImage();
+      ocrBtn.disabled = false;
+      ocrBtn.textContent = window.orvionI18n ? window.orvionI18n.t('knowledge.ragOcr', 'OCR Image') : 'OCR Image';
+      if (r && r.ok) {
+        showToast(`OCR terminé : ${r.added} image(s) indexée(s) dans le RAG.`);
+        loadKnowledgeTab();
+      } else if (r && !r.canceled) {
+        showToast(r.error || 'OCR impossible.');
+      }
+    });
+  }
+  if (window.iaLocale.onRagWatchEvent) {
+    window.iaLocale.onRagWatchEvent((ev) => {
+      if (!ev || !ev.filename) return;
+      showToast(`RAG auto : « ${ev.filename} » indexé${ev.isOcr ? ' (OCR)' : ''}.`);
+      if (document.getElementById('tab-knowledge').classList.contains('active')) {
+        loadKnowledgeTab();
+      }
+    });
+  }
+
+  // MCP add server
+  const mcpAdd = document.getElementById('btn-mcp-add');
+  if (mcpAdd) {
+    mcpAdd.addEventListener('click', async () => {
+      const presetId = document.getElementById('mcp-preset-select').value;
+      const preset = mcpPresetsCache.find((p) => p.id === presetId) || { label: 'Serveur MCP', command: 'node', args: [] };
+      const vals = await askForm(
+        `Ajouter serveur MCP — ${preset.label}`,
+        preset.description || 'Serveur stdio JSON-RPC local (validation humaine à chaque appel).',
+        [
+          { id: 'name', label: 'Nom', placeholder: preset.label },
+          { id: 'command', label: 'Commande', placeholder: preset.command },
+          { id: 'args', label: 'Arguments (séparés par des espaces)', placeholder: (preset.args || []).join(' ') },
+        ]
+      );
+      if (!vals) return;
+      const res = await window.iaLocale.mcpSave({
+        name: (vals.name || '').trim() || preset.label,
+        command: (vals.command || '').trim() || preset.command,
+        args: (vals.args || '').trim() || preset.args,
+      });
+      if (res && res.ok) {
+        showToast(`Serveur MCP « ${res.server.name} » ajouté.`);
+        loadMcpUi();
+      } else showToast((res && res.error) || 'Erreur ajout MCP.');
+    });
+  }
+
+  // Local Model Arena
+  const arenaRefresh = document.getElementById('btn-arena-refresh');
+  if (arenaRefresh) arenaRefresh.addEventListener('click', loadArenaTargets);
+  const arenaStop = document.getElementById('btn-arena-stop');
+  if (arenaStop) arenaStop.addEventListener('click', () => window.iaLocale.arenaAbort());
+  if (window.iaLocale.onArenaChunk) {
+    window.iaLocale.onArenaChunk((d) => {
+      if (!d || (d.side !== 'a' && d.side !== 'b')) return;
+      arenaBuf[d.side] += d.delta || '';
+      const outEl = document.getElementById(`arena-out-${d.side}`);
+      const metaEl = document.getElementById(`arena-meta-${d.side}`);
+      if (outEl) {
+        if (window.renderSafeMarkdown) window.renderSafeMarkdown(outEl, arenaBuf[d.side]);
+        else outEl.textContent = arenaBuf[d.side];
+        outEl.scrollTop = outEl.scrollHeight;
+      }
+      if (metaEl) metaEl.textContent = `${d.tokens} tok · ${d.tokPerSec} tok/s`;
+    });
+  }
+  const arenaRun = document.getElementById('btn-arena-run');
+  if (arenaRun) {
+    arenaRun.addEventListener('click', async () => {
+      const promptText = (document.getElementById('arena-prompt').value || '').trim();
+      const idxA = Number(document.getElementById('arena-model-a').value);
+      const idxB = Number(document.getElementById('arena-model-b').value);
+      const targetA = arenaTargetsCache[idxA];
+      const targetB = arenaTargetsCache[idxB];
+      if (!promptText || !targetA || !targetB) {
+        return showToast('Choisissez 2 modèles actifs et saisissez un prompt.');
+      }
+      arenaBuf.a = '';
+      arenaBuf.b = '';
+      document.getElementById('arena-col-a').classList.remove('winner');
+      document.getElementById('arena-col-b').classList.remove('winner');
+      document.getElementById('arena-name-a').textContent = targetA.label;
+      document.getElementById('arena-name-b').textContent = targetB.label;
+      document.getElementById('arena-out-a').textContent = '…';
+      document.getElementById('arena-out-b').textContent = '…';
+      document.getElementById('arena-meta-a').textContent = 'Connexion…';
+      document.getElementById('arena-meta-b').textContent = 'Connexion…';
+      arenaRun.disabled = true;
+      arenaStop.classList.remove('hidden');
+
+      const r = await window.iaLocale.arenaRunCompare({ prompt: promptText, targetA, targetB });
+      arenaRun.disabled = false;
+      arenaStop.classList.add('hidden');
+      if (!r || !r.ok) return showToast((r && r.error) || 'Erreur Arena.');
+
+      const renderFinal = (side, res) => {
+        const outEl = document.getElementById(`arena-out-${side}`);
+        const metaEl = document.getElementById(`arena-meta-${side}`);
+        if (!res || !res.ok) {
+          if (outEl) outEl.textContent = `✗ ${(res && res.error) || 'Erreur'}`;
+          if (metaEl) metaEl.textContent = 'Erreur';
+          return;
+        }
+        if (window.renderSafeMarkdown) window.renderSafeMarkdown(outEl, res.reply || arenaBuf[side] || '(Vide)');
+        else outEl.textContent = res.reply || arenaBuf[side];
+        const ttft = typeof res.ttftMs === 'number' ? ` · TTFT ${res.ttftMs} ms` : '';
+        if (metaEl) metaEl.textContent = `${res.tokPerSec || '?'} tok/s · ${res.tokens || 0} tok · ${res.elapsedSec || '?'} s${ttft}`;
+      };
+      renderFinal('a', r.a);
+      renderFinal('b', r.b);
+      if (r.a && r.b && r.a.ok && r.b.ok && r.a.tokPerSec && r.b.tokPerSec) {
+        if (r.a.tokPerSec > r.b.tokPerSec) document.getElementById('arena-col-a').classList.add('winner');
+        else if (r.b.tokPerSec > r.a.tokPerSec) document.getElementById('arena-col-b').classList.add('winner');
+      }
+      showToast(`Comparaison terminée (${r.mode === 'parallel' ? 'parallèle' : 'séquentielle'}).`);
+    });
+  }
+}
+
 bindDashboardControls();
 bindProductivityV3Controls();
+bindCategory2V3Controls();
 refreshRoutinesUi();
 renderAgentSteps();
 

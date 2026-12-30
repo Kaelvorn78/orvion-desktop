@@ -17,6 +17,7 @@ const AGENT_TOOLS = {
   create_reminder: { label: 'Créer un rappel local', risk: 'local' },
   prepare_draft: { label: 'Écrire un brouillon Markdown', risk: 'write' },
   speak_text: { label: 'Lire un message à voix haute', risk: 'audio' },
+  mcp_tool: { label: 'Outil MCP local supervisé', risk: 'mcp' },
 };
 
 const ALLOWED_WINDOWS_ACTIONS = new Set([
@@ -101,13 +102,37 @@ function validateAgentStep(step) {
     if (!content) return { ok: false, error: 'prepare_draft : contenu vide.' };
     return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { title, content } } };
   }
+  if (tool === 'mcp_tool') {
+    const serverId = String(args.serverId || '').trim().toLowerCase();
+    const toolName = String(args.toolName || '').trim();
+    if (!/^[a-z0-9_-]{1,40}$/.test(serverId)) {
+      return { ok: false, error: 'mcp_tool : serverId invalide.' };
+    }
+    if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(toolName)) {
+      return { ok: false, error: 'mcp_tool : toolName invalide.' };
+    }
+    const callArgs = args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments) ? args.arguments : {};
+    return {
+      ok: true,
+      step: {
+        tool,
+        description: desc || `MCP ${serverId}/${toolName}`,
+        risk: 'mcp',
+        args: { serverId, toolName, arguments: callArgs },
+      },
+    };
+  }
   // speak_text
   const text = String(args.text || '').trim().slice(0, 600);
   if (!text) return { ok: false, error: 'speak_text : texte vide.' };
   return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { text } } };
 }
 
-function buildAgentPlanPrompt(goal) {
+function buildAgentPlanPrompt(goal, mcpTools = []) {
+  const mcpBlock = Array.isArray(mcpTools) && mcpTools.length
+    ? `\n- mcp_tool: { "serverId": "...", "toolName": "...", "arguments": {...} }\nOutils MCP découverts :\n` +
+      mcpTools.slice(0, 20).map((t) => `  • serverId="${t.serverId}" toolName="${t.name}" — ${(t.description || '').slice(0, 100)}`).join('\n')
+    : '';
   return (
     'Tu es un planificateur d’agent Windows/Web sécurisé. Décompose l’objectif utilisateur en 1 à 5 étapes atomiques en JSON STRICT.\n' +
     'Outils autorisés UNIQUEMENT :\n' +
@@ -118,7 +143,7 @@ function buildAgentPlanPrompt(goal) {
     '- windows_action: { "action": "volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|task_view|snap_left|snap_right|window_maximize|window_minimize|show_desktop|edge_open|edge_search|edge_open_url|browser_new_tab|browser_close_tab|browser_reopen_tab|browser_next_tab|browser_prev_tab|browser_back|browser_forward|browser_refresh|browser_scroll_down|browser_scroll_up|browser_top|browser_bottom|browser_zoom_reset|browser_fullscreen|browser_read_aloud|browser_find|open_app", "arg": "calc|notepad|explorer|browser|edge|terminal|settings|taskmgr|url|query" }\n' +
     '- create_reminder: { "text": "...", "delayMinutes": 10 }\n' +
     '- prepare_draft: { "title": "...", "content": "..." }\n' +
-    '- speak_text: { "text": "..." }\n\n' +
+    '- speak_text: { "text": "..." }' + mcpBlock + '\n\n' +
     'Réponds UNIQUEMENT avec un tableau JSON : [{"tool":"...","description":"...","args":{...}}].\n' +
     `Objectif : ${String(goal || '').trim()}`
   );

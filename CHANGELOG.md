@@ -18,6 +18,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 - **Alertes intelligentes sur les ressources PC** (`src/core/alerts.js`) :
   - Seuils configurables (`VRAM ≥ 95 %`, `RAM ≥ 92 %`, `GPU ≥ 82 °C`, `CPU ≥ 95 %`) avec anti-spam par cooldown, bandeau inline dans le tableau de bord proposant une action 1 clic (*Mode Jeu*, *Modèles & Matériel*) et notification native Windows.
 
+### Ajouté (Intelligence, Agent & RAG — v3.0.0)
+- **Support MCP (Model Context Protocol) local & supervisé** (`src/core/mcp.js`, `src/core/agent.js`, carte `#mcp-card`) :
+  - Client JSON-RPC 2.0 `stdio` pur Node.js (zéro dépendance externe) avec modèles prêts à l'emploi (*Filesystem*, *SQLite*, *Git*, *Obsidian*, *Home Assistant*, *Personnalisé*).
+  - Découverte automatique `tools/list`, intégration directe à `/agent` (`mcp_tool`), et **validation humaine obligatoire** (`approved === true`, 1 clic ou vocale *« d'accord »*) sur chaque appel `tools/call`.
+- **Dossier RAG surveillé automatiquement (Watch Folder) + OCR local Windows WinRT** (`src/core/ocr.js`, `src/core/rag.js`) :
+  - OCR natif hors-ligne via `Windows.Media.Ocr.OcrEngine` (`fr-FR` / `en-GB`, 0 Mo téléchargé, 0 Mo VRAM) indexant `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`.
+  - Surveillance temps réel `fs.watch` avec debounce `1,5 s` indexant automatiquement tout document ou capture déposé dans le dossier choisi.
+- **Mémoire longue assistée & expiration optionnelle** (`src/core/memory.js`, Chat IA `#chat-memory-suggest`) :
+  - Détection automatique des préférences, faits et notes temporaires en fin d'échange avec bandeau *« Mémoriser ? »* (**Permanent**, **7 jours**, ou **Ignorer**), sélecteur TTL (`Permanent`, `24 h`, `7 j`, `30 j`) et purge automatique des souvenirs expirés.
+- **Comparateur local de modèles (*Arena* côte à côte)** (`src/main.js` `arena-*`, onglet *Modèles & Matériel*) :
+  - Streaming simultané (parallèle si moteurs distincts, séquentiel sinon) de deux modèles locaux avec TTFT, tokens, `tok/s` et mise en évidence du modèle le plus rapide.
+
 ## [2.10.0] — 2026-12-30
 
 ### Ajouté (Tableau de bord modulable & Graphes PC temps réel)

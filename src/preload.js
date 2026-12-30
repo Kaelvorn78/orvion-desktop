@@ -157,4 +157,23 @@ contextBridge.exposeInMainWorld('iaLocale', {
   routinesRun: (id) => ipcRenderer.invoke('routines-run', id),
   routinesSave: (routine) => ipcRenderer.invoke('routines-save', routine),
   routinesDelete: (id) => ipcRenderer.invoke('routines-delete', id),
+
+  mcpPresets: () => ipcRenderer.invoke('mcp-presets'),
+  mcpList: () => ipcRenderer.invoke('mcp-list'),
+  mcpSave: (raw) => ipcRenderer.invoke('mcp-save', raw),
+  mcpDelete: (id) => ipcRenderer.invoke('mcp-delete', id),
+  mcpDiscover: (serverId) => ipcRenderer.invoke('mcp-discover', serverId),
+  mcpCall: (serverId, toolName, argsObj, approved) => ipcRenderer.invoke('mcp-call', serverId, toolName, argsObj, Boolean(approved)),
+
+  ragWatchPick: () => ipcRenderer.invoke('rag-watch-pick'),
+  ragWatchToggle: (enabled) => ipcRenderer.invoke('rag-watch-toggle', Boolean(enabled)),
+  ragOcrImage: () => ipcRenderer.invoke('rag-ocr-image'),
+  onRagWatchEvent: (cb) => ipcRenderer.on('rag-watch-event', (_e, data) => cb(data)),
+
+  memorySuggest: (userText) => ipcRenderer.invoke('memory-suggest', userText),
+
+  arenaListTargets: () => ipcRenderer.invoke('arena-list-targets'),
+  arenaRunCompare: (payload) => ipcRenderer.invoke('arena-run-compare', payload),
+  arenaAbort: () => ipcRenderer.invoke('arena-abort'),
+  onArenaChunk: (cb) => ipcRenderer.on('arena-chunk', (_e, data) => cb(data)),
 });

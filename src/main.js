@@ -23,8 +23,11 @@ const {
   setMemoryEnabled,
   formatMemoryContext,
   syncMemoryToHermesSoul,
+  extractMemorySuggestions,
 } = require('./core/memory');
 const {
+  SUPPORTED_EXTENSIONS,
+  IMAGE_EXTENSIONS,
   getRagSummary,
   collectSupportedFiles,
   extractTextFromFile,
@@ -85,6 +88,14 @@ const {
   resolveSafeMeetingPath,
   deleteMeeting,
 } = require('./core/meetings');
+const {
+  MCP_PRESETS,
+  loadMcpServers,
+  saveMcpServer,
+  deleteMcpServer,
+  discoverMcpTools,
+  invokeMcpTool,
+} = require('./core/mcp');
 const { detectHardware, collectLiveMetrics, getDiskSpaceGB } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
@@ -127,6 +138,10 @@ let isQuitting = false;
 let activeChatAbort = null;
 let activePullProc = null;
 let activeStrataDlAbort = null;
+let ragWatcher = null;
+const ragWatchPending = new Map();
+let mcpToolsCache = [];
+let arenaAbort = null;
 
 // Watchdog state (auto-relance douce avec backoff)
 const desiredServices = new Set();
@@ -2016,6 +2031,10 @@ ipcMain.handle('memory-clear', () => {
   maybeSyncMemorySoul(res.memory);
   return res;
 });
+ipcMain.handle('memory-suggest', (_e, userText) => {
+  const mem = loadMemory(activeWs().wsPaths.memoryFile);
+  return extractMemorySuggestions(userText, mem.items || []);
+});
 ipcMain.handle('memory-toggle', (_e, enabled) => {
   const res = setMemoryEnabled(activeWs().wsPaths.memoryFile, enabled);
   maybeSyncMemorySoul(res.memory);
@@ -2074,6 +2093,97 @@ ipcMain.handle('rag-pick-folder', async () => {
 });
 ipcMain.handle('rag-remove-doc', (_e, docId) => removeDocument(activeWs().wsPaths.ragIndexFile, docId));
 ipcMain.handle('rag-clear', () => clearRagIndex(activeWs().wsPaths.ragIndexFile));
+
+function stopRagWatcher() {
+  for (const t of ragWatchPending.values()) clearTimeout(t);
+  ragWatchPending.clear();
+  if (ragWatcher) {
+    try { ragWatcher.close(); } catch { /* ignore */ }
+    ragWatcher = null;
+  }
+}
+
+function startRagWatcher() {
+  stopRagWatcher();
+  if (!config || !config.rag || !config.rag.watchEnabled) return { ok: false, disabled: true };
+  const folder = String(config.rag.watchFolder || '').trim();
+  if (!folder) return { ok: false, error: 'Dossier surveillé non défini.' };
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    ragWatcher = fs.watch(folder, { recursive: true }, (_eventType, filename) => {
+      if (!filename) return;
+      const fullPath = path.join(folder, String(filename));
+      const ext = path.extname(fullPath).toLowerCase();
+      if (!SUPPORTED_EXTENSIONS.has(ext)) return;
+      if (ragWatchPending.has(fullPath)) clearTimeout(ragWatchPending.get(fullPath));
+      const timer = setTimeout(async () => {
+        ragWatchPending.delete(fullPath);
+        try {
+          if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) return;
+          const res = await indexFiles(activeWs().wsPaths.ragIndexFile, [fullPath]);
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('rag-watch-event', {
+              ok: true,
+              filename: path.basename(fullPath),
+              isOcr: IMAGE_EXTENSIONS.has(ext),
+              summary: res.summary,
+            });
+          }
+        } catch { /* non-fatal */ }
+      }, 1500);
+      ragWatchPending.set(fullPath, timer);
+    });
+    return { ok: true, folder };
+  } catch (err) {
+    return { ok: false, error: `Surveillance impossible : ${err.message}` };
+  }
+}
+
+ipcMain.handle('rag-watch-pick', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choisir le dossier RAG surveillé automatiquement',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  config.rag = { ...(config.rag || {}), watchFolder: res.filePaths[0] };
+  saveConfig(userDataDir(), config);
+  if (config.rag.watchEnabled) startRagWatcher();
+  return { ok: true, watchFolder: config.rag.watchFolder };
+});
+
+ipcMain.handle('rag-watch-toggle', async (_e, enabled) => {
+  const next = Boolean(enabled);
+  const folder = (config.rag && config.rag.watchFolder) || path.join(PATHS.home, 'Documents', 'Orvion-RAG');
+  config.rag = { ...(config.rag || {}), watchEnabled: next, watchFolder: folder };
+  saveConfig(userDataDir(), config);
+  if (!next) {
+    stopRagWatcher();
+    return { ok: true, watchEnabled: false, watchFolder: folder };
+  }
+  const st = startRagWatcher();
+  let scanned = 0;
+  if (st.ok) {
+    try {
+      const files = collectSupportedFiles(folder);
+      if (files.length) {
+        const idx = await indexFiles(activeWs().wsPaths.ragIndexFile, files.slice(0, 60));
+        scanned = idx.added || 0;
+      }
+    } catch { /* ignore */ }
+  }
+  return { ...st, watchEnabled: st.ok, watchFolder: folder, scanned };
+});
+
+ipcMain.handle('rag-ocr-image', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Extraire le texte (OCR local Windows) et indexer une image',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths.length) return { ok: false, canceled: true };
+  const idx = await indexFiles(activeWs().wsPaths.ragIndexFile, res.filePaths);
+  return { ok: true, added: idx.added, skipped: idx.skipped, errors: idx.errors, summary: idx.summary };
+});
 ipcMain.handle('rag-search', async (_e, query) => {
   const r = await searchRagHybrid(activeWs().wsPaths.ragIndexFile, query, {
     topK: 6,
@@ -2681,7 +2791,7 @@ ipcMain.handle('agent-plan', async (_e, goal) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: modelId,
-          messages: [{ role: 'user', content: buildAgentPlanPrompt(cleanGoal) }],
+          messages: [{ role: 'user', content: buildAgentPlanPrompt(cleanGoal, mcpToolsCache) }],
           temperature: 0.1,
           max_tokens: 550,
         }),
@@ -2770,6 +2880,14 @@ ipcMain.handle('agent-execute-step', async (_e, rawStep, approved = false) => {
   if (step.tool === 'prepare_draft') {
     const r = prepareDraft(PATHS.orvionDraftsDir, { ...step.args, confirmed: true });
     return r.ok ? { ok: true, tool: step.tool, output: `Brouillon enregistré : ${r.filename}` } : r;
+  }
+  if (step.tool === 'mcp_tool') {
+    const srv = loadMcpServers(userDataDir()).find((s) => s.id === step.args.serverId);
+    if (!srv) return { ok: false, error: `Serveur MCP introuvable : ${step.args.serverId}` };
+    const mr = await invokeMcpTool(srv, step.args.toolName, step.args.arguments, true);
+    return mr.ok
+      ? { ok: true, tool: step.tool, output: mr.output || '(Réponse MCP vide)' }
+      : { ok: false, error: mr.error || mr.output || 'Échec outil MCP.' };
   }
   // speak_text
   return { ok: true, tool: step.tool, speak: step.args.text, output: `À dire : ${step.args.text}` };
@@ -3393,6 +3511,9 @@ app.whenReady().then(() => {
   } catch {
     // non-fatal if shortcut already bound
   }
+  if (config.rag && config.rag.watchEnabled) {
+    startRagWatcher();
+  }
   reminderTimer = setInterval(() => {
     try {
       const { due } = popDueReminders(PATHS.orvionRemindersFile);
@@ -3678,7 +3799,188 @@ ipcMain.handle('routines-run', (_e, id) => executeRoutineById(id));
 ipcMain.handle('routines-save', (_e, raw) => saveCustomRoutine(userDataDir(), raw));
 ipcMain.handle('routines-delete', (_e, id) => deleteCustomRoutine(userDataDir(), id));
 
+// ---------------------------------------------------------------------------
+// MCP (Model Context Protocol) Local & Supervised Server Manager
+// ---------------------------------------------------------------------------
+ipcMain.handle('mcp-presets', () => MCP_PRESETS);
+ipcMain.handle('mcp-list', () => loadMcpServers(userDataDir()));
+ipcMain.handle('mcp-save', (_e, raw) => saveMcpServer(userDataDir(), raw || {}));
+ipcMain.handle('mcp-delete', (_e, id) => {
+  mcpToolsCache = mcpToolsCache.filter((t) => t.serverId !== id);
+  return deleteMcpServer(userDataDir(), id);
+});
+ipcMain.handle('mcp-discover', async (_e, serverId) => {
+  const srv = loadMcpServers(userDataDir()).find((s) => s.id === serverId);
+  if (!srv) return { ok: false, error: 'Serveur MCP introuvable.' };
+  const res = await discoverMcpTools(srv);
+  if (res.ok) {
+    mcpToolsCache = [
+      ...mcpToolsCache.filter((t) => t.serverId !== srv.id),
+      ...res.tools,
+    ];
+  }
+  return res;
+});
+ipcMain.handle('mcp-call', async (_e, serverId, toolName, argsObj, approved = false) => {
+  if (approved !== true) {
+    return { ok: false, error: 'Validation humaine obligatoire avant exécution MCP.' };
+  }
+  const srv = loadMcpServers(userDataDir()).find((s) => s.id === serverId);
+  if (!srv) return { ok: false, error: 'Serveur MCP introuvable.' };
+  return invokeMcpTool(srv, toolName, argsObj || {}, true);
+});
+
+// ---------------------------------------------------------------------------
+// Local Model Arena (Side-by-Side Comparison: Strata vs Ollama vs Custom)
+// ---------------------------------------------------------------------------
+async function streamSingleArenaSide(side, target, promptText, signal) {
+  const startMs = Date.now();
+  let ttftMs = null;
+  let fullText = '';
+  let tokenCount = 0;
+  const headers = { 'Content-Type': 'application/json' };
+  const apiKey = readVaultSecret(userDataDir(), safeStorage, 'customApiKey');
+  if (apiKey && target.engine === 'custom') headers.Authorization = `Bearer ${apiKey}`;
+
+  try {
+    const resp = await fetch(`${target.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: target.model,
+        messages: [{ role: 'user', content: String(promptText || '').trim() }],
+        temperature: 0.3,
+        max_tokens: 768,
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+      signal,
+    });
+    if (!resp.ok || !resp.body) {
+      return { ok: false, error: `HTTP ${resp.status} (${target.baseUrl})`, model: target.model };
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line.startsWith('data:')) continue;
+        const dataStr = line.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (parsed.usage && parsed.usage.completion_tokens) tokenCount = parsed.usage.completion_tokens;
+          const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
+          if (delta && typeof delta.content === 'string' && delta.content.length) {
+            if (ttftMs === null) ttftMs = Date.now() - startMs;
+            fullText += delta.content;
+            if (!parsed.usage) tokenCount += 1;
+            const elapsed = Math.max((Date.now() - startMs) / 1000, 0.05);
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('arena-chunk', {
+                side,
+                delta: delta.content,
+                tokens: tokenCount,
+                tokPerSec: Number((tokenCount / elapsed).toFixed(1)),
+              });
+            }
+          }
+        } catch { /* ignore partial chunk */ }
+      }
+    }
+    const elapsedSec = Number(Math.max((Date.now() - startMs) / 1000, 0.01).toFixed(2));
+    return {
+      ok: true,
+      model: target.model,
+      reply: fullText,
+      tokens: tokenCount,
+      ttftMs: ttftMs === null ? null : ttftMs,
+      elapsedSec,
+      tokPerSec: tokenCount ? Number((tokenCount / elapsedSec).toFixed(1)) : null,
+    };
+  } catch (err) {
+    if (err.name === 'AbortError') return { ok: true, aborted: true, model: target.model, reply: fullText, tokens: tokenCount };
+    return { ok: false, error: err.message, model: target.model };
+  }
+}
+
+ipcMain.handle('arena-list-targets', async () => {
+  const p = config.ports || {};
+  const targets = [];
+  const strataUrl = `http://127.0.0.1:${p.strata || 8080}/v1`;
+  const ollamaUrl = `http://127.0.0.1:${p.ollama || 11434}/v1`;
+
+  const [strataRes, ollamaRes] = await Promise.all([
+    fetchJson(`${strataUrl}/models`, 1800),
+    fetchJson(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1800),
+  ]);
+  if (strataRes.ok && strataRes.data && Array.isArray(strataRes.data.data)) {
+    for (const m of strataRes.data.data) {
+      targets.push({ id: `strata:${m.id}`, label: `Strata · ${m.id}`, engine: 'strata', baseUrl: strataUrl, model: m.id });
+    }
+  }
+  if (ollamaRes.ok && ollamaRes.data && Array.isArray(ollamaRes.data.models)) {
+    for (const m of ollamaRes.data.models) {
+      targets.push({ id: `ollama:${m.name}`, label: `Ollama · ${m.name}`, engine: 'ollama', baseUrl: ollamaUrl, model: m.name });
+    }
+  }
+  if (config.engine === 'custom' && config.endpointUrl && config.activeModel) {
+    targets.push({
+      id: `custom:${config.activeModel}`,
+      label: `API · ${config.activeModel}`,
+      engine: 'custom',
+      baseUrl: config.endpointUrl.replace(/\/+$/, ''),
+      model: config.activeModel,
+    });
+  }
+  return { ok: true, targets };
+});
+
+ipcMain.handle('arena-abort', () => {
+  if (arenaAbort) {
+    arenaAbort.abort();
+    arenaAbort = null;
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('arena-run-compare', async (_e, payload = {}) => {
+  const promptText = String(payload.prompt || '').trim();
+  const a = payload.targetA;
+  const b = payload.targetB;
+  if (!promptText || !a || !b || !a.baseUrl || !b.baseUrl) {
+    return { ok: false, error: 'Choisissez deux modèles et saisissez un prompt.' };
+  }
+  if (arenaAbort) arenaAbort.abort();
+  arenaAbort = new AbortController();
+  const signal = arenaAbort.signal;
+  const parallel = a.baseUrl !== b.baseUrl;
+  try {
+    let resA;
+    let resB;
+    if (parallel) {
+      [resA, resB] = await Promise.all([
+        streamSingleArenaSide('a', a, promptText, signal),
+        streamSingleArenaSide('b', b, promptText, signal),
+      ]);
+    } else {
+      resA = await streamSingleArenaSide('a', a, promptText, signal);
+      resB = await streamSingleArenaSide('b', b, promptText, signal);
+    }
+    return { ok: true, mode: parallel ? 'parallel' : 'sequential', a: resA, b: resB };
+  } finally {
+    arenaAbort = null;
+  }
+});
+
 app.on('will-quit', () => {
+  stopRagWatcher();
   if (reminderTimer) clearInterval(reminderTimer);
   try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
 });

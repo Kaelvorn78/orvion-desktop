@@ -4,16 +4,17 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { IMAGE_EXTENSIONS, extractTextFromImageWinRT } = require('./ocr');
 
 /**
- * Indexation & recherche RAG 100 % locale hors-ligne (BM25 + pur Node.js).
- * Supporte TXT, Markdown, code, CSV, JSON, HTML, XML, DOCX (ZIP intégré) et PDF.
+ * Indexation & recherche RAG 100 % locale hors-ligne (BM25 + pur Node.js + OCR WinRT images).
+ * Supporte TXT, Markdown, code, CSV, JSON, HTML, XML, DOCX (ZIP intégré), PDF et images (OCR local).
  */
 
 const TEXT_EXTENSIONS = new Set([
   '.txt', '.md', '.markdown', '.csv', '.json', '.js', '.ts', '.py', '.html', '.xml', '.log', '.yaml', '.yml', '.toml',
 ]);
-const SUPPORTED_EXTENSIONS = new Set([...TEXT_EXTENSIONS, '.docx', '.pdf']);
+const SUPPORTED_EXTENSIONS = new Set([...TEXT_EXTENSIONS, '.docx', '.pdf', ...IMAGE_EXTENSIONS]);
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', '.pytest_cache']);
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const STOP_WORDS = new Set([
@@ -200,6 +201,12 @@ async function extractTextFromFile(filePath, options = {}) {
       }
     }
     return extractPdfTextPureJs(filePath);
+  }
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    if (typeof options.ocrExtractor === 'function') {
+      return String((await options.ocrExtractor(filePath)) || '').trim();
+    }
+    return extractTextFromImageWinRT(filePath);
   }
   throw new Error(`Format non pris en charge (${ext}).`);
 }
@@ -635,6 +642,7 @@ function formatRagContext(hits) {
 module.exports = {
   SUPPORTED_EXTENSIONS,
   TEXT_EXTENSIONS,
+  IMAGE_EXTENSIONS,
   tokenize,
   chunkText,
   extractTextFromFile,
