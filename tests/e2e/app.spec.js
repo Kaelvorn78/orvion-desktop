@@ -32,6 +32,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
         APPDATA: tmpAppData,
         LOCALAPPDATA: tmpLocalAppData,
         ORVION_USER_DATA_DIR: userDataDir,
+        ...(process.platform === 'darwin' ? { ORVION_DATA_DIR: path.join(tmpRoot, 'Orvion-data') } : {}),
       },
     });
     const page = await app.firstWindow();

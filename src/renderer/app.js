@@ -199,7 +199,11 @@ async function refreshStatus(force = false) {
         ? `Disque libre : ${hw.disk.freeGB} / ${hw.disk.totalGB} Go`
         : `${hw.logicalCores} threads CPU`;
 
-      if (hw.gpu && hw.gpu.totalMiB > 0) {
+      if (hw.unifiedMemory) {
+        document.getElementById('gpu-vram').textContent = `${hw.totalRamGB} Go partagés`;
+        document.getElementById('gpu-bar').style.width = '0%';
+        document.getElementById('gpu-name').textContent = `${hw.cpuModel} · Metal`;
+      } else if (hw.gpu && hw.gpu.totalMiB > 0) {
         const usedGb = (hw.gpu.usedMiB / 1024).toFixed(1);
         const totalGb = (hw.gpu.totalMiB / 1024).toFixed(1);
         const pct = Math.min(100, Math.round((hw.gpu.usedMiB / hw.gpu.totalMiB) * 100));
@@ -220,7 +224,7 @@ async function refreshStatus(force = false) {
       : '—';
 
     document.getElementById('toggle-autostart').checked = Boolean(st.autostart);
-    document.getElementById('autostart-label').textContent = st.autostart ? 'Auto Windows activé' : 'Auto Windows désactivé';
+    document.getElementById('autostart-label').textContent = st.platform === 'darwin' ? (st.autostart ? 'Ouverture de session activée' : 'Ouverture de session désactivée') : (st.autostart ? 'Auto Windows activé' : 'Auto Windows désactivé');
     const uiCfg = (st.config && st.config.ui) || {};
     document.getElementById('toggle-tray').checked = Boolean(uiCfg.minimizeToTray);
     document.getElementById('toggle-watchdog').checked = Boolean(uiCfg.watchdogEnabled);
@@ -242,6 +246,17 @@ async function refreshStatus(force = false) {
       document.getElementById('custom-model').value = st.config.activeModel || '';
     }
 
+    if (st.platform === 'darwin') {
+      for (const selector of ['[data-svc="strata"]', '[data-svc="hermes"]', '#btn-open-strata-desktop', '#btn-dictation', '#btn-mode-minority', '#chat-voice-ctrl', '#chat-gestures', '#chat-gesture-target', '#chat-audio-ctrl', '#btn-rag-ocr-image', 'option[value="strata"]', 'option[value="both"]']) {
+        for (const node of document.querySelectorAll(selector)) {
+          node.disabled = true;
+          node.title = 'Disponible après adaptation native macOS';
+          if (node.type === 'checkbox') node.checked = false;
+        }
+      }
+      const mode = document.querySelector('option[value="both"]');
+      if (mode && mode.parentElement.value === 'both') mode.parentElement.value = 'mic';
+    }
     renderHardwareSummary(st.media);
     renderEnvBadges(st.envStatus);
     renderBriefingSummary(st.config);
@@ -270,7 +285,7 @@ async function loadCatalog(force = false) {
 
   banner.textContent = '';
   const left = document.createElement('div');
-  const gText = hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} Go VRAM)` : 'Pas de GPU dédié';
+  const gText = hw.unifiedMemory ? 'Apple Silicon / Metal — mémoire unifiée' : hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} Go VRAM)` : 'Pas de GPU dédié';
   const strong = document.createElement('strong');
   strong.textContent = `Profil détecté : ${hw.tier.label}`;
   const sub = document.createElement('div');
@@ -326,7 +341,7 @@ function renderCatalogCards() {
     nm.textContent = m.name;
     const ep = document.createElement('div');
     ep.className = 'service-endpoint';
-    ep.textContent = `${m.engine.toUpperCase()} · ${m.params} · ~${m.diskGB} Go disque`;
+    ep.textContent = `${m.engine.toUpperCase()} · ${m.params || 'Modèle local'} · ${m.diskGB ? '~' + m.diskGB + ' Go disque' : 'taille à mesurer'}`;
     titleWrap.append(nm, ep);
 
     const [fitLabel, fitCls] = fitMap[m.fit] || ['—', ''];

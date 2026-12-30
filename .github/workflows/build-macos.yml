@@ -1,0 +1,57 @@
+name: CI & Build macOS ARM64 (preview)
+on:
+  push:
+    branches: ['feature/macos-arm64']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-build:
+    if: github.event_name != 'pull_request' || github.head_ref == 'feature/macos-arm64'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Confirm native ARM64 runner
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Download Electron
+        run: node node_modules/electron/install.js
+      - name: Check JavaScript and Python sources
+        run: |
+          find src scripts tests -name '*.js' -print0 | xargs -0 -n1 node --check
+          python -m compileall -q modules/orvion-sense/orvion_sense
+          bash -n modules/orvion-sense/scripts/setup.sh
+      - name: Core tests and Mac platform tests
+        run: |
+          npm run test:core
+          npm run test:platform
+      - name: macOS Electron smoke test with isolated mock Ollama
+        run: npm run test:e2e -- tests/e2e/macos.spec.js
+      - name: Build ARM64 DMG (ad-hoc signing, no release)
+        run: npm run build:mac -- --config.mac.identity=- --config.mac.notarize=false
+      - name: Verify native app architecture
+        run: |
+          test "$(lipo -archs dist/mac-arm64/Orvion.app/Contents/MacOS/Orvion)" = arm64
+          codesign --verify --deep --strict dist/mac-arm64/Orvion.app
+          cd dist
+          shasum -a 256 ./*.dmg > SHA256SUMS-mac.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orvion-macos-arm64-preview
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-mac.txt
+          if-no-files-found: error

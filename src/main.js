@@ -131,6 +131,20 @@ const { runDoctor } = require('./core/doctor');
 const { downloadStrataPack } = require('./core/strata_dl');
 
 const PATHS = getDefaultPaths();
+const IS_MAC = process.platform === 'darwin';
+const { venvPython, macExecutable } = require('./core/platform');
+let macOllamaChild = null;
+let macSenseChild = null;
+function launchOllama() {
+  const child = spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true });
+  if (IS_MAC) {
+    macOllamaChild = child;
+    const clear = () => { if (macOllamaChild === child) macOllamaChild = null; };
+    child.once('error', clear); child.once('exit', clear);
+  } else child.once('error', err => logCrash('ollama-start', err.message));
+  child.unref();
+}
+
 let config = null;
 let mainWindow = null;
 let standbyWindow = null;
@@ -263,7 +277,7 @@ function configureSessionPermissions() {
         }
         const primaryId = String(screen.getPrimaryDisplay().id);
         const chosen = sources.find((s) => String(s.display_id) === primaryId) || sources[0];
-        callback({ video: chosen, audio: 'loopback' });
+        callback(IS_MAC ? { video: chosen } : { video: chosen, audio: 'loopback' });
       } catch {
         callback({});
       }
@@ -317,9 +331,9 @@ function hardenWebContents(wc, opts = {}) {
 function getSensePaths() {
   const configured = config && config.paths && config.paths.orvionSenseDir;
   const dir = configured && fs.existsSync(configured) ? configured : PATHS.orvionSenseDir;
-  const devVenvPy = path.join(dir, '.venv', 'Scripts', 'python.exe');
-  const persistentVenvPy = path.join(PATHS.orvionSenseVenvDir, 'Scripts', 'python.exe');
-  const venvPy = fs.existsSync(devVenvPy)
+  const devVenvPy = venvPython(path.join(dir, '.venv'));
+  const persistentVenvPy = venvPython(PATHS.orvionSenseVenvDir);
+  const venvPy = IS_MAC ? persistentVenvPy : fs.existsSync(devVenvPy)
     ? devVenvPy
     : fs.existsSync(persistentVenvPy)
       ? persistentVenvPy
@@ -328,13 +342,13 @@ function getSensePaths() {
     process.resourcesPath &&
     path.resolve(dir).toLowerCase().startsWith(path.resolve(process.resourcesPath).toLowerCase())
   );
-  const targetVenvDir = inResources ? PATHS.orvionSenseVenvDir : path.join(dir, '.venv');
+  const targetVenvDir = (IS_MAC || inResources) ? PATHS.orvionSenseVenvDir : path.join(dir, '.venv');
   return {
     dir,
-    setup: path.join(dir, 'scripts', 'setup.ps1'),
-    start: path.join(dir, 'scripts', 'start.ps1'),
+    setup: path.join(dir, 'scripts', IS_MAC ? 'setup.sh' : 'setup.ps1'),
+    start: path.join(dir, 'scripts', IS_MAC ? 'setup.sh' : 'start.ps1'),
     stop: path.join(dir, 'scripts', 'stop.ps1'),
-    venvPy: fs.existsSync(venvPy) ? venvPy : path.join(targetVenvDir, 'Scripts', 'python.exe'),
+    venvPy: fs.existsSync(venvPy) ? venvPy : venvPython(targetVenvDir),
     targetVenvDir,
     modelsDir: PATHS.orvionSenseModelsDir,
     configFile: PATHS.orvionSenseConfig,
@@ -343,6 +357,7 @@ function getSensePaths() {
 }
 
 function getActiveLlmService() {
+  if (IS_MAC) return config && config.engine === 'ollama' ? 'ollama' : null;
   return config && config.engine === 'ollama' ? 'ollama' : 'strata';
 }
 
@@ -365,6 +380,7 @@ function startOrvionSense() {
     return { ok: false, error: 'Environnement Orvion Sense non installé. Cliquez sur « Installer Sense ».' };
   }
   try {
+    if (IS_MAC && macSenseChild && macSenseChild.exitCode === null) return { ok: true, message: 'Orvion Sense est en cours de démarrage.' };
     const logDir = path.dirname(sp.logFile);
     fs.mkdirSync(logDir, { recursive: true });
     const logFd = fs.openSync(sp.logFile, 'a');
@@ -376,6 +392,14 @@ function startOrvionSense() {
         PYTHONPATH: sp.dir,
         ORVION_SENSE_HOST: '127.0.0.1',
         ORVION_SENSE_PORT: port,
+        ...(IS_MAC ? {
+          ORVION_DATA_DIR: PATHS.orvionDataDir,
+          ORVION_SENSE_CONFIG: PATHS.orvionSenseConfig,
+          ORVION_SENSE_MODELS_DIR: PATHS.orvionSenseModelsDir,
+          ORVION_HERMES_ENV: PATHS.hermesEnv,
+          ORVION_SENSE_LLM_URL: config.endpointUrl || 'http://127.0.0.1:11434/v1',
+          ORVION_SENSE_LLM_MODEL: config.activeModel || '',
+        } : {}),
         HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
         PYTHONUTF8: '1',
       },
@@ -383,6 +407,11 @@ function startOrvionSense() {
       stdio: ['ignore', logFd, logFd],
       windowsHide: true,
     });
+    if (IS_MAC) {
+      macSenseChild = child;
+      const clear = () => { if (macSenseChild === child) macSenseChild = null; };
+      child.once('exit', clear); child.once('error', clear);
+    }
     child.unref();
     fs.closeSync(logFd);
     return { ok: true, message: `Démarrage d’Orvion Sense (127.0.0.1:${port})…` };
@@ -392,6 +421,16 @@ function startOrvionSense() {
 }
 
 async function stopOrvionSense() {
+  if (IS_MAC) {
+    if (macSenseChild && macSenseChild.exitCode === null) {
+      macSenseChild.kill('SIGTERM');
+      return { ok: true, message: 'Arrêt de Sense demandé.' };
+    }
+    const p = (config.ports || {}).orvionSense || 8790;
+    if ((await fetchOk(`http://127.0.0.1:${p}/health`, 1000)).ok)
+      return { ok: false, error: 'Sense externe laissé actif (non démarré par cette session Orvion).' };
+    return { ok: true, message: 'Sense arrêté.' };
+  }
   const sp = getSensePaths();
   if (fs.existsSync(sp.stop)) {
     await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.stop], {
@@ -409,6 +448,13 @@ async function stopOrvionSense() {
 }
 
 async function stopOllamaService() {
+  if (IS_MAC) {
+    if (macOllamaChild && macOllamaChild.exitCode === null) {
+      macOllamaChild.kill('SIGTERM');
+      return { ok: true, message: 'Arrêt du serveur Ollama lancé par Orvion demandé.' };
+    }
+    return { ok: false, error: 'Ollama externe reste actif pour préserver vos autres applications.' };
+  }
   await execFilePromise('powershell.exe', [
     '-NoProfile',
     '-Command',
@@ -582,6 +628,13 @@ function getEngineEndpoint(cfg) {
 async function getOllamaModels(force = false) {
   const now = Date.now();
   if (!force && now - ollamaModelsCache.ts < 10000) return ollamaModelsCache.value;
+  if (IS_MAC) {
+    const port = (config.ports || {}).ollama || 11434;
+    const tags = await fetchJson(`http://127.0.0.1:${port}/api/tags`, 2000);
+    const models = tags.ok && Array.isArray(tags.data?.models) ? tags.data.models.map(m => m.name).filter(Boolean) : [];
+    ollamaModelsCache = { ts: now, value: models };
+    return models;
+  }
   if (!fs.existsSync(PATHS.ollamaCmd)) {
     ollamaModelsCache = { ts: now, value: [] };
     return [];
@@ -600,6 +653,7 @@ async function getOllamaModels(force = false) {
 }
 
 function detectStrataPackInstalled() {
+  if (IS_MAC) return false;
   try {
     const dir = (config && config.paths && config.paths.strataModelsDir) || PATHS.strataModelsDir;
     if (!fs.existsSync(dir)) return false;
@@ -649,6 +703,12 @@ async function getHermesStatus(force = false) {
 async function getMediaDevices(force = false) {
   const now = Date.now();
   if (!force && now - hwDeviceCache.ts < 20000) return hwDeviceCache.value;
+  if (IS_MAC) {
+    const value = { cameras: [], mics: [], knownMissing: [], platform: 'darwin' };
+    // Chromium enumerates actual devices after the user grants media permission.
+    hwDeviceCache = { ts: now, value };
+    return value;
+  }
   const script =
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ' +
     '$devs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Class -in @("Camera","Image","AudioEndpoint") } | Select-Object Status,Class,FriendlyName); ' +
@@ -713,8 +773,8 @@ async function applyOperationalMode(mode) {
   const sp = getSensePaths();
   if (mode === 'ia-max') {
     desiredServices.clear();
-    desiredServices.add(llm);
-    if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
+    if (llm) desiredServices.add(llm);
+    if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
     if (fs.existsSync(sp.venvPy)) desiredServices.add('orvionSense');
     return startAllServices();
   }
@@ -723,28 +783,30 @@ async function applyOperationalMode(mode) {
     desiredServices.delete('strata');
     desiredServices.delete('ollama');
     desiredServices.delete('orvionSense');
-    await stopOrvionSense();
+    const senseStop = await stopOrvionSense();
     if (fs.existsSync(PATHS.strataCmd)) {
       await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
     }
     if ((await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1000)).ok) {
-      await stopOllamaService();
+      const result = await stopOllamaService();
+      if (IS_MAC && !result.ok) return result;
     }
+    if (IS_MAC && !senseStop.ok) return senseStop;
     return { ok: true, message: 'Mode Jeu actif : VRAM libérée (LLM et Orvion Sense arrêtés).' };
   }
   if (mode === 'desk') {
     desiredServices.clear();
-    desiredServices.add(llm);
-    if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
+    if (llm) desiredServices.add(llm);
+    if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
     await stopOrvionSense();
     if (llm === 'ollama') {
       if (fs.existsSync(PATHS.ollamaCmd) && !(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500)).ok) {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        launchOllama();
       }
     } else if (fs.existsSync(PATHS.strataCmd) && !(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1500)).ok) {
       spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
     }
-    if (fs.existsSync(PATHS.hermesCmd) && !(await getHermesStatus(true)).up) {
+    if (!IS_MAC && fs.existsSync(PATHS.hermesCmd) && !(await getHermesStatus(true)).up) {
       spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
     return { ok: true, message: 'Mode Bureau actif : LLM + Telegram uniquement (micro/caméra coupés).' };
@@ -767,7 +829,7 @@ function startWatchdogLoop() {
         if (fs.existsSync(PATHS.strataCmd)) spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
       }],
       ['ollama', async () => (await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 2000)).ok, () => {
-        if (fs.existsSync(PATHS.ollamaCmd)) spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        if (fs.existsSync(PATHS.ollamaCmd)) launchOllama();
       }],
       ['hermes', async () => (await getHermesStatus(true)).up, () => {
         if (fs.existsSync(PATHS.hermesCmd)) spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -860,7 +922,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#090e19',
     title: 'Orvion v3.0.0',
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', IS_MAC ? 'icon.png' : 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -884,6 +946,7 @@ function createWindow() {
     }
   });
 
+  mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
@@ -906,9 +969,9 @@ async function startAllServices() {
   const started = [];
 
   if (llm === 'ollama') {
-    if (fs.existsSync(PATHS.ollamaCmd)) {
+    if (fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && (await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok)) {
       if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        launchOllama();
       }
       started.push('Ollama');
     }
@@ -917,14 +980,14 @@ async function startAllServices() {
       spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
     }
     started.push('Strata');
-  } else if (fs.existsSync(PATHS.ollamaCmd)) {
+  } else if (!IS_MAC && fs.existsSync(PATHS.ollamaCmd)) {
     if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
-      spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      launchOllama();
     }
     started.push('Ollama');
   }
 
-  if (fs.existsSync(PATHS.hermesCmd)) {
+  if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) {
     const hs = await getHermesStatus(true);
     if (!hs.up) {
       spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -949,16 +1012,18 @@ async function startAllServices() {
 
 async function stopAllServices() {
   const p = config.ports || {};
-  await stopOrvionSense();
-  if (fs.existsSync(PATHS.hermesCmd)) {
+  const senseStop = await stopOrvionSense();
+  if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) {
     await execFilePromise(PATHS.hermesCmd, ['gateway', 'stop'], { timeout: 15000 });
   }
   if (fs.existsSync(PATHS.strataCmd)) {
     await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
   }
   if ((await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1000)).ok) {
-    await stopOllamaService();
+    const result = await stopOllamaService();
+    if (IS_MAC && !result.ok) return result;
   }
+  if (IS_MAC && !senseStop.ok) return senseStop;
   hermesCache.ts = 0;
   return { ok: true, message: 'Tous les services Orvion ont été arrêtés.' };
 }
@@ -1056,7 +1121,7 @@ ipcMain.handle('get-system-metrics', async () => {
 ipcMain.handle('get-status', async (_e, force = false) => {
   const p = config.ports || {};
   const [strata, ollama, orvionSense, hermes, hwSpec, media] = await Promise.all([
-    fetchJson(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 2000),
+    IS_MAC ? Promise.resolve({ ok: false }) : fetchJson(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 2000),
     fetchJson(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500),
     fetchJson(`http://127.0.0.1:${p.orvionSense || 8790}/health`, 2000),
     getHermesStatus(force),
@@ -1075,6 +1140,7 @@ ipcMain.handle('get-status', async (_e, force = false) => {
   const sp = getSensePaths();
   return {
     timestamp: new Date().toLocaleTimeString('fr-FR'),
+    platform: process.platform,
     strata: {
       up: strata.ok,
       modelId: strataModelId,
@@ -1083,7 +1149,7 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     },
     ollama: {
       up: ollama.ok,
-      installed: fs.existsSync(PATHS.ollamaCmd),
+      installed: fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && ollama.ok),
       count: ollama.ok && ollama.data && Array.isArray(ollama.data.models) ? ollama.data.models.length : 0,
     },
     hermes: {
@@ -1100,7 +1166,7 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     hwSpec,
     media,
     envStatus: getEnvStatus(PATHS.hermesEnv),
-    autostart: fs.existsSync(PATHS.startupLink) || fs.existsSync(PATHS.legacyStartupLink),
+    autostart: IS_MAC ? app.getLoginItemSettings().openAtLogin : fs.existsSync(PATHS.startupLink) || fs.existsSync(PATHS.legacyStartupLink),
     apps: {
       strataDesktop: fs.existsSync(PATHS.strataDesktop),
       openwork: fs.existsSync(PATHS.openworkExe),
@@ -1118,7 +1184,7 @@ ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
     hw,
     installedEngines: {
       strata: fs.existsSync(PATHS.strataCmd),
-      ollama: fs.existsSync(PATHS.ollamaCmd),
+      ollama: fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && ollamaModels.length > 0),
       hermes: fs.existsSync(PATHS.hermesCmd),
       orvionSense: fs.existsSync(sp.venvPy),
     },
@@ -1129,6 +1195,7 @@ ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
 });
 
 ipcMain.handle('apply-model-selection', async (_e, modelInfo) => {
+  if (IS_MAC && modelInfo.engine === 'strata') return { ok: false, error: 'Strata Windows non porté.' };
   const hw = await getHardwareSpec(false);
   const adapted = modelInfo.recommendedParams || config.adaptive;
   const p = config.ports || {};
@@ -1215,6 +1282,11 @@ ipcMain.handle('ollama-remove', async (_e, tag) => {
 });
 
 ipcMain.handle('install-ollama', async () => {
+  if (IS_MAC) {
+    if (config.ui?.offlineStrict) return { ok: false, error: 'Mode hors-ligne strict actif.' };
+    await shell.openExternal('https://ollama.com/download');
+    return { ok: true, message: 'Téléchargement officiel ouvert. Relancez Orvion après installation.' };
+  }
   spawn('winget', ['install', '-e', '--id', 'Ollama.Ollama', '--accept-package-agreements', '--accept-source-agreements'], {
     detached: true,
     stdio: 'ignore',
@@ -1243,7 +1315,7 @@ ipcMain.handle('run-doctor', async () => {
 });
 
 ipcMain.handle('open-windows-settings', async (_e, target) => {
-  const uriMap = {
+  const uriMap = IS_MAC ? { webcam: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone' } : {
     webcam: 'ms-settings:privacy-webcam',
     microphone: 'ms-settings:privacy-microphone',
   };
@@ -1356,6 +1428,7 @@ ipcMain.handle('import-profile', async () => {
 });
 
 ipcMain.handle('strata-download-start', async (_e, packName) => {
+  if (IS_MAC) return { ok: false, error: 'Strata Windows non disponible dans cette préversion macOS.' };
   if (config.ui && config.ui.offlineStrict) {
     return { ok: false, error: 'Mode Hors-Ligne strict actif : désactivez-le pour télécharger.' };
   }
@@ -1383,6 +1456,8 @@ ipcMain.handle('strata-download-cancel', () => {
 });
 
 ipcMain.handle('service-action', async (_e, service, action) => {
+  if (IS_MAC && service === 'hermes') return { ok: false, error: 'Le cycle de vie Hermes reste externe dans la préversion macOS.' };
+  if (IS_MAC && service === 'strata') return { ok: false, error: 'Strata Windows non porté.' };
   hermesCache.ts = 0;
   if (service === 'strata') {
     if (action === 'start') {
@@ -1403,7 +1478,7 @@ ipcMain.handle('service-action', async (_e, service, action) => {
     if (action === 'start') {
       if (!fs.existsSync(PATHS.ollamaCmd)) return { ok: false, error: 'Ollama non installé.' };
       try {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        launchOllama();
         return { ok: true, message: 'Démarrage d’Ollama (127.0.0.1:11434)…' };
       } catch (err) {
         return { ok: false, error: `Impossible de lancer Ollama : ${err.message}` };
@@ -1437,7 +1512,7 @@ ipcMain.handle('setup-orvion-sense', async () => {
   }
   const sp = getSensePaths();
   if (!fs.existsSync(sp.setup)) {
-    return { ok: false, error: 'Script setup.ps1 d’Orvion Sense introuvable.' };
+    return { ok: false, error: 'Script d’installation d’Orvion Sense introuvable.' };
   }
   const logDir = path.dirname(sp.logFile);
   fs.mkdirSync(logDir, { recursive: true });
@@ -1450,8 +1525,8 @@ ipcMain.handle('setup-orvion-sense', async () => {
     const outChunks = [];
     let pct = 5;
     const proc = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
+      IS_MAC ? '/bin/bash' : 'powershell.exe',
+      IS_MAC ? [sp.setup, sp.targetVenvDir] : ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
       { cwd: sp.dir, windowsHide: true }
     );
     const handleChunk = (chunk) => {
@@ -1493,6 +1568,11 @@ ipcMain.handle('setup-orvion-sense', async () => {
 });
 
 ipcMain.handle('toggle-autostart', async (_e, enable) => {
+  if (IS_MAC) {
+    if (!app.isPackaged) return { ok: false, error: 'Installez Orvion.app avant d’activer l’ouverture de session.' };
+    app.setLoginItemSettings({ openAtLogin: Boolean(enable) });
+    return { ok: true, enabled: app.getLoginItemSettings().openAtLogin };
+  }
   if (enable) {
     const sp = getSensePaths();
     fs.mkdirSync(PATHS.orvionDataDir, { recursive: true });
@@ -1621,6 +1701,7 @@ ipcMain.handle('search-station', async (_e, query) => {
 
 ipcMain.handle('open-env', () => {
   if (!fs.existsSync(PATHS.hermesEnv)) return { ok: false, error: 'Fichier .env introuvable.' };
+  if (IS_MAC) return { ok: false, error: 'Utilisez les champs secrets intégrés ; le fichier .env reste privé.' };
   spawn('notepad.exe', [PATHS.hermesEnv], { detached: true, stdio: 'ignore' }).unref();
   return { ok: true };
 });
@@ -1642,7 +1723,7 @@ ipcMain.handle('run-briefing-preview', async () => {
   if (!fs.existsSync(PATHS.hermesBriefingScript)) {
     return { ok: false, output: 'Script briefing_data.py non installé.' };
   }
-  const res = await execFilePromise('python', [PATHS.hermesBriefingScript], {
+  const res = await execFilePromise(IS_MAC ? macExecutable('python3') : 'python', [PATHS.hermesBriefingScript], {
     timeout: 25000,
     env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
   });
@@ -2494,7 +2575,7 @@ function openStandbyWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#04070f',
     title: 'Orvion — Mode Veille',
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', IS_MAC ? 'icon.png' : 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2531,6 +2612,7 @@ ipcMain.handle('toggle-standby', () => toggleStandbyWindow());
 // Orvion AirControl — Floating Holographic Minority Report HUD (Ctrl+Shift+M)
 // ---------------------------------------------------------------------------
 function openMinorityWindow() {
+  if (IS_MAC) return { ok: false, error: 'Le contrôle gestuel natif macOS reste à porter.' };
   if (minorityWindow && !minorityWindow.isDestroyed()) {
     minorityWindow.show();
     minorityWindow.focus();
@@ -2549,7 +2631,7 @@ function openMinorityWindow() {
     alwaysOnTop: true,
     backgroundColor: '#040a16',
     title: 'Orvion AirControl — Mode Minority Report',
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', IS_MAC ? 'icon.png' : 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -3209,7 +3291,7 @@ ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
         message: data.message || 'Confirmer cette action Windows ?',
       };
     }
-    if (!r.ok) {
+    if (!r.ok || data.ok === false) {
       return { ok: false, matched: true, action: parsed.action, message: data.detail || data.message || `Erreur HTTP ${r.status}` };
     }
     return {
@@ -3497,6 +3579,15 @@ function migrateLegacyUserData() {
 app.whenReady().then(() => {
   migrateLegacyUserData();
   config = loadConfig(userDataDir(), PATHS);
+  if (IS_MAC && config.engine === 'strata') {
+    config.engine = 'ollama';
+    config.endpointUrl = 'http://127.0.0.1:11434/v1';
+    config.activeModel = '';
+  }
+  if (IS_MAC) {
+    // Finder/Dock can launch with a minimal PATH; don't execute Windows helpers.
+    process.env.PATH = `${PATHS.home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH || ''}`;
+  }
   configureSessionPermissions();
   const { ws, wsPaths } = activeWs();
   try { writeActiveWorkspacePointer(PATHS.orvionDataDir, ws, wsPaths); } catch { /* ignore */ }
@@ -3511,7 +3602,7 @@ app.whenReady().then(() => {
     // non-fatal if shortcut already bound
   }
   try {
-    globalShortcut.register('CommandOrControl+Shift+M', () => {
+    if (!IS_MAC) globalShortcut.register('CommandOrControl+Shift+M', () => {
       toggleMinorityWindow();
     });
   } catch {
@@ -3526,7 +3617,7 @@ app.whenReady().then(() => {
     // non-fatal if shortcut already bound
   }
   try {
-    globalShortcut.register('CommandOrControl+Alt+D', () => {
+    if (!IS_MAC) globalShortcut.register('CommandOrControl+Alt+D', () => {
       toggleDictation();
     });
   } catch {
@@ -3584,6 +3675,7 @@ function ensureDictationWindow() {
 }
 
 function toggleDictation() {
+  if (IS_MAC) return { ok: false, error: 'Dictée système macOS à adapter ; la transcription du chat reste disponible.' };
   const win = ensureDictationWindow();
   const payload = {
     theme: (config && config.ui && config.ui.theme) || 'dark',
@@ -3623,7 +3715,7 @@ ipcMain.handle('dictation-inject-text', async (_e, rawText) => {
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (resp.ok) return { ok: true, injected: true, length: cleanText.length };
+    if (resp.ok && (await resp.json()).executed === true) return { ok: true, injected: true, length: cleanText.length };
   } catch {
     // fallback presse-papiers ci-dessous
   }
@@ -3938,7 +4030,7 @@ ipcMain.handle('arena-list-targets', async () => {
   const ollamaUrl = `http://127.0.0.1:${p.ollama || 11434}/v1`;
 
   const [strataRes, ollamaRes] = await Promise.all([
-    fetchJson(`${strataUrl}/models`, 1800),
+    IS_MAC ? Promise.resolve({ ok: false }) : fetchJson(`${strataUrl}/models`, 1800),
     fetchJson(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1800),
   ]);
   if (strataRes.ok && strataRes.data && Array.isArray(strataRes.data.data)) {
@@ -4031,7 +4123,7 @@ function openMiniWidget() {
     skipTaskbar: true,
     backgroundColor: '#0b1222',
     title: 'Orvion Mini-widget',
-    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    icon: path.join(__dirname, '..', 'assets', IS_MAC ? 'icon.png' : 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -4113,10 +4205,18 @@ ipcMain.handle('chat-export-pdf', async (_e, chat) => {
   }
 });
 
+app.on('activate', () => {
+  if (IS_MAC) { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); else { mainWindow.show(); mainWindow.focus(); } }
+});
+
 app.on('will-quit', () => {
   stopRagWatcher();
   if (reminderTimer) clearInterval(reminderTimer);
   try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
+  if (IS_MAC) {
+    // Only children started in this Orvion session; never terminate external Ollama.
+    for (const child of [macSenseChild, macOllamaChild]) { try { if (child && child.exitCode === null) child.kill('SIGTERM'); } catch { /* ignore */ } }
+  }
 });
 
 app.on('before-quit', () => {

@@ -18,7 +18,9 @@
     "start": "electron .",
     "test:core": "node scripts/test-core.js",
     "test:e2e": "playwright test",
-    "build": "electron-builder --win nsis"
+    "build": "electron-builder --win nsis",
+    "build:mac": "electron-builder --mac dmg --arm64 --publish never",
+    "test:platform": "node --test tests/platform.test.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -79,6 +81,26 @@
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "uninstallDisplayName": "Orvion"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "artifactName": "Orvion-${version}-mac-arm64.${ext}",
+      "minimumSystemVersion": "15.0.0",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Orvion transcrit votre voix localement à votre demande.",
+        "NSCameraUsageDescription": "Orvion utilise la caméra pour les fonctions de vision que vous activez.",
+        "NSScreenCaptureUsageDescription": "Orvion analyse un écran choisi lorsque vous le demandez."
+      }
     }
   }
 }

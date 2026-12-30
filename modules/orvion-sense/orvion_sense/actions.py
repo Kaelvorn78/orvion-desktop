@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,10 @@ from .knowledge import orvion_data_dir
 
 
 def _hermes_env_path() -> Path:
+    if os.environ.get("ORVION_HERMES_ENV"):
+        return Path(os.environ["ORVION_HERMES_ENV"])
+    if sys.platform == "darwin":
+        return Path.home() / ".hermes" / ".env"
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         return Path(local_app_data) / "hermes" / ".env"

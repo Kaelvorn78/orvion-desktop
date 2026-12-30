@@ -687,6 +687,9 @@ def execute_pointer_event(
     if et not in allowed:
         raise ValueError(f"Événement pointeur non autorisé : {et}")
 
+    if sys.platform == "darwin" and not dry_run:
+        return {"ok": False, "executed": False, "event": et, "message": "Contrôle gestuel macOS non porté."}
+
     with _pointer_lock:
         if et == "release_all":
             if _drag_active and not dry_run and sys.platform == "win32":
@@ -774,6 +777,9 @@ def execute_action(
     act = str(action or "").strip()
     if act not in ACTION_SPECS:
         raise ValueError(f"Action non autorisée : {act}")
+
+    if sys.platform == "darwin" and not dry_run and act not in {"standby_on", "standby_off", "pc_status"}:
+        return {"ok": False, "executed": False, "action": act, "message": "Commande système macOS non portée."}
 
     spec = ACTION_SPECS[act]
     confirm_prompts = {

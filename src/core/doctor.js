@@ -49,7 +49,10 @@ async function runDoctor({ paths, config, hwSpec, envStatus, senseReady, media }
   const p = (config && config.ports) || {};
 
   // 1. Hardware & free VRAM guard
-  if (hwSpec && hwSpec.gpu && hwSpec.gpu.totalMiB > 0) {
+  if (hwSpec && hwSpec.unifiedMemory) {
+    checks.push({ id: 'gpu', name: 'Apple Silicon / Metal', status: 'ok',
+      detail: `${hwSpec.cpuModel} — ${hwSpec.totalRamGB} Go de mémoire unifiée (pas de VRAM dédiée)` });
+  } else if (hwSpec && hwSpec.gpu && hwSpec.gpu.totalMiB > 0) {
     const freeGB = (hwSpec.gpu.freeMiB / 1024).toFixed(1);
     const totalGB = (hwSpec.gpu.totalMiB / 1024).toFixed(1);
     checks.push({
@@ -78,7 +81,7 @@ async function runDoctor({ paths, config, hwSpec, envStatus, senseReady, media }
   }
 
   // 3. Python availability (needed for briefing_data.py & Sense setup fallback)
-  const py = await execFilePromise('python', ['--version']);
+  const py = await execFilePromise(process.platform === 'darwin' ? 'python3' : 'python', ['--version']);
   checks.push({
     id: 'python',
     name: 'Python système',
@@ -88,7 +91,7 @@ async function runDoctor({ paths, config, hwSpec, envStatus, senseReady, media }
 
   // 4. Strata LLM
   const strataPort = p.strata || 8080;
-  const strataBusy = await checkPortInUse(strataPort);
+  const strataBusy = process.platform === 'darwin' ? false : await checkPortInUse(strataPort);
   const strataApi = strataBusy ? await fetchQuickJson(`http://127.0.0.1:${strataPort}/v1/models`) : { ok: false };
   checks.push({
     id: 'strata',

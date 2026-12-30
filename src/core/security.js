@@ -72,7 +72,7 @@ function vaultFile(userDataDir) {
 
 function saveVaultSecret(userDataDir, safeStorage, key, value) {
   if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
-    return { ok: false, error: 'Chiffrement Windows DPAPI indisponible.' };
+    return { ok: false, error: 'Chiffrement système indisponible.' };
   }
   const file = vaultFile(userDataDir);
   let store = {};
@@ -118,6 +118,14 @@ function tightenFileAcl(filePath) {
   return new Promise((resolve) => {
     if (!filePath || !fs.existsSync(filePath)) {
       return resolve({ ok: false, error: 'Fichier introuvable.' });
+    }
+    if (process.platform === 'darwin') {
+      try {
+        const stat = fs.lstatSync(filePath);
+        if (!stat.isFile() || stat.isSymbolicLink()) return resolve({ ok: false, error: 'Fichier régulier requis.' });
+        fs.chmodSync(filePath, 0o600);
+        return resolve({ ok: true, message: 'Droits de lecture/écriture limités au propriétaire.' });
+      } catch (err) { return resolve({ ok: false, error: err.message }); }
     }
     const user = process.env.USERNAME || '';
     if (!user) return resolve({ ok: false, error: 'Utilisateur Windows inconnu.' });

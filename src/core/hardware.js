@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const { appleMemoryBudget } = require('./platform');
 
 function execFilePromise(file, args, options = {}) {
   return new Promise((resolve) => {
@@ -20,9 +21,13 @@ function execFilePromise(file, args, options = {}) {
 
 function getDiskSpaceGB(targetPath) {
   try {
-    let checkPath = targetPath || (process.env.SystemDrive ? process.env.SystemDrive + '\\' : 'C:\\');
+    let checkPath = targetPath || (process.platform === 'win32' ? (process.env.SystemDrive || 'C:') + '\\' : os.homedir());
     if (!fs.existsSync(checkPath)) {
-      checkPath = path.parse(checkPath).root || 'C:\\';
+      while (checkPath && !fs.existsSync(checkPath)) {
+        const parent = path.dirname(checkPath);
+        if (parent === checkPath) break;
+        checkPath = parent;
+      }
     }
     if (typeof fs.statfsSync === 'function') {
       const s = fs.statfsSync(checkPath);
@@ -65,6 +70,7 @@ function sampleCpuUsagePct() {
 }
 
 async function detectNvidiaGpu() {
+  if (process.platform === 'darwin') return null;
   const res = await execFilePromise('nvidia-smi', [
     '--query-gpu=name,memory.used,memory.free,memory.total,utilization.gpu,temperature.gpu,driver_version',
     '--format=csv,noheader,nounits',
@@ -89,6 +95,7 @@ async function detectNvidiaGpu() {
 }
 
 async function detectFallbackGpu() {
+  if (process.platform !== 'win32') return null;
   const ps =
     'Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ' +
     'Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress';
@@ -169,6 +176,7 @@ async function collectLiveMetrics(modelsDir = null, cachedDisk = null) {
     : null;
   return {
     ts: Date.now(),
+    unifiedMemory: base.platform === 'darwin' && base.arch === 'arm64',
     cpuPct: base.cpuPct,
     logicalCores: base.logicalCores,
     ramPct: base.ramPct,
@@ -181,6 +189,9 @@ async function collectLiveMetrics(modelsDir = null, cachedDisk = null) {
 }
 
 function classifyHardwareTier(hw) {
+  if (hw.platform === 'darwin' && hw.arch === 'arm64') {
+    return { id: 'apple-silicon', label: 'Apple Silicon — mémoire unifiée', vramGB: 0, unifiedBudgetGB: appleMemoryBudget(hw.totalRamGB) };
+  }
   const vramGB = hw.gpu ? hw.gpu.totalMiB / 1024 : 0;
   const ramGB = hw.totalRamGB || 0;
   const hasDiscrete = hw.gpu && ['nvidia', 'amd', 'intel'].includes(hw.gpu.vendor) && vramGB >= 4;
@@ -211,6 +222,10 @@ async function detectHardware(modelsDir = null) {
   const gpu = nvidia || (await detectFallbackGpu());
   const disk = getDiskSpaceGB(modelsDir);
   const hw = { ...base, gpu, disk };
+  if (base.platform === 'darwin' && base.arch === 'arm64') {
+    hw.unifiedMemory = true;
+    hw.metal = true;
+  }
   hw.tier = classifyHardwareTier(hw);
   return hw;
 }

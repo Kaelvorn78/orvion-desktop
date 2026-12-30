@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 import base64
 import json
 from collections.abc import AsyncIterator
@@ -329,6 +330,9 @@ async def api_create_reminder(req: ReminderCreateRequest) -> dict[str, Any]:
 @app.post("/api/config")
 async def update_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
     updates = payload.model_dump(exclude_none=True)
+    if sys.platform == 'darwin':
+        updates['windows_control_enabled'] = False
+        updates['gestures_enabled'] = False
     if "asr_device" in updates:
         updates["asr_device"] = "cuda" if updates["asr_device"] == "cuda" else "cpu"
     if "asr_model" in updates and updates["asr_model"] not in WHISPER_MODELS:

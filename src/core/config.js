@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { macExecutable, macDataRoot } = require('./platform');
 
 function resolveOrvionSenseDir() {
   const devDir = path.join(__dirname, '..', '..', 'modules', 'orvion-sense');
@@ -14,7 +15,48 @@ function resolveOrvionSenseDir() {
   return devDir;
 }
 
-function getDefaultPaths() {
+function getDefaultPaths(platform = process.platform) {
+  if (platform === 'darwin') {
+    const home = os.homedir();
+    const appData = path.join(home, 'Library', 'Application Support');
+    const data = macDataRoot(home);
+    const sense = path.join(data, 'sense');
+    const hermesHome = path.join(home, '.hermes');
+    const unsupported = path.join(data, 'unsupported-windows');
+    const dir = resolveOrvionSenseDir();
+    return {
+      platform, home, appData, localAppData: path.dirname(data),
+      strataCmd: path.join(unsupported, 'strata.cmd'),
+      strataDesktop: path.join(unsupported, 'Strata.exe'),
+      strataDataDir: path.join(unsupported, 'Strata'),
+      strataModelsDir: path.join(home, '.ollama', 'models'),
+      strataLog: path.join(unsupported, 'strata.log'),
+      ollamaCmd: macExecutable('ollama'), hermesHome,
+      hermesCmd: macExecutable('hermes'),
+      hermesEnv: path.join(hermesHome, '.env'),
+      hermesConfig: path.join(hermesHome, 'config.yaml'),
+      hermesBriefingScript: path.join(hermesHome, 'scripts', 'briefing_data.py'),
+      hermesJobsJson: path.join(hermesHome, 'cron', 'jobs.json'),
+      hermesGatewayLog: path.join(hermesHome, 'logs', 'gateway.log'),
+      orvionDataDir: data, orvionStartScript: path.join(data, 'start-orvion.sh'),
+      orvionMemoryFile: path.join(data, 'memory.json'),
+      orvionRagIndexFile: path.join(data, 'rag_index.json'),
+      orvionRemindersFile: path.join(data, 'reminders.json'),
+      orvionDraftsDir: path.join(data, 'drafts'),
+      orvionMeetingsDir: path.join(data, 'meetings'),
+      orvionActiveWorkspaceFile: path.join(data, 'active_workspace.json'),
+      orvionSenseDir: dir,
+      orvionSenseStart: path.join(dir, 'scripts', 'setup.sh'),
+      orvionSenseStop: path.join(dir, 'scripts', 'stop.ps1'),
+      orvionSenseDataDir: sense, orvionSenseVenvDir: path.join(sense, '.venv'),
+      orvionSenseConfig: path.join(sense, 'config.toml'),
+      orvionSenseModelsDir: path.join(sense, 'models'),
+      orvionSenseLog: path.join(sense, 'logs', 'orvion-sense.log'),
+      openworkExe: path.join(unsupported, 'OpenWork.exe'),
+      startupLink: path.join(unsupported, 'startup.lnk'),
+      legacyStartupLink: path.join(unsupported, 'legacy.lnk'),
+    };
+  }
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const home = process.env.USERPROFILE || os.homedir();
@@ -81,13 +123,13 @@ function getDefaultConfig(customPaths = null) {
     onboardingDone: false,
     profile: 'full', // 'chat' | 'telegram' | 'full'
     language: 'fr',
-    engine: 'strata', // 'strata' | 'ollama' | 'lmstudio' | 'custom'
+    engine: p.platform === 'darwin' ? 'ollama' : 'strata', // 'strata' | 'ollama' | 'lmstudio' | 'custom'
     strataPreset: 'Qwen4-NonCensure',
-    endpointUrl: 'http://127.0.0.1:8080/v1',
+    endpointUrl: p.platform === 'darwin' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:8080/v1',
     activeModel: '',
     customApiKeyRef: '',
     adaptive: {
-      context: '64k',
+      context: p.platform === 'darwin' ? '8k' : '64k',
       kv: 'q4_0',
       vision: 'cpu',
       asrDevice: 'cpu',
@@ -158,7 +200,7 @@ function getDefaultConfig(customPaths = null) {
       embeddingModel: 'nomic-embed-text',
       watchEnabled: false,
       watchFolder: path.join(p.home, 'Documents', 'Orvion-RAG'),
-      ocrEnabled: true,
+      ocrEnabled: p.platform !== 'darwin',
     },
     web: {
       requireApproval: true,

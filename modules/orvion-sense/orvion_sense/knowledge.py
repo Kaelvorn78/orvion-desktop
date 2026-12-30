@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 import re
 import unicodedata
 from pathlib import Path
@@ -24,6 +25,8 @@ def orvion_data_dir() -> Path:
     override = os.environ.get("ORVION_DATA_DIR")
     if override:
         return Path(override)
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Orvion"
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         return Path(local_app_data) / "Orvion"
