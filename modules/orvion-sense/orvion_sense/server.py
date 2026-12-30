@@ -528,6 +528,7 @@ async def api_gestures_frame(
     image: UploadFile = File(...),
     mode: str = Form(default="full"),
     execute: bool = Form(default=True),
+    sensitivity: float = Form(default=1.0),
 ) -> dict[str, Any]:
     image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
     hand_engine.models_dir = Path(cfg.models_dir)
@@ -538,7 +539,7 @@ async def api_gestures_frame(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Analyse gestuelle impossible : {exc}") from exc
 
-    ctrl = minority_ctrl.update(hands, mode=mode)
+    ctrl = minority_ctrl.update(hands, mode=mode, sensitivity=sensitivity)
     dry = is_dry_run_env()
     executed_actions: list[dict[str, Any]] = []
     if execute and cfg.windows_control_enabled:
@@ -568,6 +569,8 @@ async def api_gestures_frame(
         "actions": executed_actions or ctrl["actions"],
         "hud_label": ctrl["hud_label"],
         "dragging": ctrl["dragging"],
+        "hold_progress": ctrl.get("hold_progress", 0.0),
+        "hold_label": ctrl.get("hold_label", ""),
         "connections": HAND_CONNECTIONS,
     }
 

@@ -31,30 +31,96 @@ HAND_CONNECTIONS: list[list[int]] = [
 ]
 
 GESTURE_CHEATSHEET: list[dict[str, str]] = [
-    {"gesture": "☝ Index seul", "action": "Déplacer le curseur (air mouse)"},
-    {"gesture": "🤏 Pincement court (pouce+index)", "action": "Clic gauche"},
+    {"gesture": "☝ Index seul", "action": "Déplacer le curseur (air mouse 1€)"},
+    {"gesture": "🤏 Pincement court (pouce+index)", "action": "Clic gauche (curseur stabilisé)"},
     {"gesture": "🤏 Pincement maintenu + bouger", "action": "Attraper & glisser (drag & drop)"},
     {"gesture": "👌 Pouce + majeur", "action": "Clic droit"},
     {"gesture": "✌ 2 doigts (index+majeur) haut/bas", "action": "Défiler la page"},
     {"gesture": "🤟 3 doigts maintenus", "action": "Vue des tâches (Win+Tab)"},
     {"gesture": "✊ Poing + lancer G/D/H/B", "action": "Ancrer / agrandir / réduire fenêtre"},
     {"gesture": "✋ Paume balayer G/D", "action": "Bureau virtuel suiv. / préc."},
-    {"gesture": "✋ Paume maintenue", "action": "Lecture / Pause média"},
+    {"gesture": "✋ Paume maintenue / 👍 Pouce levé", "action": "Lecture / Pause média"},
     {"gesture": "🤏🤏 2 mains pincées écarter/rapprocher", "action": "Zoom avant / arrière"},
     {"gesture": "✋✋ 2 paumes écarter", "action": "Afficher le bureau (Win+D)"},
 ]
+
+
+class OneEuroFilter1D:
+    """Filtre 1€ adaptatif : précision sous-pixel à l'arrêt, réactivité instantanée en mouvement."""
+
+    def __init__(self, min_cutoff: float = 1.1, beta: float = 0.45, d_cutoff: float = 1.0) -> None:
+        self.min_cutoff = float(min_cutoff)
+        self.beta = float(beta)
+        self.d_cutoff = float(d_cutoff)
+        self._x_prev: float | None = None
+        self._dx_prev: float = 0.0
+        self._t_prev: float | None = None
+
+    def reset(self) -> None:
+        self._x_prev = None
+        self._dx_prev = 0.0
+        self._t_prev = None
+
+    @staticmethod
+    def _alpha(cutoff: float, dt: float) -> float:
+        r = 2.0 * math.pi * cutoff * dt
+        return r / (r + 1.0)
+
+    def filter(self, x: float, t: float) -> float:
+        if self._x_prev is None or self._t_prev is None:
+            self._x_prev = float(x)
+            self._dx_prev = 0.0
+            self._t_prev = float(t)
+            return float(x)
+        dt = max(1e-4, float(t) - self._t_prev)
+        dx = (float(x) - self._x_prev) / dt
+        a_d = self._alpha(self.d_cutoff, dt)
+        dx_hat = a_d * dx + (1.0 - a_d) * self._dx_prev
+        cutoff = self.min_cutoff + self.beta * abs(dx_hat)
+        a = self._alpha(cutoff, dt)
+        x_hat = a * float(x) + (1.0 - a) * self._x_prev
+        self._x_prev = x_hat
+        self._dx_prev = dx_hat
+        self._t_prev = float(t)
+        return x_hat
 
 
 def _dist2d(a: dict[str, float], b: dict[str, float]) -> float:
     return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
 
 
-def _finger_extended(lm: list[dict[str, float]], tip_idx: int, pip_idx: int, wrist_idx: int = 0) -> bool:
-    return _dist2d(lm[tip_idx], lm[wrist_idx]) > _dist2d(lm[pip_idx], lm[wrist_idx]) * 1.12
+def _finger_extended(
+    lm: list[dict[str, float]],
+    tip_idx: int,
+    pip_idx: int,
+    mcp_idx: int | None = None,
+    wrist_idx: int = 0,
+) -> bool:
+    wrist_ok = _dist2d(lm[tip_idx], lm[wrist_idx]) > _dist2d(lm[pip_idx], lm[wrist_idx]) * 1.08
+    if mcp_idx is None:
+        return wrist_ok
+    mcp_ok = _dist2d(lm[tip_idx], lm[mcp_idx]) > _dist2d(lm[pip_idx], lm[mcp_idx]) * 1.18
+    return wrist_ok and mcp_ok
+
+
+def _thumb_up_pose(
+    lm: list[dict[str, float]],
+    fingers: dict[str, bool],
+    palm_scale: float,
+) -> bool:
+    if any(fingers.values()):
+        return False
+    thumb_tip = lm[4]
+    thumb_mcp = lm[2]
+    wrist = lm[0]
+    index_mcp = lm[5]
+    index_pinch_d = _dist2d(thumb_tip, lm[8]) / palm_scale
+    raised = thumb_tip["y"] < min(thumb_mcp["y"], index_mcp["y"], wrist["y"]) - (0.12 * palm_scale)
+    return raised and index_pinch_d > 0.45
 
 
 def classify_hand_pose(landmarks: list[dict[str, float]]) -> dict[str, Any]:
-    """Classifie géométriquement une main à 21 points normalisés (zéro dépendance externe)."""
+    """Classifie géométriquement une main à 21 points normalisés (robuste à l'inclinaison)."""
     if not landmarks or len(landmarks) < 21:
         return {"pose": "unknown", "fingers": {}, "cursor": {"x": 0.5, "y": 0.5}, "palm": {"x": 0.5, "y": 0.5}}
 
@@ -63,21 +129,23 @@ def classify_hand_pose(landmarks: list[dict[str, float]]) -> dict[str, Any]:
     middle_pinch_d = _dist2d(landmarks[4], landmarks[12]) / palm_scale
 
     fingers = {
-        "index": _finger_extended(landmarks, 8, 6),
-        "middle": _finger_extended(landmarks, 12, 10),
-        "ring": _finger_extended(landmarks, 16, 14),
-        "pinky": _finger_extended(landmarks, 20, 18),
+        "index": _finger_extended(landmarks, 8, 6, 5),
+        "middle": _finger_extended(landmarks, 12, 10, 9),
+        "ring": _finger_extended(landmarks, 16, 14, 13),
+        "pinky": _finger_extended(landmarks, 20, 18, 17),
     }
     ext_count = sum(1 for v in fingers.values() if v)
     palm_cx = (landmarks[0]["x"] + landmarks[5]["x"] + landmarks[9]["x"] + landmarks[17]["x"]) / 4.0
     palm_cy = (landmarks[0]["y"] + landmarks[5]["y"] + landmarks[9]["y"] + landmarks[17]["y"]) / 4.0
 
-    # Priorité : distinguer poing fermé (évite faux pincement si pouce proche de l'index replié)
-    if ext_count == 0 and index_pinch_d > 0.16:
+    # Priorité : pouce levé / poing fermé (évite faux pincement si pouce proche de l'index replié)
+    if _thumb_up_pose(landmarks, fingers, palm_scale):
+        pose = "thumb_up"
+    elif ext_count == 0 and index_pinch_d > 0.16:
         pose = "fist"
-    elif index_pinch_d < 0.42:
+    elif index_pinch_d < 0.38:
         pose = "pinch"
-    elif middle_pinch_d < 0.40 and not fingers["ring"] and not fingers["pinky"]:
+    elif middle_pinch_d < 0.38 and not fingers["ring"] and not fingers["pinky"]:
         pose = "right_pinch"
     elif fingers["index"] and not fingers["middle"] and not fingers["ring"] and not fingers["pinky"]:
         pose = "point"
@@ -110,6 +178,8 @@ class MinorityGestureController:
     """Machine à états temps réel transformant 1 ou 2 mains 21 points en curseur & actions Windows."""
 
     def __init__(self) -> None:
+        self._filter_x = OneEuroFilter1D(min_cutoff=1.1, beta=0.45, d_cutoff=1.0)
+        self._filter_y = OneEuroFilter1D(min_cutoff=1.1, beta=0.45, d_cutoff=1.0)
         self._smooth_x: float | None = None
         self._smooth_y: float | None = None
         self._pinch_start_at: float | None = None
@@ -117,6 +187,7 @@ class MinorityGestureController:
         self._scroll_last_y: float | None = None
         self._task_view_start: float | None = None
         self._palm_hold_start: float | None = None
+        self._thumb_hold_start: float | None = None
         self._palm_hist: deque[tuple[float, float, float]] = deque(maxlen=16)
         self._fist_hist: deque[tuple[float, float, float]] = deque(maxlen=16)
         self._two_pinch_prev_dist: float | None = None
@@ -139,6 +210,7 @@ class MinorityGestureController:
         self._scroll_last_y = None
         self._task_view_start = None
         self._palm_hold_start = None
+        self._thumb_hold_start = None
         self._palm_hist.clear()
         self._fist_hist.clear()
         self._two_pinch_prev_dist = None
@@ -154,18 +226,35 @@ class MinorityGestureController:
         hands: list[dict[str, Any]],
         mode: str = "full",
         now: float | None = None,
+        sensitivity: float = 1.0,
     ) -> dict[str, Any]:
         ts = time.monotonic() if now is None else float(now)
+        sens = max(0.6, min(1.8, float(sensitivity or 1.0)))
+        margin = max(0.06, min(0.24, 0.10 + (sens - 1.0) * 0.08))
         full_mode = mode != "windows_only"
         events: list[dict[str, Any]] = []
         actions: list[dict[str, str]] = []
         hud_label = ""
+        hold_progress = 0.0
+        hold_label = ""
 
         # Main perdue → relâcher immédiatement tout glisser-déposer !
         if not hands:
             if ts - self._last_seen_at > 0.28:
                 events.extend(self.reset())
-            return {"events": events, "actions": actions, "hud_label": hud_label, "dragging": self._dragging}
+            if ts - self._last_seen_at > 0.40:
+                self._filter_x.reset()
+                self._filter_y.reset()
+                self._smooth_x = None
+                self._smooth_y = None
+            return {
+                "events": events,
+                "actions": actions,
+                "hud_label": hud_label,
+                "dragging": self._dragging,
+                "hold_progress": 0.0,
+                "hold_label": "",
+            }
 
         self._last_seen_at = ts
 
@@ -176,14 +265,13 @@ class MinorityGestureController:
             d_palms = math.hypot(h0["palm"]["x"] - h1["palm"]["x"], h0["palm"]["y"] - h1["palm"]["y"])
 
             if p0 == "pinch" and p1 == "pinch":
-                # Annuler le drag 1 main pendant le zoom 2 mains
                 if self._dragging:
                     events.append({"type": "drag_end"})
                     self._dragging = False
                 if self._two_pinch_prev_dist is not None:
                     dd = d_palms - self._two_pinch_prev_dist
-                    if abs(dd) >= 0.028:
-                        dy = int(max(-180, min(180, dd * 1800)))
+                    if abs(dd) >= 0.025:
+                        dy = int(max(-180, min(180, dd * 1800 * sens)))
                         if full_mode:
                             events.append({"type": "zoom_wheel", "dy": dy})
                         else:
@@ -191,7 +279,14 @@ class MinorityGestureController:
                         hud_label = "Zoom avant" if dd > 0 else "Zoom arrière"
                 self._two_pinch_prev_dist = d_palms
                 self._two_palm_prev_dist = None
-                return {"events": events, "actions": actions, "hud_label": hud_label or "Zoom 2 mains", "dragging": False}
+                return {
+                    "events": events,
+                    "actions": actions,
+                    "hud_label": hud_label or "Zoom 2 mains",
+                    "dragging": False,
+                    "hold_progress": 0.0,
+                    "hold_label": "",
+                }
 
             self._two_pinch_prev_dist = None
             if p0 == "open_palm" and p1 == "open_palm":
@@ -200,7 +295,14 @@ class MinorityGestureController:
                         actions.append({"action": "show_desktop", "label": "2 paumes → Afficher bureau"})
                         hud_label = "Afficher le bureau"
                         self._two_palm_prev_dist = None
-                        return {"events": events, "actions": actions, "hud_label": hud_label, "dragging": self._dragging}
+                        return {
+                            "events": events,
+                            "actions": actions,
+                            "hud_label": hud_label,
+                            "dragging": self._dragging,
+                            "hold_progress": 0.0,
+                            "hold_label": "",
+                        }
                 self._two_palm_prev_dist = d_palms
             else:
                 self._two_palm_prev_dist = None
@@ -213,26 +315,49 @@ class MinorityGestureController:
         pose = h["pose"]
         palm = h["palm"]
         cursor = h["cursor"]
+        pinch_dist = float(h.get("index_pinch_dist", 1.0))
+
+        # Hystérésis de pincement : reste en pincement tant que distance < 0.48 (évite le clignotement drag)
+        effective_pinch = pose == "pinch" or (
+            self._pinch_start_at is not None and pose != "fist" and pinch_dist < 0.48
+        )
 
         # Pincement pouce + index -> clic court ou glisser-déposer maintenu
-        if pose == "pinch":
+        if effective_pinch:
             self._scroll_last_y = None
             self._task_view_start = None
             self._palm_hold_start = None
+            self._thumb_hold_start = None
             if full_mode:
-                nx = _map_active_box(cursor["x"])
-                ny = _map_active_box(cursor["y"], 0.14, 0.82)
-                self._apply_smooth_move(nx, ny, events)
                 if self._pinch_start_at is None:
                     self._pinch_start_at = ts
                     hud_label = "Pincement…"
-                elif not self._dragging and (ts - self._pinch_start_at) >= 0.30:
+                held = ts - self._pinch_start_at
+                # Stabilisation du curseur pendant les 120 ms initiales pour un clic ultra-précis
+                if held >= 0.12 or self._smooth_x is None or self._smooth_y is None:
+                    nx = _map_active_box(cursor["x"], margin, 1.0 - margin)
+                    ny = _map_active_box(cursor["y"], margin, 1.0 - margin * 1.15)
+                    self._apply_smooth_move(nx, ny, ts, events)
+                else:
+                    events.append({"type": "move", "x": self._smooth_x, "y": self._smooth_y})
+
+                if not self._dragging and held >= 0.30:
                     self._dragging = True
                     events.append({"type": "drag_start"})
                     hud_label = "Attraper / Glisser"
                 elif self._dragging:
                     hud_label = "Glisser actif"
-            return {"events": events, "actions": actions, "hud_label": hud_label, "dragging": self._dragging}
+                else:
+                    hold_progress = min(1.0, max(0.0, held / 0.30))
+                    hold_label = "Glisser"
+            return {
+                "events": events,
+                "actions": actions,
+                "hud_label": hud_label,
+                "dragging": self._dragging,
+                "hold_progress": round(hold_progress, 3),
+                "hold_label": hold_label,
+            }
 
         # Sortie du pincement
         if self._pinch_start_at is not None:
@@ -251,11 +376,11 @@ class MinorityGestureController:
             events.append({"type": "right_click"})
             hud_label = "Clic droit"
 
-        # Air mouse fluide (index seul)
+        # Air mouse fluide filtré 1€ (index seul)
         if pose == "point" and full_mode:
-            nx = _map_active_box(cursor["x"])
-            ny = _map_active_box(cursor["y"], 0.14, 0.82)
-            self._apply_smooth_move(nx, ny, events)
+            nx = _map_active_box(cursor["x"], margin, 1.0 - margin)
+            ny = _map_active_box(cursor["y"], margin, 1.0 - margin * 1.15)
+            self._apply_smooth_move(nx, ny, ts, events)
             hud_label = hud_label or "Curseur"
 
         # Défilement vertical (2 doigts)
@@ -263,7 +388,7 @@ class MinorityGestureController:
             if self._scroll_last_y is not None:
                 dy_norm = self._scroll_last_y - palm["y"]
                 if abs(dy_norm) >= 0.012:
-                    wheel = int(max(-240, min(240, dy_norm * 2400)))
+                    wheel = int(max(-240, min(240, dy_norm * 2400 * sens)))
                     events.append({"type": "scroll", "dy": wheel})
                     hud_label = "Défilement ↑" if wheel > 0 else "Défilement ↓"
             self._scroll_last_y = palm["y"]
@@ -274,12 +399,31 @@ class MinorityGestureController:
         if pose == "task_view":
             if self._task_view_start is None:
                 self._task_view_start = ts
-            elif (ts - self._task_view_start) >= 0.42 and self._ready("task_view", ts, 1.5):
+            held_tv = ts - self._task_view_start
+            if held_tv >= 0.42 and self._ready("task_view", ts, 1.5):
                 actions.append({"action": "task_view", "label": "3 doigts → Vue des tâches"})
                 hud_label = "Vue des tâches"
                 self._task_view_start = None
+            else:
+                hold_progress = min(1.0, max(0.0, held_tv / 0.42))
+                hold_label = "Vue tâches"
         else:
             self._task_view_start = None
+
+        # Pouce levé maintenu -> Lecture / Pause média (validation gestuelle)
+        if pose == "thumb_up":
+            if self._thumb_hold_start is None:
+                self._thumb_hold_start = ts
+            held_th = ts - self._thumb_hold_start
+            if held_th >= 0.50 and self._ready("thumb_up", ts, 1.6):
+                actions.append({"action": "media_play_pause", "label": "Pouce levé → Lecture / Pause"})
+                hud_label = "Lecture / Pause"
+                self._thumb_hold_start = None
+            else:
+                hold_progress = min(1.0, max(0.0, held_th / 0.50))
+                hold_label = "OK / Pause"
+        else:
+            self._thumb_hold_start = None
 
         # Poing + lancer directionnel -> Ancrer / Agrandir / Réduire fenêtre
         if pose == "fist":
@@ -327,25 +471,30 @@ class MinorityGestureController:
             if not swiped:
                 if self._palm_hold_start is None:
                     self._palm_hold_start = ts
-                elif (ts - self._palm_hold_start) >= 0.90 and self._ready("palm_hold", ts, 1.6):
+                held_pm = ts - self._palm_hold_start
+                if held_pm >= 0.90 and self._ready("palm_hold", ts, 1.6):
                     actions.append({"action": "media_play_pause", "label": "Paume → Lecture / Pause"})
                     hud_label = "Lecture / Pause"
                     self._palm_hold_start = None
+                elif held_pm >= 0.15:
+                    hold_progress = min(1.0, max(0.0, held_pm / 0.90))
+                    hold_label = "Pause"
         else:
             self._palm_hist.clear()
             self._palm_hold_start = None
 
-        return {"events": events, "actions": actions, "hud_label": hud_label, "dragging": self._dragging}
+        return {
+            "events": events,
+            "actions": actions,
+            "hud_label": hud_label,
+            "dragging": self._dragging,
+            "hold_progress": round(hold_progress, 3),
+            "hold_label": hold_label,
+        }
 
-    def _apply_smooth_move(self, nx: float, ny: float, events: list[dict[str, Any]]) -> None:
-        if self._smooth_x is None or self._smooth_y is None:
-            self._smooth_x, self._smooth_y = nx, ny
-        else:
-            dist = math.hypot(nx - self._smooth_x, ny - self._smooth_y)
-            # Lissage adaptatif : très stable à l'arrêt, réactif en mouvement rapide
-            alpha = 0.22 if dist < 0.018 else (0.55 if dist > 0.09 else 0.36)
-            self._smooth_x += (nx - self._smooth_x) * alpha
-            self._smooth_y += (ny - self._smooth_y) * alpha
+    def _apply_smooth_move(self, nx: float, ny: float, ts: float, events: list[dict[str, Any]]) -> None:
+        self._smooth_x = self._filter_x.filter(nx, ts)
+        self._smooth_y = self._filter_y.filter(ny, ts)
         events.append({"type": "move", "x": self._smooth_x, "y": self._smooth_y})
 
 
@@ -416,9 +565,9 @@ class MediaPipeHandEngine:
             base_options=mp_python.BaseOptions(model_asset_path=str(self.model_path)),
             running_mode=mp_vision.RunningMode.IMAGE,
             num_hands=2,
-            min_hand_detection_confidence=0.55,
-            min_hand_presence_confidence=0.55,
-            min_tracking_confidence=0.55,
+            min_hand_detection_confidence=0.45,
+            min_hand_presence_confidence=0.45,
+            min_tracking_confidence=0.45,
         )
         self._landmarker = mp_vision.HandLandmarker.create_from_options(opts)
         return self._landmarker

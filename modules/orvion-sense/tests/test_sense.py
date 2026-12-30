@@ -547,3 +547,41 @@ def test_asr_preprocessing_hallucination_filter_and_fuzzy_wake(tmp_path: Path) -
             os.environ.pop("ORVION_SENSE_CONFIG", None)
         else:
             os.environ["ORVION_SENSE_CONFIG"] = prev_cfg_env
+
+
+def test_gesture_one_euro_hysteresis_thumb_up_and_hold_progress() -> None:
+    from orvion_sense.hand_tracker import MinorityGestureController, OneEuroFilter1D, classify_hand_pose
+
+    # 1. Filtre 1€ : amortit les micro-oscillations tout en suivant un grand déplacement
+    f = OneEuroFilter1D(min_cutoff=1.1, beta=0.45, d_cutoff=1.0)
+    assert f.filter(0.5, 0.0) == 0.5
+    jitter_out = f.filter(0.51, 0.04)
+    assert 0.5 < jitter_out < 0.506
+    jump_out = f.filter(0.80, 0.08)
+    assert jump_out > jitter_out + 0.08
+
+    # 2. Pose thumb_up
+    th = _synth_hand()
+    th[4] = {"x": 0.43, "y": 0.30, "z": 0.0}
+    th[2] = {"x": 0.45, "y": 0.48, "z": 0.0}
+    assert classify_hand_pose(th)["pose"] == "thumb_up"
+
+    # 3. Hystérésis de pincement : distance 0.43 reste en pincement une fois engagé
+    ctrl = MinorityGestureController()
+    pinch_in = {**classify_hand_pose(_synth_hand(pinch_index=True)), "index_pinch_dist": 0.25}
+    pinch_hold_hyst = {**classify_hand_pose(_synth_hand(ext_index=True)), "index_pinch_dist": 0.43}
+    ctrl.update([pinch_in], mode="full", now=1.0, sensitivity=1.2)
+    r_hyst = ctrl.update([pinch_hold_hyst], mode="full", now=1.15, sensitivity=1.2)
+    assert r_hyst["hold_progress"] > 0.0
+    assert not any(e["type"] == "left_click" for e in r_hyst["events"])
+    r_drag = ctrl.update([pinch_hold_hyst], mode="full", now=1.35, sensitivity=1.2)
+    assert r_drag["dragging"] is True
+    assert any(e["type"] == "drag_start" for e in r_drag["events"])
+
+    # 4. hold_progress sur maintien 3 doigts (Vue des tâches)
+    tv = classify_hand_pose(_synth_hand(ext_index=True, ext_middle=True, ext_ring=True))
+    ctrl2 = MinorityGestureController()
+    ctrl2.update([tv], mode="windows_only", now=5.0)
+    r_mid = ctrl2.update([tv], mode="windows_only", now=5.21)
+    assert 0.4 <= r_mid["hold_progress"] <= 0.6
+    assert r_mid["hold_label"] == "Vue tâches"

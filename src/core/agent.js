@@ -213,6 +213,45 @@ function isFaceIdentifyIntent(text) {
   return /\b(qui suis[\s-]?je|tu me reconnais|me reconnais[\s-]?tu|reconnais[\s-]?moi|reconnais mon visage|identifie[\s-]?moi|identifie mon visage|qui est devant la camera|who am i|recognize me|identify my face)\b/i.test(norm);
 }
 
+const CONFIRM_APPROVE_SET = new Set([
+  "d'accord", 'd accord', 'daccord', 'ok', 'okay', 'okey', 'oui', 'ouais',
+  'yes', 'yep', 'valide', 'valider', 'confirme', 'confirmer', 'vas-y', 'vas y',
+  'go', 'execute', 'executer', 'fais-le', 'fais le', 'accepte', 'accepter',
+  'autorise', 'autoriser', "c'est bon", 'c est bon', 'parfait', 'je valide',
+  "j'accepte", 'j accepte', "j'autorise", 'j autorise', 'oui ok', "oui d'accord",
+  'oui vas-y', 'oui vas y', 'ok vas-y', 'ok vas y', "d'accord vas-y", 'd accord vas y',
+]);
+
+const CONFIRM_REJECT_SET = new Set([
+  'non', 'nan', 'no', 'annule', 'annuler', 'refuse', 'refuser', 'ignore',
+  'ignorer', 'passe', 'passer', 'skip', 'non merci', 'stop', 'arrete',
+  'cancel', 'pas maintenant', 'je refuse',
+]);
+
+const CONFIRM_SYNTH_SET = new Set([
+  'synthetise', 'synthetiser', 'resume', 'resumer', 'bilan', 'termine', 'terminer',
+]);
+
+function parseConfirmationReply(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const cleaned = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[.,!?;:…"'«»]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  if (CONFIRM_APPROVE_SET.has(cleaned)) return 'approve';
+  if (CONFIRM_REJECT_SET.has(cleaned)) return 'reject';
+  if (CONFIRM_SYNTH_SET.has(cleaned)) return 'synthesize';
+  const noHyphen = cleaned.replace(/-/g, ' ');
+  if (CONFIRM_APPROVE_SET.has(noHyphen)) return 'approve';
+  if (CONFIRM_REJECT_SET.has(noHyphen)) return 'reject';
+  return null;
+}
+
 module.exports = {
   AGENT_TOOLS,
   ALLOWED_WINDOWS_ACTIONS,
@@ -223,4 +262,5 @@ module.exports = {
   buildFallbackAgentPlan,
   parseChatAgentDirective,
   isFaceIdentifyIntent,
+  parseConfirmationReply,
 };

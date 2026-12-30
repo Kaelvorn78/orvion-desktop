@@ -37,7 +37,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.8\.2/);
+    await expect(page).toHaveTitle(/Orvion v2\.8\.3/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
@@ -108,6 +108,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#cmd-modal')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#cmd-modal')).toBeHidden();
+    await expect(page.locator('#confirm-voice-hint')).toBeAttached();
   } finally {
     if (app) await app.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });

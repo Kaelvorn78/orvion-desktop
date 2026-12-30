@@ -14,7 +14,7 @@ const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSim
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
-const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan, parseChatAgentDirective, isFaceIdentifyIntent } = require('../src/core/agent');
+const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan, parseChatAgentDirective, isFaceIdentifyIntent, parseConfirmationReply } = require('../src/core/agent');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -310,6 +310,18 @@ async function main() {
     assert.strictEqual(isFaceIdentifyIntent('Qui suis-je ?'), true);
     assert.strictEqual(isFaceIdentifyIntent('Tu me reconnais ?'), true);
     assert.strictEqual(isFaceIdentifyIntent('Quelle heure est-il ?'), false);
+
+    // 18. Voice / text confirmation reply parser ("d'accord", "ok", "non", "synthétise")
+    assert.strictEqual(parseConfirmationReply("d'accord"), 'approve');
+    assert.strictEqual(parseConfirmationReply('OK !'), 'approve');
+    assert.strictEqual(parseConfirmationReply('Oui, vas-y.'), 'approve');
+    assert.strictEqual(parseConfirmationReply('je valide'), 'approve');
+    assert.strictEqual(parseConfirmationReply('Non merci'), 'reject');
+    assert.strictEqual(parseConfirmationReply('Ignore'), 'reject');
+    assert.strictEqual(parseConfirmationReply('Annule'), 'reject');
+    assert.strictEqual(parseConfirmationReply('Synthétise'), 'synthesize');
+    assert.strictEqual(parseConfirmationReply('Résume'), 'synthesize');
+    assert.strictEqual(parseConfirmationReply('Quel temps fait-il demain à Paris ?'), null);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

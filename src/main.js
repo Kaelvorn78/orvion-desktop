@@ -68,6 +68,7 @@ const {
   buildFallbackAgentPlan,
   parseChatAgentDirective,
   isFaceIdentifyIntent,
+  parseConfirmationReply,
 } = require('./core/agent');
 const { detectHardware } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
@@ -676,7 +677,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.2',
+    title: 'Orvion v2.8.3',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2932,6 +2933,7 @@ ipcMain.handle('delete-chat', (_e, id) => deleteChat(userDataDir(), id));
 ipcMain.handle('chat-parse-directive', (_e, text, agentMode) => ({
   directive: parseChatAgentDirective(text, Boolean(agentMode)),
   faceIntent: isFaceIdentifyIntent(text),
+  confirmIntent: parseConfirmationReply(text),
 }));
 
 // Streaming SSE chat (works with Strata, Ollama, LM Studio, or any OpenAI-compatible API)

@@ -458,3 +458,4 @@ html[data-theme="light"] .agent-step { background: #f8fafc; }
 .chat-agent-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .chat-agent-steps { display: flex; flex-direction: column; gap: 6px; }
 .chat-agent-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.agent-step.next-pending { border-color: rgba(56, 189, 248, 0.7); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25); }

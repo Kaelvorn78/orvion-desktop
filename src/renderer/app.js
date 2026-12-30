@@ -15,6 +15,8 @@ let avAnim = null;
 let avAudioCtx = null;
 let toastTimer = null;
 let wizardStep = 0;
+let activeConfirmResolver = null;
+let chatPendingAgent = null;
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -31,13 +33,22 @@ function askConfirm(title, text) {
     document.getElementById('confirm-text').textContent = text;
     modal.classList.remove('hidden');
     const done = (val) => {
+      activeConfirmResolver = null;
       modal.classList.add('hidden');
       document.getElementById('confirm-ok').onclick = null;
       document.getElementById('confirm-cancel').onclick = null;
       resolve(val);
     };
+    activeConfirmResolver = done;
     document.getElementById('confirm-ok').onclick = () => done(true);
     document.getElementById('confirm-cancel').onclick = () => done(false);
+    const voiceOn = Boolean(
+      (typeof chatAv !== 'undefined' && (chatAv.liveMode || chatAv.wakeMode)) ||
+      (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)
+    );
+    if (voiceOn && typeof speakChatReply === 'function') {
+      speakChatReply(`${title}. Dites d'accord ou ok pour valider, ou non pour annuler.`);
+    }
   });
 }
 
@@ -408,6 +419,7 @@ function renderChatList() {
 }
 
 function newChat() {
+  chatPendingAgent = null;
   currentChat = { id: null, title: 'Nouvelle discussion', messages: [] };
   document.getElementById('chat-current-title').textContent = 'Nouvelle discussion';
   const box = document.getElementById('chat-messages');
@@ -421,6 +433,7 @@ function newChat() {
 }
 
 function openChat(chat) {
+  chatPendingAgent = null;
   currentChat = structuredClone(chat);
   document.getElementById('chat-current-title').textContent = chat.title;
   const box = document.getElementById('chat-messages');
@@ -832,6 +845,11 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
       setLiveHud('speaking', greet, 'Parlez naturellement');
     }
     speakChatReply(greet);
+    return;
+  }
+  if (await tryHandlePendingConfirmation(userText, { fromChatSubmit: true })) {
+    document.getElementById('btn-chat-send').disabled = false;
+    document.getElementById('btn-chat-stop').classList.add('hidden');
     return;
   }
   const dirRes = await window.iaLocale.chatParseDirective(
@@ -1384,9 +1402,72 @@ async function transcribeAndSubmitChatBlob(blob, mimeType) {
   }
   const modelTag = res.model ? ` · Whisper ${res.model}` : '';
   if (statusEl) statusEl.textContent = `Transcrit en ${res.elapsedMs || 0} ms${modelTag} : « ${res.text.slice(0, 42)} »`;
+  if (await tryHandlePendingConfirmation(res.text, { fromVoice: true })) {
+    return;
+  }
   const input = document.getElementById('chat-input');
   input.value = res.text;
   document.getElementById('chat-form').requestSubmit();
+}
+
+async function tryHandlePendingConfirmation(rawText, { fromVoice = false, fromChatSubmit = false } = {}) {
+  const clean = String(rawText || '').trim();
+  if (!clean) return false;
+  if (!activeConfirmResolver && !chatPendingAgent) return false;
+
+  const parsed = await window.iaLocale.chatParseDirective(clean, false);
+  const intent = parsed && parsed.confirmIntent;
+  if (!intent) return false;
+
+  if (activeConfirmResolver) {
+    if (intent === 'approve') {
+      const resolveFn = activeConfirmResolver;
+      resolveFn(true);
+      showToast(`✓ Validé (« ${clean} »)`);
+      return true;
+    }
+    if (intent === 'reject') {
+      const resolveFn = activeConfirmResolver;
+      resolveFn(false);
+      showToast(`✗ Annulé (« ${clean} »)`);
+      return true;
+    }
+    return false;
+  }
+
+  if (chatPendingAgent && chatPendingAgent.hasPending()) {
+    if (fromVoice || fromChatSubmit) {
+      appendMessageBubble('user', clean);
+      currentChat.messages.push({ role: 'user', content: clean });
+    }
+    if (intent === 'approve') {
+      await chatPendingAgent.approveNext();
+      return true;
+    }
+    if (intent === 'reject') {
+      const norm = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (/\b(annul|stop|arret|cancel|refus)/i.test(norm)) {
+        await chatPendingAgent.cancelAll();
+      } else {
+        await chatPendingAgent.skipNext();
+      }
+      return true;
+    }
+    if (intent === 'synthesize') {
+      await chatPendingAgent.synthesize();
+      return true;
+    }
+  }
+
+  if (chatPendingAgent && !chatPendingAgent.hasPending() && intent === 'synthesize') {
+    if (fromVoice || fromChatSubmit) {
+      appendMessageBubble('user', clean);
+      currentChat.messages.push({ role: 'user', content: clean });
+    }
+    await chatPendingAgent.synthesize();
+    return true;
+  }
+  return false;
 }
 
 async function toggleChatMic() {
@@ -1891,11 +1972,99 @@ async function runInlineChatAgent(userText, goal) {
   const inlineSteps = planRes.steps.map((s) => ({ ...s, _state: '', _output: '' }));
   const executedResults = [];
 
+  const getNextPendingIndex = () => inlineSteps.findIndex((s) => !s._state);
+  const isVoiceReplyOn = () => Boolean(
+    chatAv.liveMode ||
+    chatAv.wakeMode ||
+    (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)
+  );
+
+  const announceStep = (idx) => {
+    if (idx < 0 || !inlineSteps[idx] || !isVoiceReplyOn()) return;
+    speakChatReply(`Étape ${idx + 1} : ${inlineSteps[idx].description}. Dites d'accord ou ok pour valider.`);
+  };
+
+  let synthBtn = null;
+  const doSynthesize = async () => {
+    if (synthBtn) {
+      synthBtn.disabled = true;
+      synthBtn.textContent = 'Synthèse…';
+    }
+    const sr = await window.iaLocale.agentSynthesize(goal, executedResults);
+    if (synthBtn) {
+      synthBtn.disabled = false;
+      synthBtn.textContent = '📝 Synthétiser dans le chat';
+    }
+    const summaryText = (sr && sr.summary) || 'Aucune étape exécutée.';
+    appendMessageBubble('assistant', summaryText);
+    currentChat.messages.push({ role: 'assistant', content: summaryText });
+    const saved = await window.iaLocale.saveChat({ ...currentChat, model: 'supervised-agent' });
+    currentChat.id = saved.id;
+    loadChats();
+    if (isVoiceReplyOn()) {
+      speakChatReply(summaryText);
+    }
+  };
+
+  const advanceAfterStep = async () => {
+    const nextIdx = getNextPendingIndex();
+    if (nextIdx >= 0) {
+      document.getElementById('chat-meta').textContent = `Étape ${nextIdx + 1} / ${inlineSteps.length} en attente — dites « d'accord » / « ok »`;
+      announceStep(nextIdx);
+    } else {
+      chatPendingAgent = null;
+      document.getElementById('chat-meta').textContent = 'Plan terminé';
+      if (executedResults.length > 0) {
+        await doSynthesize();
+      }
+    }
+  };
+
+  const executeStepAt = async (idx) => {
+    const step = inlineSteps[idx];
+    if (!step || step._state) return;
+    const r = await window.iaLocale.agentExecuteStep(step, true);
+    if (r && r.ok) {
+      step._state = 'done';
+      step._output = r.output || 'Exécuté.';
+      executedResults.push({ tool: step.tool, output: step._output });
+      if (r.speak) speakChatReply(r.speak);
+    } else {
+      step._output = `Erreur : ${(r && r.error) || 'échec'}`;
+    }
+    renderInlineSteps();
+    box.scrollTop = box.scrollHeight;
+    if (step._state === 'done') {
+      await advanceAfterStep();
+    }
+  };
+
+  const skipStepAt = async (idx) => {
+    const step = inlineSteps[idx];
+    if (!step || step._state) return;
+    step._state = 'skipped';
+    renderInlineSteps();
+    await advanceAfterStep();
+  };
+
+  const cancelAllSteps = async () => {
+    inlineSteps.forEach((s) => { if (!s._state) s._state = 'skipped'; });
+    renderInlineSteps();
+    chatPendingAgent = null;
+    const cancelTxt = 'Actions restantes annulées.';
+    appendMessageBubble('assistant', cancelTxt);
+    currentChat.messages.push({ role: 'assistant', content: cancelTxt });
+    document.getElementById('chat-meta').textContent = 'Plan annulé';
+    if (isVoiceReplyOn()) speakChatReply(cancelTxt);
+  };
+
   const renderInlineSteps = () => {
     stepsWrap.textContent = '';
+    const nextPendingIdx = getNextPendingIndex();
     inlineSteps.forEach((step, idx) => {
       const sCard = document.createElement('div');
-      sCard.className = `agent-step ${step._state || ''}`;
+      const isNext = !step._state && idx === nextPendingIdx;
+      sCard.className = `agent-step ${step._state || ''} ${isNext ? 'next-pending' : ''}`.trim();
       const sHead = document.createElement('div');
       sHead.className = 'settings-row';
       const sTitle = document.createElement('strong');
@@ -1928,27 +2097,14 @@ async function runInlineChatAgent(userText, goal) {
         okBtn.textContent = '✅ Valider & exécuter';
         okBtn.addEventListener('click', async () => {
           okBtn.disabled = true;
-          const r = await window.iaLocale.agentExecuteStep(step, true);
-          if (r && r.ok) {
-            step._state = 'done';
-            step._output = r.output || 'Exécuté.';
-            executedResults.push({ tool: step.tool, output: step._output });
-            if (r.speak) speakChatReply(r.speak);
-          } else {
-            step._output = `Erreur : ${(r && r.error) || 'échec'}`;
-            okBtn.disabled = false;
-          }
-          renderInlineSteps();
-          box.scrollTop = box.scrollHeight;
+          await executeStepAt(idx);
+          if (!step._state) okBtn.disabled = false;
         });
         const skipBtn = document.createElement('button');
         skipBtn.type = 'button';
         skipBtn.className = 'btn btn-sm btn-ghost';
         skipBtn.textContent = '⏭ Ignorer';
-        skipBtn.addEventListener('click', () => {
-          step._state = 'skipped';
-          renderInlineSteps();
-        });
+        skipBtn.addEventListener('click', () => skipStepAt(idx));
         sRow.append(okBtn, skipBtn);
         sCard.appendChild(sRow);
       }
@@ -1960,30 +2116,28 @@ async function runInlineChatAgent(userText, goal) {
 
   const footer = document.createElement('div');
   footer.className = 'chat-agent-footer';
-  const synthBtn = document.createElement('button');
+  synthBtn = document.createElement('button');
   synthBtn.type = 'button';
   synthBtn.className = 'btn btn-sm btn-primary';
   synthBtn.textContent = '📝 Synthétiser dans le chat';
-  synthBtn.addEventListener('click', async () => {
-    synthBtn.disabled = true;
-    synthBtn.textContent = 'Synthèse…';
-    const sr = await window.iaLocale.agentSynthesize(goal, executedResults);
-    synthBtn.disabled = false;
-    synthBtn.textContent = '📝 Synthétiser dans le chat';
-    const summaryText = (sr && sr.summary) || 'Aucune étape exécutée.';
-    appendMessageBubble('assistant', summaryText);
-    currentChat.messages.push({ role: 'assistant', content: summaryText });
-    const saved = await window.iaLocale.saveChat({ ...currentChat, model: 'supervised-agent' });
-    currentChat.id = saved.id;
-    loadChats();
-    if (chatAv.liveMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) {
-      speakChatReply(summaryText);
-    }
-  });
-  footer.appendChild(synthBtn);
+  synthBtn.addEventListener('click', doSynthesize);
+  const voiceHint = document.createElement('span');
+  voiceHint.className = 'muted small';
+  voiceHint.textContent = "Dites ou tapez « d'accord » / « ok » pour valider l'étape suivante, « ignore » pour passer, ou « synthétise ».";
+  footer.append(synthBtn, voiceHint);
   card.appendChild(footer);
   box.scrollTop = box.scrollHeight;
-  document.getElementById('chat-meta').textContent = `Plan prêt (${inlineSteps.length} étape(s)) — validez chaque action`;
+
+  chatPendingAgent = {
+    hasPending: () => getNextPendingIndex() >= 0,
+    approveNext: () => executeStepAt(getNextPendingIndex()),
+    skipNext: () => skipStepAt(getNextPendingIndex()),
+    cancelAll: () => cancelAllSteps(),
+    synthesize: () => doSynthesize(),
+  };
+
+  document.getElementById('chat-meta').textContent = `Plan prêt (${inlineSteps.length} étape(s)) — dites « d'accord » / « ok » ou validez`;
+  announceStep(0);
 }
 
 document.getElementById('btn-chat-av-toggle').addEventListener('click', () => {
