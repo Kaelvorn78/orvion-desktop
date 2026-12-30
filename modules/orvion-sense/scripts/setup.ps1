@@ -1,9 +1,18 @@
 param(
-  [string]$PythonVersion = '3.12'
+  [string]$PythonVersion = '3.12',
+  [string]$VenvDir = ''
 )
 $ErrorActionPreference = 'Stop'
 $moduleRoot = Split-Path -Parent $PSScriptRoot
-$venvDir = Join-Path $moduleRoot '.venv'
+if ([string]::IsNullOrWhiteSpace($VenvDir)) {
+  $venvDir = Join-Path $moduleRoot '.venv'
+} else {
+  $venvDir = $VenvDir
+}
+$venvParent = Split-Path -Parent $venvDir
+if ($venvParent -and -not (Test-Path $venvParent)) {
+  New-Item -ItemType Directory -Force -Path $venvParent | Out-Null
+}
 
 if (Get-Command uv -ErrorAction SilentlyContinue) {
   Write-Host "Creation de l'environnement virtuel Python $PythonVersion via uv..."

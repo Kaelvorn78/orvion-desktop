@@ -28,6 +28,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Run Orvion Sense unit tests
+        run: |
+          python -m pip install --upgrade pytest fastapi httpx python-multipart pydantic numpy pillow ddgs
+          pytest modules/orvion-sense/tests/test_sense.py -v
+
       - name: Install dependencies
         run: npm ci
 

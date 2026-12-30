@@ -111,27 +111,24 @@ async function refreshStatus(force = false) {
       ? `Modèle : ${st.strata.modelId || 'actif'}`
       : (st.strata.installed ? 'Prêt à démarrer' : 'Strata non installé');
 
+    setBadge('badge-ollama', st.ollama.up);
+    document.getElementById('detail-ollama').textContent = st.ollama.up
+      ? `${st.ollama.count} modèle(s) disponible(s)`
+      : (st.ollama.installed ? 'Prêt à démarrer' : 'Ollama non installé');
+
     setBadge('badge-hermes', st.hermes.up);
     document.getElementById('detail-hermes').textContent = st.hermes.installed ? st.hermes.detail : 'Hermes non installé';
-
-    setBadge('badge-localive', st.localive.up);
-    document.getElementById('detail-localive').textContent = st.localive.up
-      ? `${st.localive.tts || 'Phonon'} · ${st.localive.asr || 'Parakeet'}`
-      : (st.localive.installed ? 'Prêt à démarrer' : 'Localive non installé');
-
-    setBadge('badge-cornelius', st.cornelius.up);
-    document.getElementById('detail-cornelius').textContent = st.cornelius.up
-      ? 'Backend + perception actifs (port 3000)'
-      : (st.cornelius.installed ? 'Prêt à démarrer' : 'Cornelius non installé');
 
     const sense = st.orvionSense || { up: false, installed: false, ready: false };
     setBadge('badge-orvion-sense', sense.up);
     document.getElementById('detail-orvion-sense').textContent = sense.up
       ? `Actif · ${sense.license || 'GPL-3.0-only'} (port 8790)`
-      : (sense.ready ? 'Prêt à démarrer (100 % GPLv3)' : (sense.installed ? 'Lancer scripts\\setup.ps1' : 'Module absent'));
+      : (sense.ready ? 'Prêt à démarrer (100 % GPLv3)' : (sense.installed ? 'Environnement à installer (1 clic)' : 'Module absent'));
+    const setupBtn = document.getElementById('btn-setup-sense');
+    if (setupBtn) setupBtn.classList.toggle('hidden', Boolean(sense.ready || !sense.installed));
 
-    const upCount = [st.strata.up, st.hermes.up, st.localive.up, st.cornelius.up, sense.up].filter(Boolean).length;
-    document.getElementById('global-status').textContent = `${upCount} / 5 services actifs`;
+    const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
+    document.getElementById('global-status').textContent = `${upCount} / 4 services actifs`;
     document.getElementById('last-update').textContent = `Mis à jour : ${st.timestamp}`;
 
     const hw = st.hwSpec;
@@ -218,8 +215,8 @@ async function loadCatalog(force = false) {
   right.append(
     mkChip('Strata', installedEngines.strata),
     mkChip(`Ollama (${ollamaModels.length})`, installedEngines.ollama),
-    mkChip('Localive', installedEngines.localive),
-    mkChip('Cornelius', installedEngines.cornelius)
+    mkChip('Hermes', installedEngines.hermes),
+    mkChip('Orvion Sense', installedEngines.orvionSense)
   );
   banner.append(left, right);
   renderCatalogCards();
@@ -435,12 +432,10 @@ function appendMessageBubble(role, content) {
       readBtn.className = 'md-copy-btn';
       readBtn.textContent = 'Lire à voix haute';
       readBtn.addEventListener('click', async () => {
-        const g = (currentConfig && currentConfig.voice && currentConfig.voice.defaultGender) || 'female';
-        const vName = g === 'male'
-          ? (currentConfig?.voice?.male || 'Lucien')
-          : (currentConfig?.voice?.female || 'Ninon');
+        const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
+        const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
         readBtn.textContent = 'Synthèse…';
-        const r = await window.iaLocale.previewVoice(vName, content.slice(0, 180));
+        const r = await window.iaLocale.previewVoice(vKey, content.slice(0, 600), ls);
         readBtn.textContent = 'Lire à voix haute';
         if (!r.ok) return showToast(r.error);
         const audio = new Audio(r.dataUrl);
@@ -536,7 +531,7 @@ async function renderWizardStep() {
     const opts = [
       ['chat', 'Chat local seul', 'Le plus léger : uniquement votre LLM local (Strata ou Ollama).'],
       ['telegram', 'Chat + Telegram', 'Pilotez votre agent et recevez le briefing matinal sur téléphone.'],
-      ['full', 'Pile complète (Voix & Vision)', 'Strata + Telegram + Localive (voix) + Cornelius (caméra).'],
+      ['full', 'Pile complète (Voix & Vision)', 'LLM local + Telegram + Orvion Sense (voix Piper, Whisper & miroir WebRTC 100 % GPLv3).'],
     ];
     const wrap = document.createElement('div');
     wrap.className = 'wizard-options';
@@ -648,6 +643,17 @@ document.querySelectorAll('[data-open-url]').forEach((btn) => {
 });
 document.getElementById('btn-open-strata-desktop').addEventListener('click', () => window.iaLocale.openApp('strataDesktop'));
 document.getElementById('btn-open-openwork').addEventListener('click', () => window.iaLocale.openApp('openwork'));
+document.getElementById('btn-setup-sense').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-setup-sense');
+  btn.disabled = true;
+  btn.textContent = 'Installation…';
+  showToast('Installation d’Orvion Sense (Python + Whisper + Piper)… cela peut prendre 1 à 2 min.');
+  const res = await window.iaLocale.setupOrvionSense();
+  btn.disabled = false;
+  btn.textContent = 'Installer Sense';
+  showToast(res.ok ? res.message : res.error);
+  refreshStatus(true);
+});
 document.getElementById('btn-open-wizard').addEventListener('click', openWizard);
 document.getElementById('btn-reset-wizard').addEventListener('click', openWizard);
 
@@ -755,10 +761,10 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     rb.className = 'md-copy-btn';
     rb.textContent = 'Lire à voix haute';
     rb.addEventListener('click', async () => {
-      const g = (currentConfig && currentConfig.voice && currentConfig.voice.defaultGender) || 'female';
-      const vName = g === 'male' ? (currentConfig?.voice?.male || 'Lucien') : (currentConfig?.voice?.female || 'Ninon');
+      const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
+      const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
       rb.textContent = 'Synthèse…';
-      const vr = await window.iaLocale.previewVoice(vName, finalTxt.slice(0, 180));
+      const vr = await window.iaLocale.previewVoice(vKey, finalTxt.slice(0, 600), ls);
       rb.textContent = 'Lire à voix haute';
       if (!vr.ok) return showToast(vr.error);
       new Audio(vr.dataUrl).play().catch(() => {});
@@ -871,7 +877,7 @@ document.getElementById('btn-search-station').addEventListener('click', async ()
 });
 
 // ---------------------------------------------------------------------------
-// Voices & Style Tab
+// Voices & Style Tab (Orvion Sense / Piper TTS 100 % GPLv3)
 // ---------------------------------------------------------------------------
 async function loadVoicesStyle() {
   const data = await window.iaLocale.getVoicesStyle();
@@ -879,9 +885,11 @@ async function loadVoicesStyle() {
   const v = voiceState.voice || {};
   const s = voiceState.style || {};
 
-  document.getElementById('voice-default-gender').value = v.defaultGender || 'female';
-  document.getElementById('voice-wait-notice').checked = v.waitNotice !== false;
-  document.getElementById('voice-custom-file').value = v.customFile || '';
+  const speedEl = document.getElementById('voice-speed');
+  const ls = Number(v.lengthScale || 1.0);
+  speedEl.value = ls <= 0.92 ? '0.85' : ls >= 1.08 ? '1.15' : '1';
+  document.getElementById('voice-asr-model').value = v.asrModel || 'base';
+  document.getElementById('voice-wake-word').value = v.wakeWord || 'orvion';
   document.getElementById('style-language').value = s.language || 'fr';
   document.getElementById('style-address').value = s.addressForm || 'tu';
   document.getElementById('style-custom-prompt').value = s.customPrompt || '';
@@ -916,13 +924,15 @@ function renderVoicesGrid() {
   const grid = document.getElementById('voices-grid');
   grid.textContent = '';
   const filter = voiceState.filter || 'all';
-  const curFemale = (voiceState.voice && voiceState.voice.female) || 'Ninon';
-  const curMale = (voiceState.voice && voiceState.voice.male) || 'Lucien';
-  document.getElementById('voice-selected-summary').textContent = `Sélectionnées : ♀ ${curFemale} · ♂ ${curMale}`;
+  const curId = (voiceState.voice && voiceState.voice.activeVoice) || 'fr_FR-siwis-medium';
+  const curVoice = (voiceState.voices || []).find((x) => x.id === curId) || (voiceState.voices || [])[0];
+  document.getElementById('voice-selected-summary').textContent = curVoice
+    ? `Active : ${curVoice.gender === 'female' ? '♀' : '♂'} ${curVoice.name} (${curVoice.license})`
+    : '';
 
   const items = (voiceState.voices || []).filter((v) => filter === 'all' || v.gender === filter);
   for (const v of items) {
-    const isSelected = (v.gender === 'female' && v.id === curFemale) || (v.gender === 'male' && v.id === curMale);
+    const isSelected = v.id === curId;
     const card = document.createElement('div');
     card.className = `card voice-card ${isSelected ? 'selected' : ''}`;
 
@@ -930,17 +940,20 @@ function renderVoicesGrid() {
     top.className = 'service-top';
     const nm = document.createElement('div');
     nm.className = 'service-name';
-    nm.textContent = `${v.gender === 'female' ? '♀' : '♂'} ${v.id}`;
+    nm.textContent = `${v.gender === 'female' ? '♀' : '♂'} ${v.name}`;
 
     const tags = document.createElement('div');
     tags.className = 'model-meta';
     const t1 = document.createElement('span');
     t1.className = 'badge info';
     t1.textContent = v.tag;
+    const tLic = document.createElement('span');
+    tLic.className = 'badge';
+    tLic.textContent = v.license;
     const t2 = document.createElement('span');
-    t2.className = `badge ${v.cachedByDefault ? 'ok' : 'warn'}`;
-    t2.textContent = v.cachedByDefault ? 'Hors-ligne' : 'DL HF';
-    tags.append(t1, t2);
+    t2.className = `badge ${v.installed ? 'ok' : 'warn'}`;
+    t2.textContent = v.installed ? 'Installée' : `${v.sizeMb} Mo`;
+    tags.append(t1, tLic, t2);
     top.append(nm, tags);
 
     const desc = document.createElement('div');
@@ -951,45 +964,62 @@ function renderVoicesGrid() {
     actions.className = 'service-actions';
     const selBtn = document.createElement('button');
     selBtn.className = `btn btn-sm ${isSelected ? 'btn-primary' : 'btn-ghost'}`;
-    selBtn.textContent = isSelected ? 'Sélectionnée' : `Choisir (${v.gender === 'female' ? 'F' : 'H'})`;
+    selBtn.textContent = isSelected ? 'Sélectionnée' : 'Choisir';
     selBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (v.gender === 'female') voiceState.voice.female = v.id;
-      else voiceState.voice.male = v.id;
+      voiceState.voice.activeVoice = v.id;
       renderVoicesGrid();
     });
+    actions.appendChild(selBtn);
 
-    const playBtn = document.createElement('button');
-    playBtn.className = 'btn btn-sm btn-ghost';
-    playBtn.textContent = 'Écouter';
-    playBtn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await runVoicePreview(v.id);
-    });
-    actions.append(selBtn, playBtn);
+    if (v.installed) {
+      const playBtn = document.createElement('button');
+      playBtn.className = 'btn btn-sm btn-ghost';
+      playBtn.textContent = 'Écouter';
+      playBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await runVoicePreview(v.id);
+      });
+      actions.appendChild(playBtn);
+    } else {
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'btn btn-sm btn-ghost';
+      dlBtn.textContent = `Télécharger (${v.sizeMb} Mo)`;
+      dlBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        dlBtn.disabled = true;
+        dlBtn.textContent = 'Téléchargement…';
+        const r = await window.iaLocale.downloadSenseVoice(v.voiceId);
+        showToast(r.ok ? r.message : r.error);
+        await loadVoicesStyle();
+      });
+      actions.appendChild(dlBtn);
+    }
 
     card.append(top, desc, actions);
     card.addEventListener('click', () => {
-      if (v.gender === 'female') voiceState.voice.female = v.id;
-      else voiceState.voice.male = v.id;
+      voiceState.voice.activeVoice = v.id;
       renderVoicesGrid();
     });
     grid.appendChild(card);
   }
 }
 
-async function runVoicePreview(voiceName) {
+async function runVoicePreview(voiceKey) {
   const status = document.getElementById('voice-preview-status');
   const player = document.getElementById('voice-audio-player');
   const text = document.getElementById('voice-sample-text').value.trim();
-  status.textContent = `Génération de l’aperçu avec « ${voiceName} » (CPU)…`;
+  const lengthScale = Number(document.getElementById('voice-speed').value || 1.0);
+  const spec = (voiceState.voices || []).find((x) => x.id === voiceKey);
+  const label = spec ? spec.name : voiceKey;
+  status.textContent = `Synthèse locale avec « ${label} » (Piper CPU)…`;
   player.classList.add('hidden');
-  const res = await window.iaLocale.previewVoice(voiceName, text);
+  const res = await window.iaLocale.previewVoice(voiceKey, text, lengthScale);
   if (!res.ok) {
     status.textContent = `✗ ${res.error}`;
     return;
   }
-  status.textContent = `✓ Aperçu prêt : « ${voiceName} »`;
+  status.textContent = `✓ Aperçu prêt : « ${label} »`;
   player.src = res.dataUrl;
   player.classList.remove('hidden');
   player.play().catch(() => {});
@@ -1004,35 +1034,18 @@ document.querySelectorAll('.voice-filter').forEach((btn) => {
   });
 });
 
-document.getElementById('btn-pick-voice-file').addEventListener('click', async () => {
-  const r = await window.iaLocale.pickVoiceFile();
-  if (r.ok && r.filePath) {
-    voiceState.voice.customFile = r.filePath;
-    document.getElementById('voice-custom-file').value = r.filePath;
-  }
-});
-
-document.getElementById('btn-clear-voice-file').addEventListener('click', () => {
-  voiceState.voice.customFile = '';
-  document.getElementById('voice-custom-file').value = '';
-});
-
 document.getElementById('btn-preview-voice').addEventListener('click', async () => {
-  const g = document.getElementById('voice-default-gender').value;
-  const target = (voiceState.voice && voiceState.voice.customFile)
-    ? voiceState.voice.customFile
-    : (g === 'male' ? (voiceState.voice.male || 'Lucien') : (voiceState.voice.female || 'Ninon'));
+  const target = (voiceState.voice && voiceState.voice.activeVoice) || 'fr_FR-siwis-medium';
   await runVoicePreview(target);
 });
 
 document.getElementById('btn-save-voice-style').addEventListener('click', async () => {
   const payload = {
     voice: {
-      defaultGender: document.getElementById('voice-default-gender').value,
-      female: (voiceState.voice && voiceState.voice.female) || 'Ninon',
-      male: (voiceState.voice && voiceState.voice.male) || 'Lucien',
-      waitNotice: document.getElementById('voice-wait-notice').checked,
-      customFile: (voiceState.voice && voiceState.voice.customFile) || '',
+      activeVoice: (voiceState.voice && voiceState.voice.activeVoice) || 'fr_FR-siwis-medium',
+      lengthScale: Number(document.getElementById('voice-speed').value || 1.0),
+      wakeWord: document.getElementById('voice-wake-word').value.trim() || 'orvion',
+      asrModel: document.getElementById('voice-asr-model').value || 'base',
     },
     style: {
       presetId: (voiceState.style && voiceState.style.presetId) || 'warm',
@@ -1043,6 +1056,7 @@ document.getElementById('btn-save-voice-style').addEventListener('click', async 
   };
   const res = await window.iaLocale.applyVoiceStyle(payload);
   if (res.ok) {
+    currentConfig = res.config;
     const msg = `Appliqué sur : ${res.synced.join(', ')}${res.warnings.length ? ` (⚠ ${res.warnings.join(' ; ')})` : ''}`;
     showToast(msg);
   }

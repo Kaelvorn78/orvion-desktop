@@ -27,8 +27,6 @@ function getDefaultPaths() {
     strataDesktop: path.join(localAppData, 'Programs', 'Strata', 'strata-desktop.exe'),
     strataDataDir: path.join(localAppData, 'Strata'),
     strataModelsDir: path.join(localAppData, 'Strata', 'models'),
-    strataStartScript: path.join(localAppData, 'Strata', 'start-ia-locale.ps1'),
-    strataStopScript: path.join(localAppData, 'Strata', 'stop-ia-locale.ps1'),
     strataLog: path.join(localAppData, 'Strata', 'launch', 'qwen4-noncensure.engine.log'),
     ollamaCmd: path.join(localAppData, 'Programs', 'Ollama', 'ollama.exe'),
     hermesHome: path.join(localAppData, 'hermes'),
@@ -38,19 +36,27 @@ function getDefaultPaths() {
     hermesBriefingScript: path.join(localAppData, 'hermes', 'scripts', 'briefing_data.py'),
     hermesJobsJson: path.join(localAppData, 'hermes', 'cron', 'jobs.json'),
     hermesGatewayLog: path.join(localAppData, 'hermes', 'logs', 'gateway.log'),
-    localiveDir: path.join(home, 'localive'),
-    localiveStart: path.join(home, 'localive', 'scripts', 'start.ps1'),
-    localiveToml: path.join(home, 'localive', 'localive.toml'),
-    localiveLog: path.join(home, 'localive', '.runtime', 'logs', 'localive.log'),
-    corneliusDir: path.join(home, 'Cornelius'),
-    corneliusStart: path.join(home, 'Cornelius', 'scripts', 'start.ps1'),
-    corneliusStop: path.join(home, 'Cornelius', 'scripts', 'stop.ps1'),
-    corneliusLog: path.join(home, 'Cornelius', 'data', 'logs', 'cornelius.log'),
+    orvionDataDir: path.join(localAppData, 'Orvion'),
+    orvionStartScript: path.join(localAppData, 'Orvion', 'start-orvion.ps1'),
     orvionSenseDir: resolveOrvionSenseDir(),
     orvionSenseStart: path.join(resolveOrvionSenseDir(), 'scripts', 'start.ps1'),
     orvionSenseStop: path.join(resolveOrvionSenseDir(), 'scripts', 'stop.ps1'),
+    orvionSenseDataDir: path.join(localAppData, 'Orvion', 'sense'),
+    orvionSenseVenvDir: path.join(localAppData, 'Orvion', 'sense', '.venv'),
+    orvionSenseConfig: path.join(localAppData, 'Orvion', 'sense', 'config.toml'),
+    orvionSenseModelsDir: path.join(localAppData, 'Orvion', 'sense', 'models'),
+    orvionSenseLog: path.join(localAppData, 'Orvion', 'sense', 'logs', 'orvion-sense.log'),
     openworkExe: path.join(localAppData, 'Programs', '@openworkdesktop', 'OpenWork Cloud.exe'),
     startupLink: path.join(
+      appData,
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'Startup',
+      'Orvion.lnk'
+    ),
+    legacyStartupLink: path.join(
       appData,
       'Microsoft',
       'Windows',
@@ -65,7 +71,7 @@ function getDefaultPaths() {
 function getDefaultConfig(customPaths = null) {
   const p = customPaths || getDefaultPaths();
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     onboardingDone: false,
     profile: 'full', // 'chat' | 'telegram' | 'full'
     language: 'fr',
@@ -86,8 +92,6 @@ function getDefaultConfig(customPaths = null) {
       strata: 8080,
       ollama: 11434,
       lmstudio: 1234,
-      localive: 8787,
-      cornelius: 3000,
       orvionSense: 8790,
     },
     briefing: {
@@ -99,11 +103,10 @@ function getDefaultConfig(customPaths = null) {
       lineId: '',
     },
     voice: {
-      defaultGender: 'female',
-      female: 'Ninon',
-      male: 'Lucien',
-      waitNotice: true,
-      customFile: '',
+      activeVoice: 'fr_FR-siwis-medium',
+      lengthScale: 1.0,
+      wakeWord: 'orvion',
+      asrModel: 'base',
     },
     style: {
       presetId: 'warm',
@@ -121,8 +124,6 @@ function getDefaultConfig(customPaths = null) {
     },
     paths: {
       strataModelsDir: p.strataModelsDir,
-      localiveDir: p.localiveDir,
-      corneliusDir: p.corneliusDir,
       hermesHome: p.hermesHome,
       orvionSenseDir: p.orvionSenseDir,
     },
@@ -135,8 +136,7 @@ function detectExistingMachineDefaults(baseConfig, p) {
   const hasStrata = fs.existsSync(p.strataCmd);
   const hasOllama = fs.existsSync(p.ollamaCmd);
   const hasHermes = fs.existsSync(p.hermesCmd);
-  const hasLocalive = fs.existsSync(p.localiveStart);
-  const hasCornelius = fs.existsSync(p.corneliusStart);
+  const hasSense = fs.existsSync(p.orvionSenseStart);
 
   if (hasStrata) {
     cfg.engine = 'strata';
@@ -146,7 +146,7 @@ function detectExistingMachineDefaults(baseConfig, p) {
     cfg.endpointUrl = `http://127.0.0.1:${cfg.ports.ollama}/v1`;
   }
 
-  if (hasStrata && hasHermes && hasLocalive && hasCornelius) {
+  if ((hasStrata || hasOllama) && hasSense) {
     cfg.profile = 'full';
   } else if (hasHermes) {
     cfg.profile = 'telegram';
@@ -254,6 +254,151 @@ function redactSecrets(text) {
   return out;
 }
 
+function formatTomlValue(v) {
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  const escaped = String(v)
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r?\n/g, '\\n');
+  return `"${escaped}"`;
+}
+
+function patchSenseConfigToml(cfgPath, updates = {}) {
+  const existingLines = fs.existsSync(cfgPath)
+    ? fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/)
+    : ['# Configuration Orvion Sense (générée automatiquement)', ''];
+
+  const pending = new Map();
+  for (const [k, v] of Object.entries(updates || {})) {
+    if (v === undefined) continue;
+    if (!/^[a-zA-Z0-9_]+$/.test(k)) continue;
+    pending.set(k, v);
+  }
+
+  const outLines = [];
+  for (const line of existingLines) {
+    const m = line.match(/^\s*([a-zA-Z0-9_]+)\s*=/);
+    if (m && pending.has(m[1])) {
+      const val = pending.get(m[1]);
+      pending.delete(m[1]);
+      if (val !== null) {
+        outLines.push(`${m[1]} = ${formatTomlValue(val)}`);
+      }
+      continue;
+    }
+    outLines.push(line);
+  }
+
+  // Supprimer les lignes vides multiples en fin de fichier avant d'ajouter
+  while (outLines.length > 1 && outLines[outLines.length - 1] === '' && outLines[outLines.length - 2] === '') {
+    outLines.pop();
+  }
+  for (const [k, v] of pending.entries()) {
+    if (v === null) continue;
+    outLines.push(`${k} = ${formatTomlValue(v)}`);
+  }
+  if (outLines[outLines.length - 1] !== '') outLines.push('');
+
+  fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+  fs.writeFileSync(cfgPath, outLines.join('\n'), 'utf8');
+  return cfgPath;
+}
+
+function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
+  const psQuote = (s) => `'${String(s || '').replace(/'/g, "''")}'`;
+  const ports = (cfg && cfg.ports) || {};
+  const strataPort = Number(ports.strata || 8080);
+  const ollamaPort = Number(ports.ollama || 11434);
+  const sensePort = Number(ports.orvionSense || 8790);
+  const preset = (cfg && cfg.strataPreset) || 'Qwen4-NonCensure';
+  const engine = (cfg && cfg.engine) || 'strata';
+  const senseDir = (cfg && cfg.paths && cfg.paths.orvionSenseDir) || paths.orvionSenseDir;
+  const strataRoot = path.resolve(path.dirname(paths.strataCmd), '..');
+  const strataPy = path.join(strataRoot, 'python', 'python.exe');
+  const strataScript = path.join(strataRoot, 'strata.py');
+
+  const lines = [
+    '# Script de démarrage automatique Orvion (100 % GPLv3 — LLM + Telegram + Orvion Sense)',
+    '# Généré automatiquement par Orvion. Ne pas versionner.',
+    "$ErrorActionPreference = 'Continue'",
+    '',
+    'function Test-HttpOk([string]$Url) {',
+    '    try {',
+    '        Invoke-RestMethod -Uri $Url -TimeoutSec 2 | Out-Null',
+    '        return $true',
+    '    } catch {',
+    '        return $false',
+    '    }',
+    '}',
+    '',
+  ];
+
+  if (engine === 'ollama') {
+    lines.push(
+      `# 1. Ollama (port ${ollamaPort})`,
+      `$ollamaCmd = ${psQuote(paths.ollamaCmd)}`,
+      `if (-not (Test-HttpOk "http://127.0.0.1:${ollamaPort}/api/tags") -and (Test-Path $ollamaCmd)) {`,
+      `    Start-Process -FilePath $ollamaCmd -ArgumentList 'serve' -WindowStyle Hidden`,
+      '    for ($i = 0; $i -lt 15; $i++) {',
+      '        Start-Sleep -Seconds 1',
+      `        if (Test-HttpOk "http://127.0.0.1:${ollamaPort}/api/tags") { break }`,
+      '    }',
+      '}',
+      ''
+    );
+  } else {
+    lines.push(
+      `# 1. Strata (port ${strataPort})`,
+      `$strataPy = ${psQuote(strataPy)}`,
+      `$strataScript = ${psQuote(strataScript)}`,
+      `$strataRoot = ${psQuote(strataRoot)}`,
+      `$strataCmd = ${psQuote(paths.strataCmd)}`,
+      `if (-not (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models")) {`,
+      '    if ((Test-Path $strataPy) -and (Test-Path $strataScript)) {',
+      `        Start-Process -FilePath $strataPy -ArgumentList $strataScript,'launch','--preset',${psQuote(preset)},'--no-tui','--yes' -WorkingDirectory $strataRoot -WindowStyle Hidden`,
+      '    } elseif (Test-Path $strataCmd) {',
+      `        Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/s','/c',('"' + $strataCmd + '" launch --preset ' + ${psQuote(preset)} + ' --no-tui --yes') -WindowStyle Hidden`,
+      '    }',
+      '    for ($i = 0; $i -lt 30; $i++) {',
+      '        Start-Sleep -Seconds 3',
+      `        if (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models") { break }`,
+      '    }',
+      '}',
+      ''
+    );
+  }
+
+  lines.push(
+    '# 2. Hermes Telegram Gateway (si installé)',
+    `$hermesCmd = ${psQuote(paths.hermesCmd)}`,
+    'if (Test-Path $hermesCmd) {',
+    '    $st = (& $hermesCmd gateway status 2>&1) | Out-String',
+    '    if ($st -notmatch "Gateway is running" -or $st -match "not running|stopped") {',
+    "        Start-Process -FilePath $hermesCmd -ArgumentList 'gateway','run' -WindowStyle Hidden",
+    '    }',
+    '}',
+    '',
+    `# 3. Orvion Sense (voix Piper, Whisper & miroir WebRTC · port ${sensePort})`,
+    `$senseDir = ${psQuote(senseDir)}`,
+    `$sensePy = ${psQuote(senseVenvPy || path.join(paths.orvionSenseVenvDir, 'Scripts', 'python.exe'))}`,
+    `$senseLog = ${psQuote(paths.orvionSenseLog)}`,
+    `if (-not (Test-HttpOk "http://127.0.0.1:${sensePort}/health") -and (Test-Path $sensePy) -and (Test-Path $senseDir)) {`,
+    '    $senseLogDir = Split-Path -Parent $senseLog',
+    '    New-Item -ItemType Directory -Force -Path $senseLogDir | Out-Null',
+    '    $env:PYTHONPATH = $senseDir',
+    "    $env:ORVION_SENSE_HOST = '127.0.0.1'",
+    `    $env:ORVION_SENSE_PORT = '${sensePort}'`,
+    "    $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'",
+    "    $env:PYTHONUTF8 = '1'",
+    '    Start-Process -FilePath $sensePy -ArgumentList \'-m\',\'orvion_sense\' -WorkingDirectory $senseDir -WindowStyle Hidden -RedirectStandardOutput $senseLog -RedirectStandardError ($senseLog + \'.err\')',
+    '}',
+    ''
+  );
+
+  return lines.join('\r\n');
+}
+
 module.exports = {
   getDefaultPaths,
   getDefaultConfig,
@@ -262,4 +407,6 @@ module.exports = {
   resolveCronJobId,
   redactSecrets,
   deepMerge,
+  patchSenseConfigToml,
+  generateStartOrvionScript,
 };

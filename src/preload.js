@@ -52,9 +52,10 @@ contextBridge.exposeInMainWorld('iaLocale', {
   exportDiagnostic: (mode) => ipcRenderer.invoke('export-diagnostic', mode),
 
   getVoicesStyle: () => ipcRenderer.invoke('get-voices-style'),
-  pickVoiceFile: () => ipcRenderer.invoke('pick-voice-file'),
+  downloadSenseVoice: (voiceId) => ipcRenderer.invoke('download-sense-voice', voiceId),
+  setupOrvionSense: () => ipcRenderer.invoke('setup-orvion-sense'),
   applyVoiceStyle: (payload) => ipcRenderer.invoke('apply-voice-style', payload),
-  previewVoice: (voiceName, sampleText) => ipcRenderer.invoke('preview-voice', voiceName, sampleText),
+  previewVoice: (voiceKey, sampleText, lengthScale) => ipcRenderer.invoke('preview-voice', voiceKey, sampleText, lengthScale),
 
   listChats: () => ipcRenderer.invoke('list-chats'),
   saveChat: (chat) => ipcRenderer.invoke('save-chat', chat),

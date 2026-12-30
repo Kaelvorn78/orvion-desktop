@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.2</title>
+<title>Guide d'utilisation — Orvion v2.3</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -122,13 +122,13 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.2.1</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.3.0</span></div>
     <h1>Orvion</h1>
-    <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local sur Windows : LLM (Strata &amp; Ollama), Telegram, Voix hors-ligne (Phonon &amp; Parakeet) et Vision (Cornelius).</p>
+    <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram et Orvion Sense (Piper, Whisper, WebRTC &amp; recherche web).</p>
     <div class="cover-grid">
-      <div class="cover-kpi"><strong>100 % Local</strong><span>Écoute sur 127.0.0.1 uniquement</span></div>
+      <div class="cover-kpi"><strong>100 % GPLv3</strong><span>Zéro jeton HF · 127.0.0.1 uniquement</span></div>
       <div class="cover-kpi"><strong>Auto-adaptatif</strong><span>NVIDIA · AMD · Intel · CPU</span></div>
-      <div class="cover-kpi"><strong>15 Voix FR</strong><span>Phonon 40M hors-ligne + 7 styles</span></div>
+      <div class="cover-kpi"><strong>Orvion Sense</strong><span>5 voix FR Piper + Whisper CPU</span></div>
     </div>
   </div>
   <div class="cover-footer">
@@ -154,11 +154,11 @@ $html = @"
 </div>
 
 <h2>1. Présentation générale &amp; architecture</h2>
-<p><strong>Orvion</strong> centralise dans une application bureau Windows unique les quatre briques de votre assistant personnel privé :</p>
+<p><strong>Orvion</strong> centralise dans une application bureau Windows unique les trois briques 100 % libres de votre assistant personnel privé :</p>
 <div class="arch">
   <svg width="620" height="170" viewBox="0 0 620 170" xmlns="http://www.w3.org/2000/svg">
     <rect x="130" y="8" width="360" height="44" rx="10" fill="#0f172a"/>
-    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.2 (Electron + System Tray)</text>
+    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.3 (Electron + System Tray)</text>
     <text x="310" y="44" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI" font-size="10">Modes · Catalogue LLM · Voix &amp; Style · Chat · Doctor · Watchdog</text>
 
     <line x1="200" y1="52" x2="100" y2="86" stroke="#0284c7" stroke-width="2"/>
@@ -171,11 +171,11 @@ $html = @"
 
     <rect x="224" y="86" width="172" height="54" rx="9" fill="#dcfce7" stroke="#16a34a"/>
     <text x="310" y="108" text-anchor="middle" fill="#14532d" font-family="Segoe UI" font-size="11.5" font-weight="bold">Hermes Agent</text>
-    <text x="310" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Telegram + Briefing 06h00</text>
+    <text x="310" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Telegram + Briefing matinal</text>
 
     <rect x="434" y="86" width="172" height="54" rx="9" fill="#fef3c7" stroke="#d97706"/>
-    <text x="520" y="108" text-anchor="middle" fill="#78350f" font-family="Segoe UI" font-size="11.5" font-weight="bold">Localive + Cornelius</text>
-    <text x="520" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Voix 8787 · Vision 3000</text>
+    <text x="520" y="108" text-anchor="middle" fill="#78350f" font-family="Segoe UI" font-size="11.5" font-weight="bold">Orvion Sense (GPLv3)</text>
+    <text x="520" y="124" text-anchor="middle" fill="#334155" font-family="Segoe UI" font-size="9.5">Piper · Whisper · WebRTC :8790</text>
 
     <text x="310" y="162" text-anchor="middle" fill="#64748b" font-family="Segoe UI" font-size="9">Toutes les communications restent sur 127.0.0.1 (boucle locale Windows)</text>
   </svg>
@@ -183,15 +183,16 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-2.2.1.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-2.3.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
       <li><strong>1/3 Audit matériel</strong> : détecte votre GPU, VRAM, RAM, CPU, espace disque et propose le meilleur LLM.</li>
-      <li><strong>2/3 Profil d'usage</strong> : <em>Chat seul</em>, <em>Chat + Telegram</em> ou <em>Pile complète Voix &amp; Vision</em>.</li>
+      <li><strong>2/3 Profil d'usage</strong> : <em>Chat seul</em>, <em>Chat + Telegram</em> ou <em>Pile complète Voix &amp; Vision (GPLv3)</em>.</li>
       <li><strong>3/3 Validation</strong> : enregistre votre profil dans <code>%APPDATA%\orvion-desktop\config.json</code>.</li>
     </ul>
   </li>
+  <li>Sur la carte <strong>Orvion Sense</strong>, cliquez sur <strong>Installer Sense</strong> une seule fois pour créer le <code>.venv</code> persistant dans <code>%LOCALAPPDATA%\Orvion\sense\.venv</code>.</li>
 </ol>
 <div class="warn"><strong>Note Windows SmartScreen :</strong> si Windows affiche un avertissement sur un installateur non signé commercialement, cliquez sur <em>Informations complémentaires → Exécuter quand même</em> uniquement après avoir vérifié la provenance (dépôt GitHub officiel et empreinte SHA-256).</div>
 
@@ -199,9 +200,9 @@ $html = @"
 <p>Le tableau de bord regroupe la jauge <strong>VRAM GPU</strong>, la <strong>RAM libre</strong>, le <strong>disque libre</strong>, la dernière vitesse mesurée (<strong>tokens/s</strong>), l'interrupteur <strong>Démarrage auto Windows</strong> et l'état physique de la caméra / micro.</p>
 <table>
   <tr><th>Mode</th><th>Services actifs</th><th>Quand l'utiliser ?</th></tr>
-  <tr><td><strong>Mode IA Max</strong></td><td>Strata + Hermes + Localive + Cornelius</td><td>Usage complet (chat, téléphone, voix et vision)</td></tr>
-  <tr><td><strong>Mode Jeu (Libérer VRAM)</strong></td><td>Stoppe Strata, Localive et Cornelius</td><td>Rendre immédiatement ~15 Go de VRAM pour jouer</td></tr>
-  <tr><td><strong>Mode Bureau</strong></td><td>Strata + Hermes Telegram uniquement</td><td>Travail discret (micro et caméra éteints)</td></tr>
+  <tr><td><strong>Mode IA Max</strong></td><td>Strata / Ollama + Hermes + Orvion Sense</td><td>Usage complet (chat, téléphone, voix et vision)</td></tr>
+  <tr><td><strong>Mode Jeu (Libérer VRAM)</strong></td><td>Stoppe LLM et Orvion Sense</td><td>Rendre immédiatement la VRAM pour jouer</td></tr>
+  <tr><td><strong>Mode Bureau</strong></td><td>LLM + Hermes Telegram uniquement</td><td>Travail discret (micro et caméra éteints)</td></tr>
   <tr><td><strong>Tout arrêter</strong></td><td>Aucun</td><td>Arrêt propre de l'ensemble de la pile</td></tr>
 </table>
 <ul>
@@ -224,15 +225,15 @@ $html = @"
   <li><strong>Ollama intégré</strong> : installe Ollama (<code>winget</code>), télécharge ou supprime vos modèles avec suivi en direct.</li>
   <li><strong>API externe</strong> : connectez LM Studio, OpenRouter ou vLLM ; votre clé API est chiffrée via <strong>Windows DPAPI</strong>.</li>
 </ul>
-<div class="box"><strong>Synchronisation anti-OOM :</strong> lorsque vous appliquez un modèle, <code>localive.toml</code> est automatiquement ajusté (ex. <code>Parakeet Ultra</code> en CPU sur 16 Go VRAM) afin que la voix ne entre jamais en conflit mémoire avec Strata.</div>
+<div class="box"><strong>Synchronisation anti-OOM :</strong> lorsque vous appliquez un modèle, <code>%LOCALAPPDATA%\Orvion\sense\config.toml</code> est automatiquement ajusté (ex. <code>Whisper CPU</code> sur 16 Go VRAM) afin que la voix n'entre jamais en conflit mémoire avec votre LLM.</div>
 
 <h2>5. Voix, styles &amp; test micro / caméra en direct</h2>
-<p>L'onglet <strong>Voix &amp; Style</strong> propose les <strong>15 voix françaises Phonon 40M</strong> de Localive (9 féminines : <em>Ninon*, Noémie, Coralie, Tiphaine, Maëlys, Orianne, Solène, Lilou, Hélène</em> — 6 masculines : <em>Lucien*, Augustin, Arnaud, Jules, Baptiste, Marius</em>). <em>*Prêtes hors-ligne par défaut.</em></p>
+<p>L'onglet <strong>Voix &amp; Style</strong> propose <strong>5 voix françaises libres Piper TTS</strong> (0 jeton Hugging Face, 0 Mo VRAM) : <em>Siwis</em> (<code>CC BY 4.0</code>), <em>Jessica UPMC</em> et <em>Pierre UPMC</em> (<code>CC BY-SA 4.0</code>), <em>Tom</em> (<code>AGPLv3</code>) et <em>Gilles</em> (<code>CC0</code>).</p>
 <ul>
-  <li><strong>Aperçu audio (« Écouter »)</strong> : synthétise une phrase test directement dans l'application (CPU hors-ligne).</li>
-  <li><strong>Voix personnalisée</strong> : sélectionnez n'importe quel fichier <code>.safetensors</code> local.</li>
+  <li><strong>Téléchargement &amp; aperçu (« Écouter »)</strong> : téléchargez les voix souhaitées à la demande puis testez-les hors-ligne sur CPU.</li>
+  <li><strong>Réglages Orvion Sense</strong> : vitesse vocale (<code>0.85×</code> / <code>1.0×</code> / <code>1.15×</code>), modèle <strong>Whisper CPU</strong> (<code>tiny → large-v3-turbo</code>) et mot d'activation mains libres (<code>orvion</code>).</li>
   <li><strong>7 styles / personnalités</strong> : <em>Direct &amp; concis</em>, <em>Chaleureux &amp; naturel</em>, <em>Expert technique</em>, <em>Pédagogue</em>, <em>Dynamique &amp; motivant</em>, <em>Esprit vif / Décalé</em>, <em>Personnalisé</em> (+ langue et tutoiement/vouvoiement).</li>
-  <li><strong>Appliquer partout</strong> : met à jour en 1 clic <strong>Chat IA</strong>, <strong>Hermes (<code>SOUL.md</code>)</strong>, <strong>Localive (<code>localive.toml</code>)</strong> et <strong>Cornelius (<code>cornelius.sqlite</code>)</strong>.</li>
+  <li><strong>Appliquer partout</strong> : met à jour en 1 clic <strong>Chat IA</strong>, <strong>Orvion Sense</strong> (à chaud + <code>config.toml</code>) et <strong>Hermes (<code>SOUL.md</code>)</strong>.</li>
   <li><strong>Test Caméra &amp; Micro en direct</strong> : aperçu webcam et vu-mètre audio temps réel local (rien n'est enregistré).</li>
 </ul>
 
@@ -241,7 +242,7 @@ $html = @"
   <li><strong>Streaming token par token (SSE)</strong> avec compteur <code>tok/s</code> en direct et bouton <strong>Stop</strong>.</li>
   <li><strong>Rendu Markdown enrichi et sécurisé</strong> (titres, listes, tableaux, citations, blocs de code avec bouton <strong>Copier</strong>).</li>
   <li><strong>Images (Vision)</strong> : cliquez sur <code>+</code> ou glissez-déposez des images (PNG/JPG/WebP, max 8 Mo) pour les analyser.</li>
-  <li><strong>Lecture vocale</strong> : bouton <strong>Lire à voix haute</strong> sur chaque réponse assistant (via Phonon FR CPU).</li>
+  <li><strong>Lecture vocale</strong> : bouton <strong>Lire à voix haute</strong> sur chaque réponse assistant (via <strong>Orvion Sense / Piper CPU</strong>).</li>
   <li><strong>Historique persistant</strong> : retrouvez, ouvrez ou supprimez vos discussions depuis la colonne de gauche.</li>
 </ul>
 
@@ -278,11 +279,11 @@ $html = @"
 <p class="faq-q">Comment résoudre « HTTP 400: request exceeds the context window » dans Telegram ?</p>
 <p class="faq-a">Hermes utilise ~13 000 tokens pour son prompt système et ses outils. Utilisez un contexte de <strong>64K en <code>q4_0</code></strong> sur Strata (et <code>context_length: 65536</code> dans Hermes), ou envoyez <code>/new</code> dans Telegram pour repartir d'une session vierge.</p>
 
-<p class="faq-q">Pourquoi la voix Phonon demande-t-elle parfois un jeton Hugging Face ?</p>
-<p class="faq-a">Seules <em>Ninon</em> et <em>Lucien</em> sont en cache hors-ligne par défaut. Activez <code>offline = true</code> dans <code>localive.toml</code> pour ne plus jamais en avoir besoin au quotidien. Pour télécharger une des 13 autres voix, renseignez temporairement un jeton HF dans <code>http://127.0.0.1:8787</code>.</p>
+<p class="faq-q">Ai-je besoin de Localive, Cornelius ou d'un jeton Hugging Face ?</p>
+<p class="faq-a">Non. Depuis la version 2.3.0, <strong>Orvion Sense</strong> (100 % GPLv3 : <code>faster-whisper</code> MIT, <code>piper-tts</code> GPL-3.0-or-later, 5 voix FR libres et miroir WebRTC) remplace entièrement ces outils externes sans aucun jeton Hugging Face.</p>
 
-<p class="faq-q">Cornelius ne me voit pas et ne m'entend pas.</p>
-<p class="faq-a">Ouvrez <strong>Voix &amp; Style → Test en direct : Caméra &amp; Microphone</strong>. Vérifiez que votre webcam USB / casque est bien branché, allumé et autorisé dans les paramètres de confidentialité Windows.</p>
+<p class="faq-q">Ma webcam ou mon micro ne sont pas détectés.</p>
+<p class="faq-a">Ouvrez <strong>Voix &amp; Style → Test en direct : Caméra &amp; Microphone</strong>, puis vérifiez les paramètres de confidentialité Windows. Dans le miroir WebRTC (<code>http://127.0.0.1:8790</code>), vous pouvez aussi sélectionner manuellement chaque périphérique.</p>
 
 <p class="faq-q">Un téléchargement Strata s'est arrêté en cours de route.</p>
 <p class="faq-a">Relancez simplement le téléchargement : les fichiers <code>.part</code> sont repris automatiquement grâce à HTTP Range, puis validés par empreinte <strong>SHA-256</strong>.</p>
@@ -294,15 +295,15 @@ $html = @"
 <p class="faq-a">Cliquez sur <strong>Journaux &amp; Diagnostic → Copier diagnostic</strong>, puis collez le texte anonymisé dans une Issue GitHub (modèle <em>Rapport de bug</em>). Aucun token, ID Telegram, lien <code>.ics</code> ni nom d'utilisateur Windows n'y figure.</p>
 
 <p class="faq-q">Quelles sont les licences des outils tiers utilisés ?</p>
-<p class="faq-a"><strong>Orvion</strong> est distribué sous licence <strong>GNU GPLv3</strong>. Aucun poids ni binaire tiers n'est redistribué dans le dépôt : <em>Strata</em>, <em>Ollama</em> et <em>Hermes Agent</em> sont sous licence MIT, <em>Qwen4-35B-A3B-abliterated-Strata</em> sous Apache-2.0, tandis que <strong>Localive</strong> et <strong>Cornelius</strong> sont sous <strong>PolyForm Noncommercial 1.0.0</strong> (outils externes optionnels à installer depuis leurs dépôts officiels).</p>
+<p class="faq-a"><strong>Orvion</strong> et <strong>Orvion Sense</strong> sont distribués sous licence <strong>GNU GPLv3</strong>. Aucun poids ni binaire tiers n'est redistribué dans le dépôt : <em>Strata</em>, <em>Ollama</em>, <em>Hermes Agent</em>, <em>faster-whisper</em>, <em>FastAPI</em> et <em>ddgs</em> sont sous licence MIT, <em>Qwen4-35B-A3B-abliterated-Strata</em> sous Apache-2.0, <em>Piper TTS</em> sous GPL-3.0-or-later, et les voix FR Piper sous CC BY 4.0 / CC BY-SA 4.0 / AGPLv3 / CC0.</p>
 
 <h3>Commandes utiles (développeurs)</h3>
 <pre>git clone https://github.com/Kaelvorn78/orvion-desktop.git
 cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
-npm run test:core    # Lance les tests unitaires (matériel, catalogue, sécurité)
+npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.2.1.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.3.0.exe</pre>
 
 </body>
 </html>

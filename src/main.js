@@ -11,16 +11,19 @@ const {
   saveConfig,
   resolveCronJobId,
   redactSecrets,
+  patchSenseConfigToml,
+  generateStartOrvionScript,
 } = require('./core/config');
 const { detectHardware } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
 const { loadChats, upsertChat, deleteChat } = require('./core/chats');
 const {
-  FRENCH_VOICES,
+  PIPER_VOICES,
   AGENT_STYLES,
+  resolvePiperVoice,
   buildSystemPrompt,
-  buildCorneliusPersonality,
+  buildSenseSystemPrompt,
 } = require('./core/voices');
 const {
   backupFile,
@@ -49,9 +52,9 @@ let activeStrataDlAbort = null;
 const desiredServices = new Set();
 const watchdogState = {
   strata: { misses: 0, restarts: 0, nextRetryAt: 0 },
+  ollama: { misses: 0, restarts: 0, nextRetryAt: 0 },
   hermes: { misses: 0, restarts: 0, nextRetryAt: 0 },
-  localive: { misses: 0, restarts: 0, nextRetryAt: 0 },
-  cornelius: { misses: 0, restarts: 0, nextRetryAt: 0 },
+  orvionSense: { misses: 0, restarts: 0, nextRetryAt: 0 },
 };
 let watchdogTimer = null;
 
@@ -78,12 +81,134 @@ if (!gotLock) {
 function getSensePaths() {
   const configured = config && config.paths && config.paths.orvionSenseDir;
   const dir = configured && fs.existsSync(configured) ? configured : PATHS.orvionSenseDir;
+  const devVenvPy = path.join(dir, '.venv', 'Scripts', 'python.exe');
+  const persistentVenvPy = path.join(PATHS.orvionSenseVenvDir, 'Scripts', 'python.exe');
+  const venvPy = fs.existsSync(devVenvPy)
+    ? devVenvPy
+    : fs.existsSync(persistentVenvPy)
+      ? persistentVenvPy
+      : devVenvPy;
+  const inResources = Boolean(
+    process.resourcesPath &&
+    path.resolve(dir).toLowerCase().startsWith(path.resolve(process.resourcesPath).toLowerCase())
+  );
+  const targetVenvDir = inResources ? PATHS.orvionSenseVenvDir : path.join(dir, '.venv');
   return {
     dir,
+    setup: path.join(dir, 'scripts', 'setup.ps1'),
     start: path.join(dir, 'scripts', 'start.ps1'),
     stop: path.join(dir, 'scripts', 'stop.ps1'),
-    venvPy: path.join(dir, '.venv', 'Scripts', 'python.exe'),
+    venvPy: fs.existsSync(venvPy) ? venvPy : path.join(targetVenvDir, 'Scripts', 'python.exe'),
+    targetVenvDir,
+    modelsDir: PATHS.orvionSenseModelsDir,
+    configFile: PATHS.orvionSenseConfig,
+    logFile: PATHS.orvionSenseLog,
   };
+}
+
+function getActiveLlmService() {
+  return config && config.engine === 'ollama' ? 'ollama' : 'strata';
+}
+
+function stripSimpleMarkdownForTts(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' (bloc de code omis) ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_#>~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function startOrvionSense() {
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.start)) {
+    return { ok: false, error: 'Module Orvion Sense introuvable.' };
+  }
+  if (!fs.existsSync(sp.venvPy)) {
+    return { ok: false, error: 'Environnement Orvion Sense non installé. Cliquez sur « Installer Sense ».' };
+  }
+  try {
+    const logDir = path.dirname(sp.logFile);
+    fs.mkdirSync(logDir, { recursive: true });
+    const logFd = fs.openSync(sp.logFile, 'a');
+    const port = String((config.ports && config.ports.orvionSense) || 8790);
+    const child = spawn(sp.venvPy, ['-m', 'orvion_sense'], {
+      cwd: sp.dir,
+      env: {
+        ...process.env,
+        PYTHONPATH: sp.dir,
+        ORVION_SENSE_HOST: '127.0.0.1',
+        ORVION_SENSE_PORT: port,
+        HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
+        PYTHONUTF8: '1',
+      },
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      windowsHide: true,
+    });
+    child.unref();
+    fs.closeSync(logFd);
+    return { ok: true, message: `Démarrage d’Orvion Sense (127.0.0.1:${port})…` };
+  } catch (err) {
+    return { ok: false, error: `Impossible de lancer Orvion Sense : ${err.message}` };
+  }
+}
+
+async function stopOrvionSense() {
+  const sp = getSensePaths();
+  if (fs.existsSync(sp.stop)) {
+    await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.stop], {
+      cwd: sp.dir,
+      timeout: 15000,
+    });
+    return { ok: true, message: 'Orvion Sense arrêté.' };
+  }
+  await execFilePromise('powershell.exe', [
+    '-NoProfile',
+    '-Command',
+    "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -match '-m\\s+orvion_sense\\b' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+  ]);
+  return { ok: true, message: 'Orvion Sense arrêté.' };
+}
+
+async function stopOllamaService() {
+  await execFilePromise('powershell.exe', [
+    '-NoProfile',
+    '-Command',
+    "Get-Process -Name 'ollama','ollama app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+  ]);
+  return { ok: true, message: 'Ollama arrêté.' };
+}
+
+async function syncOrvionSenseConfig(updates) {
+  if (!updates || typeof updates !== 'object') return { ok: true, live: false };
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    if (fs.existsSync(PATHS.orvionSenseConfig)) {
+      backupFile(userDataDir(), PATHS.orvionSenseConfig);
+    }
+    patchSenseConfigToml(PATHS.orvionSenseConfig, updates);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+
+  let live = false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(`http://127.0.0.1:${port}/api/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    live = res.ok;
+  } catch {
+    live = false;
+  }
+  return { ok: true, live };
 }
 
 function userDataDir() {
@@ -337,54 +462,45 @@ function notifyUser(title, body) {
 
 async function applyOperationalMode(mode) {
   const p = config.ports || {};
+  const llm = getActiveLlmService();
+  const sp = getSensePaths();
   if (mode === 'ia-max') {
     desiredServices.clear();
-    ['strata', 'hermes', 'localive', 'cornelius'].forEach((s) => desiredServices.add(s));
+    desiredServices.add(llm);
+    if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
+    if (fs.existsSync(sp.venvPy)) desiredServices.add('orvionSense');
     return startAllServices();
   }
   if (mode === 'game') {
-    // Libere immediatement ~15,4 Go de VRAM sans toucher a rien d'inutile
+    // Libère immédiatement la VRAM (LLM et Orvion Sense arrêtés)
     desiredServices.delete('strata');
-    desiredServices.delete('localive');
-    desiredServices.delete('cornelius');
-    await execFilePromise('powershell.exe', [
-      '-NoProfile',
-      '-Command',
-      `Get-NetTCPConnection -LocalPort ${Number(p.localive || 8787)} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`,
-    ]);
-    if (fs.existsSync(PATHS.corneliusStop)) {
-      await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PATHS.corneliusStop], {
-        cwd: PATHS.corneliusDir,
-        timeout: 15000,
-      });
-    }
+    desiredServices.delete('ollama');
+    desiredServices.delete('orvionSense');
+    await stopOrvionSense();
     if (fs.existsSync(PATHS.strataCmd)) {
       await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
     }
-    return { ok: true, message: 'Mode Jeu actif : VRAM libérée (~15 Go rendus au GPU).' };
+    if ((await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1000)).ok) {
+      await stopOllamaService();
+    }
+    return { ok: true, message: 'Mode Jeu actif : VRAM libérée (LLM et Orvion Sense arrêtés).' };
   }
   if (mode === 'desk') {
     desiredServices.clear();
-    desiredServices.add('strata');
-    desiredServices.add('hermes');
-    await execFilePromise('powershell.exe', [
-      '-NoProfile',
-      '-Command',
-      `Get-NetTCPConnection -LocalPort ${Number(p.localive || 8787)} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`,
-    ]);
-    if (fs.existsSync(PATHS.corneliusStop)) {
-      await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PATHS.corneliusStop], {
-        cwd: PATHS.corneliusDir,
-        timeout: 15000,
-      });
-    }
-    if (fs.existsSync(PATHS.strataCmd) && !(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1500)).ok) {
+    desiredServices.add(llm);
+    if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
+    await stopOrvionSense();
+    if (llm === 'ollama') {
+      if (fs.existsSync(PATHS.ollamaCmd) && !(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500)).ok) {
+        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }
+    } else if (fs.existsSync(PATHS.strataCmd) && !(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1500)).ok) {
       spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
     }
     if (fs.existsSync(PATHS.hermesCmd) && !(await getHermesStatus(true)).up) {
       spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
-    return { ok: true, message: 'Mode Bureau actif : Strata + Telegram uniquement (micro/caméra coupés).' };
+    return { ok: true, message: 'Mode Bureau actif : LLM + Telegram uniquement (micro/caméra coupés).' };
   }
   if (mode === 'off') {
     desiredServices.clear();
@@ -403,14 +519,14 @@ function startWatchdogLoop() {
       ['strata', async () => (await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 2000)).ok, () => {
         if (fs.existsSync(PATHS.strataCmd)) spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
       }],
+      ['ollama', async () => (await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 2000)).ok, () => {
+        if (fs.existsSync(PATHS.ollamaCmd)) spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }],
       ['hermes', async () => (await getHermesStatus(true)).up, () => {
         if (fs.existsSync(PATHS.hermesCmd)) spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       }],
-      ['localive', async () => (await fetchOk(`http://127.0.0.1:${p.localive || 8787}/health`, 2000)).ok, () => {
-        if (fs.existsSync(PATHS.localiveStart)) spawnPsScriptDetached(PATHS.localiveStart, ['-NoBrowser'], PATHS.localiveDir, 'localive');
-      }],
-      ['cornelius', async () => (await fetchOk(`http://127.0.0.1:${p.cornelius || 3000}`, 2000)).ok, () => {
-        if (fs.existsSync(PATHS.corneliusStart)) spawnPsScriptDetached(PATHS.corneliusStart, ['-TimeoutSeconds', '60'], PATHS.corneliusDir, 'cornelius');
+      ['orvionSense', async () => (await fetchOk(`http://127.0.0.1:${p.orvionSense || 8790}/health`, 2000)).ok, () => {
+        startOrvionSense();
       }],
     ];
     for (const [name, probe, relaunch] of checks) {
@@ -491,7 +607,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.2',
+    title: 'Orvion v2.3',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -521,8 +637,6 @@ function allowedLocalUrls() {
   const p = (config && config.ports) || {};
   return new Set([
     `http://127.0.0.1:${p.strata || 8080}`,
-    `http://127.0.0.1:${p.localive || 8787}`,
-    `http://127.0.0.1:${p.cornelius || 3000}`,
     `http://127.0.0.1:${p.orvionSense || 8790}`,
     `http://127.0.0.1:${p.ollama || 11434}`,
     'https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata',
@@ -531,99 +645,67 @@ function allowedLocalUrls() {
   ]);
 }
 
-function startAllServices() {
-  if (fs.existsSync(PATHS.strataStartScript)) {
-    spawnPsScriptDetached(PATHS.strataStartScript, [], path.dirname(PATHS.strataStartScript), 'start-all');
+async function startAllServices() {
+  const p = config.ports || {};
+  const llm = getActiveLlmService();
+  const started = [];
+
+  if (llm === 'ollama') {
+    if (fs.existsSync(PATHS.ollamaCmd)) {
+      if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
+        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }
+      started.push('Ollama');
+    }
+  } else if (fs.existsSync(PATHS.strataCmd)) {
+    if (!(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1200)).ok) {
+      spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
+    }
+    started.push('Strata');
+  } else if (fs.existsSync(PATHS.ollamaCmd)) {
+    if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
+      spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }
+    started.push('Ollama');
+  }
+
+  if (fs.existsSync(PATHS.hermesCmd)) {
+    const hs = await getHermesStatus(true);
+    if (!hs.up) {
+      spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }
+    started.push('Telegram');
     hermesCache.ts = 0;
-    return { ok: true, message: 'Démarrage de la pile lancé (Strata → Telegram → Localive → Cornelius).' };
   }
-  // Fallback universel si le PC n'a pas encore start-ia-locale.ps1
-  if (config.engine === 'strata' && fs.existsSync(PATHS.strataCmd)) {
-    spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
-    return { ok: true, message: 'Démarrage de Strata lancé.' };
+
+  const sp = getSensePaths();
+  if (fs.existsSync(sp.venvPy)) {
+    if (!(await fetchOk(`http://127.0.0.1:${p.orvionSense || 8790}/health`, 1200)).ok) {
+      startOrvionSense();
+    }
+    started.push('Orvion Sense');
   }
-  if (config.engine === 'ollama' && fs.existsSync(PATHS.ollamaCmd)) {
-    spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    return { ok: true, message: 'Serveur Ollama démarré.' };
+
+  if (!started.length) {
+    return { ok: false, error: 'Aucun moteur local installé. Ouvrez l’onglet Modèles & Matériel.' };
   }
-  return { ok: false, error: 'Aucun moteur local installé. Ouvrez l’onglet Modèles & Matériel.' };
+  return { ok: true, message: `Démarrage lancé (${started.join(' → ')}).` };
 }
 
 async function stopAllServices() {
-  if (fs.existsSync(PATHS.strataStopScript)) {
-    const res = await execFilePromise(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PATHS.strataStopScript],
-      { timeout: 30000 }
-    );
-    hermesCache.ts = 0;
-    return { ok: res.ok, message: res.ok ? 'Tous les services ont été arrêtés.' : res.stderr || 'Erreur lors de l’arrêt.' };
+  const p = config.ports || {};
+  await stopOrvionSense();
+  if (fs.existsSync(PATHS.hermesCmd)) {
+    await execFilePromise(PATHS.hermesCmd, ['gateway', 'stop'], { timeout: 15000 });
   }
   if (fs.existsSync(PATHS.strataCmd)) {
-    await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure']);
+    await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
+  }
+  if ((await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1000)).ok) {
+    await stopOllamaService();
   }
   hermesCache.ts = 0;
-  return { ok: true, message: 'Services arrêtés.' };
-}
-
-function updateLocaliveTomlBrain(endpointUrl, modelId, asrDevice, disableRouter) {
-  if (!fs.existsSync(PATHS.localiveToml)) return { ok: false, error: 'localive.toml absent.' };
-  backupFile(userDataDir(), PATHS.localiveToml);
-  const v = (config && config.voice) || {};
-  const female = String(v.customFile || v.female || 'Ninon').replace(/"/g, '');
-  const male = String(v.male || 'Lucien').replace(/"/g, '');
-  const defaultGender = v.defaultGender === 'male' ? 'male' : 'female';
-  const waitNotice = v.waitNotice !== false ? 'true' : 'false';
-  try {
-    const content = [
-      '# Ecrit automatiquement par Orvion v2.2',
-      '',
-      '[server]',
-      'host = "127.0.0.1"',
-      `port = ${(config.ports && config.ports.localive) || 8787}`,
-      '',
-      '[huggingface]',
-      'offline = true',
-      '',
-      '[voice]',
-      `default = "${defaultGender}"`,
-      `female = "${female}"`,
-      `male = "${male}"`,
-      `wait_notice = ${waitNotice}`,
-      'threads = 4',
-      '',
-      '[asr]',
-      'model = "moondream/parakeet-ultra"',
-      `device = "${asrDevice === 'cuda' ? 'cuda' : 'cpu'}"`,
-      '',
-      '[decision]',
-      `enabled = ${disableRouter ? 'false' : 'true'}`,
-      `dedicated = ${disableRouter ? 'false' : 'true'}`,
-      '',
-      '[routing]',
-      `enabled = ${disableRouter ? 'false' : 'true'}`,
-      `gpu_layers = ${disableRouter ? 0 : 99}`,
-      '',
-      '[brain]',
-      `backend = "${endpointUrl.includes(':11434') ? 'ollama' : 'lmstudio'}"`,
-      `external_url = "${endpointUrl.replace(/"/g, '')}"`,
-      `external_model = "${String(modelId || '').replace(/"/g, '')}"`,
-      'reasoning_level = "off"',
-      '',
-      '[llm]',
-      'lmstudio_reasoning = "off"',
-      'temperature = 0.2',
-      'max_tokens = 400',
-      '',
-      '[search]',
-      'engine = "off"',
-      '',
-    ].join('\r\n');
-    fs.writeFileSync(PATHS.localiveToml, content, 'utf8');
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
+  return { ok: true, message: 'Tous les services Orvion ont été arrêtés.' };
 }
 
 function writeHermesBriefingConfig(briefing) {
@@ -643,7 +725,7 @@ function writeHermesBriefingConfig(briefing) {
 
 ipcMain.handle('get-config', () => config);
 
-ipcMain.handle('save-config', (_e, patch) => {
+ipcMain.handle('save-config', async (_e, patch) => {
   config = {
     ...config,
     ...patch,
@@ -657,16 +739,17 @@ ipcMain.handle('save-config', (_e, patch) => {
   };
   saveConfig(userDataDir(), config);
   if (patch.briefing) writeHermesBriefingConfig(config.briefing);
+  if (patch.ui && typeof patch.ui.offlineStrict === 'boolean') {
+    await syncOrvionSenseConfig({ offline_strict: patch.ui.offlineStrict });
+  }
   return config;
 });
 
 ipcMain.handle('get-status', async (_e, force = false) => {
   const p = config.ports || {};
-  const [strata, ollama, localive, cornelius, orvionSense, hermes, hwSpec, media] = await Promise.all([
+  const [strata, ollama, orvionSense, hermes, hwSpec, media] = await Promise.all([
     fetchJson(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 2000),
     fetchJson(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500),
-    fetchJson(`http://127.0.0.1:${p.localive || 8787}/health`, 2000),
-    fetchOk(`http://127.0.0.1:${p.cornelius || 3000}`, 2000),
     fetchJson(`http://127.0.0.1:${p.orvionSense || 8790}/health`, 2000),
     getHermesStatus(force),
     getHardwareSpec(force),
@@ -678,9 +761,10 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     : null;
 
   const senseUp = orvionSense.ok && Boolean(orvionSense.data && orvionSense.data.ok);
-  const upCount = [strata.ok, hermes.up, localive.ok && localive.data && localive.data.ready, cornelius.ok, senseUp].filter(Boolean).length;
-  updateTray(upCount, 5);
+  const upCount = [strata.ok, ollama.ok, hermes.up, senseUp].filter(Boolean).length;
+  updateTray(upCount, 4);
 
+  const sp = getSensePaths();
   return {
     timestamp: new Date().toLocaleTimeString('fr-FR'),
     strata: {
@@ -698,32 +782,17 @@ ipcMain.handle('get-status', async (_e, force = false) => {
       ...hermes,
       installed: fs.existsSync(PATHS.hermesCmd),
     },
-    localive: {
-      up: localive.ok && Boolean(localive.data && localive.data.ready),
-      status: localive.ok && localive.data ? localive.data.status : 'Arrêté',
-      tts: localive.ok && localive.data ? localive.data.tts : null,
-      asr: localive.ok && localive.data ? localive.data.asr : null,
-      brain: localive.ok && localive.data ? localive.data.brain_file : null,
-      installed: fs.existsSync(PATHS.localiveStart),
+    orvionSense: {
+      up: senseUp,
+      installed: fs.existsSync(sp.start),
+      ready: fs.existsSync(sp.venvPy),
+      version: orvionSense.ok && orvionSense.data ? orvionSense.data.version : null,
+      license: orvionSense.ok && orvionSense.data ? orvionSense.data.license : 'GPL-3.0-only',
     },
-    cornelius: {
-      up: cornelius.ok,
-      installed: fs.existsSync(PATHS.corneliusStart),
-    },
-    orvionSense: (() => {
-      const sp = getSensePaths();
-      return {
-        up: senseUp,
-        installed: fs.existsSync(sp.start),
-        ready: fs.existsSync(sp.venvPy),
-        version: orvionSense.ok && orvionSense.data ? orvionSense.data.version : null,
-        license: orvionSense.ok && orvionSense.data ? orvionSense.data.license : 'GPL-3.0-only',
-      };
-    })(),
     hwSpec,
     media,
     envStatus: getEnvStatus(PATHS.hermesEnv),
-    autostart: fs.existsSync(PATHS.startupLink),
+    autostart: fs.existsSync(PATHS.startupLink) || fs.existsSync(PATHS.legacyStartupLink),
     apps: {
       strataDesktop: fs.existsSync(PATHS.strataDesktop),
       openwork: fs.existsSync(PATHS.openworkExe),
@@ -736,14 +805,14 @@ ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
   const [hw, ollamaModels] = await Promise.all([getHardwareSpec(force), getOllamaModels(force)]);
   const strataPackInstalled = detectStrataPackInstalled();
   const recommendations = getRecommendations(hw, { ollamaModels, strataPackInstalled });
+  const sp = getSensePaths();
   return {
     hw,
     installedEngines: {
       strata: fs.existsSync(PATHS.strataCmd),
       ollama: fs.existsSync(PATHS.ollamaCmd),
-      localive: fs.existsSync(PATHS.localiveStart),
-      cornelius: fs.existsSync(PATHS.corneliusStart),
       hermes: fs.existsSync(PATHS.hermesCmd),
+      orvionSense: fs.existsSync(sp.venvPy),
     },
     ollamaModels,
     strataPackInstalled,
@@ -780,22 +849,17 @@ ipcMain.handle('apply-model-selection', async (_e, modelInfo) => {
   };
   saveConfig(userDataDir(), config);
 
-  // Also adapt Localive automatically so it never OOMs alongside the selected LLM
-  let localiveUpdated = false;
-  if (fs.existsSync(PATHS.localiveToml) && config.activeModel) {
-    const r = updateLocaliveTomlBrain(
-      config.endpointUrl,
-      config.activeModel,
-      config.adaptive.asrDevice,
-      config.adaptive.disableLocaliveRouter
-    );
-    localiveUpdated = r.ok;
-  }
+  // Synchroniser automatiquement Orvion Sense (0 Mo VRAM par défaut si asr_device=cpu)
+  const senseSync = await syncOrvionSenseConfig({
+    llm_base_url: getEngineEndpoint(config),
+    llm_model: config.activeModel || '',
+    asr_device: config.adaptive.asrDevice === 'cuda' ? 'cuda' : 'cpu',
+  });
 
   return {
     ok: true,
     config,
-    localiveUpdated,
+    senseUpdated: senseSync.ok,
     tier: hw.tier ? hw.tier.label : '',
     message: `Profil adapté appliqué (${config.adaptive.context}, KV ${config.adaptive.kv}, écoute ${config.adaptive.asrDevice.toUpperCase()}).`,
   };
@@ -859,7 +923,14 @@ ipcMain.handle('stop-all', () => applyOperationalMode('off'));
 ipcMain.handle('run-doctor', async () => {
   const hwSpec = await getHardwareSpec(true);
   const envStatus = getEnvStatus(PATHS.hermesEnv);
-  return runDoctor({ paths: PATHS, config, hwSpec, envStatus });
+  const sp = getSensePaths();
+  return runDoctor({
+    paths: PATHS,
+    config,
+    hwSpec,
+    envStatus,
+    senseReady: fs.existsSync(sp.venvPy),
+  });
 });
 
 ipcMain.handle('tighten-env-acl', () => tightenFileAcl(PATHS.hermesEnv));
@@ -874,10 +945,9 @@ ipcMain.handle('vault-clear', (_e, key) => saveVaultSecret(userDataDir(), safeSt
 ipcMain.handle('list-backups', () => listBackups(userDataDir()));
 ipcMain.handle('restore-backup', (_e, name) => {
   let target = null;
-  if (name.startsWith('localive.toml.')) target = PATHS.localiveToml;
+  if (name.startsWith('config.toml.')) target = PATHS.orvionSenseConfig;
   else if (name.startsWith('SOUL.md.')) target = path.join(PATHS.hermesHome, 'SOUL.md');
   else if (name.startsWith('.env.')) target = PATHS.hermesEnv;
-  else if (name.startsWith('cornelius.sqlite.')) target = path.join(PATHS.corneliusDir, 'data', 'cornelius.sqlite');
   if (!target) return { ok: false, error: 'Cible de restauration inconnue.' };
   return restoreBackup(userDataDir(), name, target);
 });
@@ -982,6 +1052,20 @@ ipcMain.handle('service-action', async (_e, service, action) => {
       return res.ok ? { ok: true, message: 'Strata arrêté.' } : { ok: false, error: res.stderr || 'Erreur arrêt Strata.' };
     }
   }
+  if (service === 'ollama') {
+    if (action === 'start') {
+      if (!fs.existsSync(PATHS.ollamaCmd)) return { ok: false, error: 'Ollama non installé.' };
+      try {
+        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        return { ok: true, message: 'Démarrage d’Ollama (127.0.0.1:11434)…' };
+      } catch (err) {
+        return { ok: false, error: `Impossible de lancer Ollama : ${err.message}` };
+      }
+    }
+    if (action === 'stop') {
+      return stopOllamaService();
+    }
+  }
   if (service === 'hermes') {
     if (action === 'start') {
       if (!fs.existsSync(PATHS.hermesCmd)) return { ok: false, error: 'Hermes non installé.' };
@@ -993,106 +1077,65 @@ ipcMain.handle('service-action', async (_e, service, action) => {
       return { ok: true, message: 'Passerelle Telegram arrêtée.' };
     }
   }
-  if (service === 'localive') {
-    if (action === 'start') {
-      if (!fs.existsSync(PATHS.localiveStart)) return { ok: false, error: 'Localive non installé.' };
-      try {
-        spawnPsScriptDetached(PATHS.localiveStart, ['-NoBrowser'], PATHS.localiveDir, 'localive');
-        return { ok: true, message: 'Démarrage de Localive (voix + écoute CPU)…' };
-      } catch (err) {
-        return { ok: false, error: `Impossible de lancer Localive : ${err.message}` };
-      }
-    }
-    if (action === 'stop') {
-      const port = (config.ports && config.ports.localive) || 8787;
-      await execFilePromise('powershell.exe', [
-        '-NoProfile',
-        '-Command',
-        `Get-NetTCPConnection -LocalPort ${Number(port)} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`,
-      ]);
-      return { ok: true, message: 'Localive arrêté.' };
-    }
-  }
-  if (service === 'cornelius') {
-    if (action === 'start') {
-      if (!fs.existsSync(PATHS.corneliusStart)) return { ok: false, error: 'Cornelius non installé.' };
-      try {
-        spawnPsScriptDetached(PATHS.corneliusStart, ['-TimeoutSeconds', '60'], PATHS.corneliusDir, 'cornelius');
-        return { ok: true, message: 'Démarrage de Cornelius…' };
-      } catch (err) {
-        return { ok: false, error: `Impossible de lancer Cornelius : ${err.message}` };
-      }
-    }
-    if (action === 'stop') {
-      await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PATHS.corneliusStop], {
-        cwd: PATHS.corneliusDir,
-        timeout: 20000,
-      });
-      return { ok: true, message: 'Cornelius arrêté.' };
-    }
-  }
   if (service === 'orvionSense') {
-    const sp = getSensePaths();
-    if (action === 'start') {
-      if (!fs.existsSync(sp.start)) {
-        return { ok: false, error: 'Module Orvion Sense introuvable.' };
-      }
-      if (!fs.existsSync(sp.venvPy)) {
-        return { ok: false, error: `Lancez d’abord "${path.join(sp.dir, 'scripts', 'setup.ps1')}".` };
-      }
-      try {
-        const logDir = path.join(PATHS.localAppData, 'Orvion', 'sense', 'logs');
-        fs.mkdirSync(logDir, { recursive: true });
-        const logFd = fs.openSync(path.join(logDir, 'orvion-sense.log'), 'a');
-        const port = String((config.ports && config.ports.orvionSense) || 8790);
-        const child = spawn(sp.venvPy, ['-m', 'orvion_sense'], {
-          cwd: sp.dir,
-          env: {
-            ...process.env,
-            PYTHONPATH: sp.dir,
-            ORVION_SENSE_HOST: '127.0.0.1',
-            ORVION_SENSE_PORT: port,
-            HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
-            PYTHONUTF8: '1',
-          },
-          detached: true,
-          stdio: ['ignore', logFd, logFd],
-          windowsHide: true,
-        });
-        child.unref();
-        fs.closeSync(logFd);
-        return { ok: true, message: `Démarrage d’Orvion Sense (127.0.0.1:${port})…` };
-      } catch (err) {
-        return { ok: false, error: `Impossible de lancer Orvion Sense : ${err.message}` };
-      }
-    }
-    if (action === 'stop') {
-      await execFilePromise('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.stop], {
-        cwd: sp.dir,
-        timeout: 15000,
-      });
-      return { ok: true, message: 'Orvion Sense arrêté.' };
-    }
+    if (action === 'start') return startOrvionSense();
+    if (action === 'stop') return stopOrvionSense();
   }
   return { ok: false, error: 'Action inconnue.' };
 });
 
+ipcMain.handle('setup-orvion-sense', async () => {
+  if (config.ui && config.ui.offlineStrict) {
+    return { ok: false, error: 'Mode Hors-Ligne strict actif : désactivez-le pour installer Orvion Sense.' };
+  }
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.setup)) {
+    return { ok: false, error: 'Script setup.ps1 d’Orvion Sense introuvable.' };
+  }
+  const logDir = path.dirname(sp.logFile);
+  fs.mkdirSync(logDir, { recursive: true });
+  const res = await execFilePromise(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
+    { cwd: sp.dir, timeout: 600000, maxBuffer: 8 * 1024 * 1024 }
+  );
+  try {
+    fs.writeFileSync(path.join(logDir, 'setup.log'), `${res.stdout}\n${res.stderr}`.trim(), 'utf8');
+  } catch {
+    // non-fatal
+  }
+  if (!res.ok) {
+    return { ok: false, error: (res.stderr || res.stdout || 'Échec de l’installation d’Orvion Sense.').slice(0, 400) };
+  }
+  return { ok: true, message: 'Orvion Sense est installé et prêt !' };
+});
+
 ipcMain.handle('toggle-autostart', async (_e, enable) => {
   if (enable) {
+    const sp = getSensePaths();
+    fs.mkdirSync(PATHS.orvionDataDir, { recursive: true });
+    const psContent = generateStartOrvionScript(config, PATHS, sp.venvPy);
+    fs.writeFileSync(PATHS.orvionStartScript, psContent, 'utf8');
     const script =
       `$ws = New-Object -ComObject WScript.Shell; ` +
       `$sc = $ws.CreateShortcut('${PATHS.startupLink.replace(/'/g, "''")}'); ` +
       `$sc.TargetPath = 'powershell.exe'; ` +
-      `$sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${PATHS.strataStartScript}"'; ` +
-      `$sc.WorkingDirectory = '${path.dirname(PATHS.strataStartScript).replace(/'/g, "''")}'; ` +
+      `$sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${PATHS.orvionStartScript}"'; ` +
+      `$sc.WorkingDirectory = '${PATHS.orvionDataDir.replace(/'/g, "''")}'; ` +
       `$sc.WindowStyle = 7; ` +
-      `$sc.Description = 'Demarre Orvion (Strata, Hermes, Localive, Cornelius)'; ` +
+      `$sc.Description = 'Demarre Orvion (LLM, Telegram, Orvion Sense GPLv3)'; ` +
       `$sc.Save()`;
     const res = await execFilePromise('powershell.exe', ['-NoProfile', '-Command', script]);
+    try {
+      if (fs.existsSync(PATHS.legacyStartupLink)) fs.unlinkSync(PATHS.legacyStartupLink);
+    } catch {
+      // non-fatal
+    }
     return { ok: res.ok, enabled: fs.existsSync(PATHS.startupLink) };
   }
   try {
     if (fs.existsSync(PATHS.startupLink)) fs.unlinkSync(PATHS.startupLink);
+    if (fs.existsSync(PATHS.legacyStartupLink)) fs.unlinkSync(PATHS.legacyStartupLink);
     return { ok: true, enabled: false };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -1234,9 +1277,8 @@ ipcMain.handle('trigger-telegram-briefing', () => {
 
 ipcMain.handle('read-log', (_e, target) => {
   const map = {
+    orvionSense: PATHS.orvionSenseLog,
     strata: PATHS.strataLog,
-    localive: PATHS.localiveLog,
-    cornelius: PATHS.corneliusLog,
     hermes: PATHS.hermesGatewayLog,
   };
   const file = map[target];
@@ -1258,6 +1300,7 @@ ipcMain.handle('export-diagnostic', async (_e, mode = 'copy') => {
   const hw = await getHardwareSpec(true);
   const hermes = await getHermesStatus(true);
   const envSt = getEnvStatus(PATHS.hermesEnv);
+  const sp = getSensePaths();
   const lines = [
     `=== Diagnostic Orvion v${app.getVersion()} ===`,
     `Date: ${new Date().toISOString()}`,
@@ -1268,14 +1311,15 @@ ipcMain.handle('export-diagnostic', async (_e, mode = 'copy') => {
     `Disque: ${hw.disk ? `${hw.disk.freeGB} / ${hw.disk.totalGB} Go libres` : 'inconnu'}`,
     `Moteur actif: ${config.engine} | Endpoint: ${getEngineEndpoint(config)}`,
     `Profil adaptatif: ctx=${config.adaptive.context}, kv=${config.adaptive.kv}, vision=${config.adaptive.vision}, asr=${config.adaptive.asrDevice}`,
+    `Orvion Sense (.venv): ${fs.existsSync(sp.venvPy) ? 'prêt' : 'absent'} | Voix: ${(config.voice && config.voice.activeVoice) || 'fr_FR-siwis-medium'} | Whisper: ${(config.voice && config.voice.asrModel) || 'base'}`,
     `Hermes: ${hermes.detail}`,
     `Clés présentes (masquées): ${Object.entries(envSt).filter(([, v]) => v.configured).map(([k]) => k).join(', ') || 'aucune'}`,
     '',
     '--- Tail Strata Log ---',
     fs.existsSync(PATHS.strataLog) ? fs.readFileSync(PATHS.strataLog, 'utf8').split(/\r?\n/).slice(-25).join('\n') : '(absent)',
     '',
-    '--- Tail Localive Log ---',
-    fs.existsSync(PATHS.localiveLog) ? fs.readFileSync(PATHS.localiveLog, 'utf8').split(/\r?\n/).slice(-25).join('\n') : '(absent)',
+    '--- Tail Orvion Sense Log ---',
+    fs.existsSync(PATHS.orvionSenseLog) ? fs.readFileSync(PATHS.orvionSenseLog, 'utf8').split(/\r?\n/).slice(-25).join('\n') : '(absent)',
   ];
   const report = redactSecrets(lines.join('\n'));
   if (mode === 'save') {
@@ -1293,51 +1337,115 @@ ipcMain.handle('export-diagnostic', async (_e, mode = 'copy') => {
 });
 
 // ---------------------------------------------------------------------------
-// Voices & Style (Localive Phonon FR + Hermes SOUL.md + Cornelius + Chat IA)
+// Voices & Style (Orvion Sense Piper GPLv3 + Hermes SOUL.md + Chat IA)
 // ---------------------------------------------------------------------------
-ipcMain.handle('get-voices-style', () => {
-  const localivePython = path.join(PATHS.localiveDir, '.venv', 'Scripts', 'python.exe');
+ipcMain.handle('get-voices-style', async () => {
+  const sp = getSensePaths();
+  const piperDir = path.join(sp.modelsDir, 'piper');
+  const voices = PIPER_VOICES.map((v) => {
+    const onnxPath = path.join(piperDir, `${v.voiceId}.onnx`);
+    const cfgPath = path.join(piperDir, `${v.voiceId}.onnx.json`);
+    const installed = fs.existsSync(onnxPath) && fs.statSync(onnxPath).size > 100000 && fs.existsSync(cfgPath);
+    return { ...v, installed };
+  });
+  const port = (config.ports && config.ports.orvionSense) || 8790;
+  const senseHealth = await fetchJson(`http://127.0.0.1:${port}/health`, 1200);
+  const resolved = resolvePiperVoice(config.voice && config.voice.activeVoice);
   return {
-    voices: FRENCH_VOICES,
+    voices,
     styles: AGENT_STYLES,
-    voice: config.voice,
+    voice: {
+      activeVoice: resolved.id,
+      lengthScale: Number((config.voice && config.voice.lengthScale) || 1.0),
+      wakeWord: (config.voice && config.voice.wakeWord) || 'orvion',
+      asrModel: (config.voice && config.voice.asrModel) || 'base',
+    },
     style: config.style,
-    previewSupported: fs.existsSync(localivePython),
-    corneliusInstalled: fs.existsSync(path.join(PATHS.corneliusDir, 'data', 'cornelius.sqlite')),
+    senseReady: fs.existsSync(sp.venvPy),
+    senseUp: Boolean(senseHealth.ok && senseHealth.data && senseHealth.data.ok),
     hermesInstalled: fs.existsSync(PATHS.hermesHome),
-    localiveInstalled: fs.existsSync(PATHS.localiveToml),
   };
 });
 
-ipcMain.handle('pick-voice-file', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'Choisir un fichier de voix Phonon (.safetensors)',
-    filters: [{ name: 'Voix Phonon', extensions: ['safetensors'] }],
-    properties: ['openFile'],
+ipcMain.handle('download-sense-voice', async (_e, voiceId) => {
+  if (config.ui && config.ui.offlineStrict) {
+    return { ok: false, error: 'Mode Hors-Ligne strict actif : téléchargement bloqué.' };
+  }
+  const spec = PIPER_VOICES.find((v) => v.voiceId === voiceId || v.id === voiceId);
+  if (!spec) return { ok: false, error: `Voix Piper inconnue : ${voiceId}` };
+
+  const port = (config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    const res = await fetch(`http://127.0.0.1:${port}/api/voices/${encodeURIComponent(spec.voiceId)}/download`, {
+      method: 'POST',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      return { ok: true, message: `Voix « ${spec.name} » téléchargée et prête hors-ligne !` };
+    }
+    const errTxt = await res.text().catch(() => '');
+    return { ok: false, error: `Téléchargement refusé (HTTP ${res.status}) : ${errTxt.slice(0, 180)}` };
+  } catch {
+    // Fallback si Orvion Sense n'est pas encore démarré
+  }
+
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.venvPy)) {
+    return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
+  }
+  const pyCode = [
+    'import sys',
+    'from pathlib import Path',
+    'from orvion_sense.voices import download_voice',
+    'download_voice(sys.argv[1], Path(sys.argv[2]))',
+  ].join('\n');
+  const r = await execFilePromise(sp.venvPy, ['-c', pyCode, spec.voiceId, sp.modelsDir], {
+    cwd: sp.dir,
+    env: { ...process.env, PYTHONPATH: sp.dir, PYTHONUTF8: '1' },
+    timeout: 180000,
   });
-  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
-  return { ok: true, filePath: res.filePaths[0] };
+  if (!r.ok) return { ok: false, error: (r.stderr || 'Échec du téléchargement.').slice(0, 220) };
+  return { ok: true, message: `Voix « ${spec.name} » téléchargée et prête hors-ligne !` };
 });
 
 ipcMain.handle('apply-voice-style', async (_e, payload) => {
-  config.voice = { ...config.voice, ...(payload.voice || {}) };
+  const incomingVoice = payload.voice || {};
+  const resolved = resolvePiperVoice(incomingVoice.activeVoice || (config.voice && config.voice.activeVoice));
+  const lengthScale = Math.max(0.5, Math.min(2.0, Number(incomingVoice.lengthScale || 1.0)));
+  const wakeWord = String(incomingVoice.wakeWord || 'orvion').trim().toLowerCase().slice(0, 32) || 'orvion';
+  const allowedAsr = ['tiny', 'base', 'small', 'medium', 'large-v3-turbo'];
+  const asrModel = allowedAsr.includes(incomingVoice.asrModel) ? incomingVoice.asrModel : 'base';
+
+  config.voice = {
+    activeVoice: resolved.id,
+    lengthScale,
+    wakeWord,
+    asrModel,
+  };
   config.style = { ...config.style, ...(payload.style || {}) };
   saveConfig(userDataDir(), config);
 
   const synced = [];
   const warnings = [];
 
-  // 1. Update Localive localive.toml
-  if (fs.existsSync(PATHS.localiveToml)) {
-    const r = updateLocaliveTomlBrain(
-      getEngineEndpoint(config),
-      config.activeModel || 'qwen4-35b-a3b-custom-qwen4-35b-a3b-abliterated',
-      config.adaptive.asrDevice,
-      config.adaptive.disableLocaliveRouter
-    );
-    if (r.ok) synced.push('Localive (redémarrer Localive pour charger une nouvelle voix)');
-    else warnings.push(`Localive : ${r.error}`);
-  }
+  // 1. Synchronize Orvion Sense (config.toml + live API if running)
+  const sensePatch = {
+    tts_voice: resolved.voiceId,
+    tts_speaker_id: resolved.speakerId,
+    tts_length_scale: lengthScale,
+    wake_word: wakeWord,
+    asr_model: asrModel,
+    asr_language: config.style.language === 'en' ? 'en' : 'fr',
+    system_prompt: buildSenseSystemPrompt(config.style),
+    llm_base_url: getEngineEndpoint(config),
+    llm_model: config.activeModel || '',
+  };
+  const sr = await syncOrvionSenseConfig(sensePatch);
+  if (sr.ok) synced.push(`Orvion Sense${sr.live ? ' (à chaud)' : ' (enregistré)'}`);
+  else warnings.push(`Orvion Sense : ${sr.error}`);
 
   // 2. Update Hermes SOUL.md
   if (fs.existsSync(PATHS.hermesHome)) {
@@ -1352,99 +1460,97 @@ ipcMain.handle('apply-voice-style', async (_e, payload) => {
     }
   }
 
-  // 3. Update Cornelius household_personality in SQLite
-  const corneliusDb = path.join(PATHS.corneliusDir, 'data', 'cornelius.sqlite');
-  if (fs.existsSync(corneliusDb)) {
-    backupFile(userDataDir(), corneliusDb);
-    const personality = buildCorneliusPersonality(config.style);
-    const pyScript = [
-      'import sqlite3, sys',
-      'db, txt = sys.argv[1], sys.argv[2]',
-      'c = sqlite3.connect(db)',
-      'cur = c.execute("UPDATE household_personality SET instructions = ? WHERE id = 1", (txt,))',
-      'if cur.rowcount == 0:',
-      '    c.execute("INSERT INTO household_personality (id, instructions) VALUES (1, ?)", (txt,))',
-      'c.commit()',
-    ].join('\n');
-    const r = await execFilePromise('python', ['-c', pyScript, corneliusDb, personality], { timeout: 6000 });
-    if (r.ok) synced.push('Cornelius (personnalité)');
-    else {
-      // Fallback column discovery in case schema name differs
-      const pyFallback = [
-        'import sqlite3, sys',
-        'db, txt = sys.argv[1], sys.argv[2]',
-        'c = sqlite3.connect(db)',
-        'cols = [r[1] for r in c.execute("PRAGMA table_info(household_personality)").fetchall()]',
-        'tcol = next((x for x in cols if x.lower() != "id"), None)',
-        'if not tcol: raise RuntimeError("Colonne texte introuvable")',
-        'cur = c.execute(f"UPDATE household_personality SET [{tcol}] = ? WHERE id = 1", (txt,))',
-        'if cur.rowcount == 0:',
-        '    c.execute(f"INSERT INTO household_personality (id, [{tcol}]) VALUES (1, ?)", (txt,))',
-        'c.commit()',
-      ].join('\n');
-      const r2 = await execFilePromise('python', ['-c', pyFallback, corneliusDb, personality], { timeout: 6000 });
-      if (r2.ok) synced.push('Cornelius (personnalité)');
-      else warnings.push('Cornelius : schéma SQLite non reconnu');
-    }
-  }
-
   synced.push('Chat IA (immédiat)');
   return { ok: true, config, synced, warnings };
 });
 
-ipcMain.handle('preview-voice', async (_e, voiceName, sampleText) => {
-  const localivePython = path.join(PATHS.localiveDir, '.venv', 'Scripts', 'python.exe');
-  if (!fs.existsSync(localivePython)) {
-    return { ok: false, error: 'Environnement Localive (Phonon) introuvable.' };
-  }
-  const text = String(sampleText || 'Bonjour ! Je suis ton assistant IA local, prêt à t’aider.').slice(0, 180);
-  const voice = String(voiceName || 'Ninon');
-  const hfHome = path.join(PATHS.localiveDir, 'models', 'hf');
-  const pyCode = [
-    'import base64, io, os, sys, wave',
-    'import numpy as np',
-    'os.environ["RAYON_NUM_THREADS"] = "4"',
-    'os.environ["HF_HOME"] = sys.argv[1]',
-    'os.environ["HF_HUB_OFFLINE"] = "1"',
-    'import ptts',
-    'voice, text = sys.argv[2], sys.argv[3]',
-    'try:',
-    '    tts = ptts.TTS("hf://gradium/phonon-40m-fr", device="cpu", quant="q8", voice="Ninon" if not voice.endswith(".safetensors") else voice, lang="fr")',
-    '    if voice.endswith(".safetensors"):',
-    '        stem = os.path.splitext(os.path.basename(voice))[0]',
-    '        tts.add_voice(stem, voice)',
-    '        v_arg = stem',
-    '    else:',
-    '        v_arg = voice',
-    '    chunks = [np.asarray(c, dtype=np.float32) for c in tts.stream(text, voice=v_arg)]',
-    '    if not chunks: raise RuntimeError("Aucun audio produit")',
-    '    audio = np.concatenate(chunks)',
-    '    audio = np.clip(audio, -1.0, 1.0)',
-    '    pcm = (audio * 32767.0).astype(np.int16)',
-    '    sr = int(getattr(tts, "sample_rate", 24000) or 24000)',
-    '    buf = io.BytesIO()',
-    '    with wave.open(buf, "wb") as wf:',
-    '        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr); wf.writeframes(pcm.tobytes())',
-    '    sys.stdout.write("WAV_B64:" + base64.b64encode(buf.getvalue()).decode("ascii"))',
-    'except Exception as e:',
-    '    sys.stderr.write(str(e)); sys.exit(2)',
-  ].join('\n');
+ipcMain.handle('preview-voice', async (_e, voiceKey, sampleText, lengthScaleArg) => {
+  const resolved = resolvePiperVoice(voiceKey || (config.voice && config.voice.activeVoice));
+  const lengthScale = Math.max(
+    0.5,
+    Math.min(2.0, Number(lengthScaleArg || (config.voice && config.voice.lengthScale) || 1.0))
+  );
+  const cleanText = stripSimpleMarkdownForTts(
+    sampleText || 'Bonjour ! Je suis Orvion, ton assistant IA local et libre.'
+  ).slice(0, 600);
+  if (!cleanText) return { ok: false, error: 'Aucun texte à synthétiser.' };
 
-  const res = await execFilePromise(localivePython, ['-c', pyCode, hfHome, voice, text], {
-    timeout: 35000,
-    maxBuffer: 12 * 1024 * 1024,
-  });
-  if (!res.ok || !res.stdout.includes('WAV_B64:')) {
-    const errTxt = (res.stderr || '').trim();
-    if (/not found|offline|cache|gated|401|403/i.test(errTxt)) {
+  const port = (config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    const res = await fetch(`http://127.0.0.1:${port}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: cleanText,
+        voice: resolved.voiceId,
+        speaker_id: resolved.speakerId,
+        length_scale: lengthScale,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { ok: true, dataUrl: `data:audio/wav;base64,${buf.toString('base64')}` };
+    }
+    if (res.status === 409) {
       return {
         ok: false,
-        error: `La voix « ${voice} » n’est pas encore téléchargée en cache local (seules Ninon et Lucien sont en cache hors-ligne par défaut). Renseignez un jeton HF dans l’admin Localive (127.0.0.1:8787) pour la télécharger une seule fois.`,
+        error: `La voix « ${resolved.name} » n’est pas encore téléchargée. Cliquez sur « Télécharger » dans l’onglet Voix & Style.`,
       };
     }
-    return { ok: false, error: errTxt || 'Erreur de synthèse vocale.' };
+    const errTxt = await res.text().catch(() => '');
+    return { ok: false, error: `Erreur TTS (HTTP ${res.status}) : ${errTxt.slice(0, 180)}` };
+  } catch {
+    // Fallback direct CPU hors-ligne si le serveur Orvion Sense est arrêté
   }
-  const b64 = res.stdout.split('WAV_B64:')[1].trim();
+
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.venvPy)) {
+    return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
+  }
+  const pyCode = [
+    'import base64, sys',
+    'from pathlib import Path',
+    'from orvion_sense.tts import TtsEngine',
+    'voice_id, text, spk_raw, ls_raw, models_dir = sys.argv[1:6]',
+    'spk = None if spk_raw == "null" else int(spk_raw)',
+    'engine = TtsEngine(Path(models_dir))',
+    'wav, _ms = engine.synthesize_wav(text, voice_id=voice_id, speaker_id=spk, length_scale=float(ls_raw))',
+    'sys.stdout.write("WAV_B64:" + base64.b64encode(wav).decode("ascii"))',
+  ].join('\n');
+
+  const r = await execFilePromise(
+    sp.venvPy,
+    [
+      '-c',
+      pyCode,
+      resolved.voiceId,
+      cleanText,
+      resolved.speakerId === null ? 'null' : String(resolved.speakerId),
+      String(lengthScale),
+      sp.modelsDir,
+    ],
+    {
+      cwd: sp.dir,
+      env: { ...process.env, PYTHONPATH: sp.dir, PYTHONUTF8: '1' },
+      timeout: 35000,
+      maxBuffer: 12 * 1024 * 1024,
+    }
+  );
+  if (!r.ok || !r.stdout.includes('WAV_B64:')) {
+    const errTxt = (r.stderr || '').trim();
+    if (/FileNotFoundError|pas encore téléchargée/i.test(errTxt)) {
+      return {
+        ok: false,
+        error: `La voix « ${resolved.name} » n’est pas encore téléchargée. Cliquez sur « Télécharger » dans l’onglet Voix & Style.`,
+      };
+    }
+    return { ok: false, error: errTxt.slice(0, 220) || 'Erreur de synthèse vocale Piper.' };
+  }
+  const b64 = r.stdout.split('WAV_B64:')[1].trim();
   return { ok: true, dataUrl: `data:audio/wav;base64,${b64}` };
 });
 

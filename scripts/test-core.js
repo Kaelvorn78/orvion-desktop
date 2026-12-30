@@ -7,7 +7,8 @@ const fs = require('fs');
 
 const { detectHardware, classifyHardwareTier } = require('../src/core/hardware');
 const { getRecommendations } = require('../src/core/catalog');
-const { redactSecrets, getDefaultPaths, loadConfig, saveConfig } = require('../src/core/config');
+const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript } = require('../src/core/config');
+const { PIPER_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
 const { getEnvStatus, updateEnvKeys } = require('../src/core/env_store');
 const { upsertChat, loadChats, deleteChat } = require('../src/core/chats');
 
@@ -73,6 +74,37 @@ async function main() {
     assert.strictEqual(loadChats(tmp).length, 1);
     deleteChat(tmp, saved.id);
     assert.strictEqual(loadChats(tmp).length, 0);
+
+    // 6. Orvion Sense voices (100% libre), TOML patcher & autostart generator
+    assert.strictEqual(PIPER_VOICES.length, 5);
+    for (const v of PIPER_VOICES) {
+      assert.ok(!/noncommercial|\bnc\b/i.test(v.license), `Licence non commerciale interdite : ${v.license}`);
+    }
+    assert.strictEqual(resolvePiperVoice('Ninon').id, 'fr_FR-siwis-medium');
+    assert.strictEqual(resolvePiperVoice('Lucien').id, 'fr_FR-tom-medium');
+    assert.strictEqual(resolvePiperVoice('fr_FR-gilles-low').id, 'fr_FR-gilles-low');
+    assert.ok(buildSenseSystemPrompt({ presetId: 'warm', language: 'fr', addressForm: 'tu' }).includes('lecture vocale'));
+
+    const tomlPath = path.join(tmp, 'sense', 'config.toml');
+    patchSenseConfigToml(tomlPath, {
+      tts_voice: 'fr_FR-siwis-medium',
+      tts_speaker_id: 0,
+      offline_strict: true,
+      system_prompt: 'Ligne 1\nLigne "2"',
+    });
+    patchSenseConfigToml(tomlPath, {
+      tts_speaker_id: null,
+      tts_voice: 'fr_FR-tom-medium',
+    });
+    const tomlTxt = fs.readFileSync(tomlPath, 'utf8');
+    assert.ok(tomlTxt.includes('tts_voice = "fr_FR-tom-medium"'), 'TOML voice updated');
+    assert.ok(!tomlTxt.includes('tts_speaker_id'), 'TOML null key removed');
+    assert.ok(tomlTxt.includes('offline_strict = true'), 'TOML bool preserved');
+    assert.ok(tomlTxt.includes('system_prompt = "Ligne 1\\nLigne \\"2\\""'), 'TOML string escaped');
+
+    const psScript = generateStartOrvionScript(cfg, getDefaultPaths(), 'C:\\Orvion\\sense\\.venv\\Scripts\\python.exe');
+    assert.ok(psScript.includes('orvion_sense'), 'Autostart launches orvion_sense');
+    assert.ok(!/localive|cornelius/i.test(psScript), 'Autostart must not mention Localive or Cornelius');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -1,30 +1,70 @@
 'use strict';
 
 /**
- * Catalogue des 15 voix francaises verifiees de gradium/phonon-voices (Localive)
- * + styles / personnalites synchronisables entre Chat IA, Hermes (SOUL.md) et Cornelius.
+ * Catalogue des voix francaises libres Piper TTS (Orvion Sense, 100 % compatibles GNU GPLv3)
+ * + styles / personnalites synchronisables entre Chat IA, Orvion Sense et Hermes (SOUL.md).
  */
 
-const FRENCH_VOICES = [
-  // Feminines (9)
-  { id: 'Ninon', gender: 'female', cachedByDefault: true, tag: 'Naturelle', desc: 'Ton rond et équilibré, humour léger maîtrisé. Déjà en cache hors-ligne.' },
-  { id: 'Noémie', gender: 'female', cachedByDefault: false, tag: 'Chaleureuse', desc: 'Jeune parisienne expressive, vive et enjouée.' },
-  { id: 'Coralie', gender: 'female', cachedByDefault: false, tag: 'Pétillante', desc: 'Douce, aérienne et lumineuse, idéale pour une interaction légère.' },
-  { id: 'Tiphaine', gender: 'female', cachedByDefault: false, tag: 'Posée', desc: 'Timbre grave et posé, diction nette et claire.' },
-  { id: 'Maëlys', gender: 'female', cachedByDefault: false, tag: 'Dynamique', desc: 'Énergique, accueillante et directe.' },
-  { id: 'Orianne', gender: 'female', cachedByDefault: false, tag: 'Douce', desc: 'Aérienne, haute et sincère.' },
-  { id: 'Solène', gender: 'female', cachedByDefault: false, tag: 'Enthousiaste', desc: 'Lumineuse et chaleureuse, rythme vivant.' },
-  { id: 'Lilou', gender: 'female', cachedByDefault: false, tag: 'Souriante', desc: 'Jeune parisienne joyeuse et bienveillante.' },
-  { id: 'Hélène', gender: 'female', cachedByDefault: false, tag: 'Autorité calme', desc: 'Profonde et résonante, excellente diction même à vitesse élevée.' },
-
-  // Masculines (6)
-  { id: 'Lucien', gender: 'male', cachedByDefault: true, tag: 'Posé', desc: 'Rond, rassurant et bienveillant. Déjà en cache hors-ligne.' },
-  { id: 'Augustin', gender: 'male', cachedByDefault: false, tag: 'Curieux', desc: 'Animé et expressif, idéal pour vulgarisation et explications.' },
-  { id: 'Arnaud', gender: 'male', cachedByDefault: false, tag: 'Direct', desc: 'Grave, ferme et efficace, va droit au but.' },
-  { id: 'Jules', gender: 'male', cachedByDefault: false, tag: 'Vivant', desc: 'Expressif et enthousiaste pour les échanges énergiques.' },
-  { id: 'Baptiste', gender: 'male', cachedByDefault: false, tag: 'Enjoué', desc: 'Rythmé, intonations vivantes et touche légère.' },
-  { id: 'Marius', gender: 'male', cachedByDefault: false, tag: 'Assuré', desc: 'Énergique et posé, ton confiant et convaincant.' },
+const PIPER_VOICES = [
+  {
+    id: 'fr_FR-siwis-medium',
+    voiceId: 'fr_FR-siwis-medium',
+    speakerId: null,
+    name: 'Siwis',
+    gender: 'female',
+    tag: 'Naturelle',
+    license: 'CC BY 4.0',
+    sizeMb: 63,
+    desc: 'Voix féminine française claire et naturelle (dataset SIWIS, Université d’Édimbourg).',
+  },
+  {
+    id: 'fr_FR-upmc-medium#0',
+    voiceId: 'fr_FR-upmc-medium',
+    speakerId: 0,
+    name: 'Jessica (UPMC)',
+    gender: 'female',
+    tag: 'Claire',
+    license: 'CC BY-SA 4.0',
+    sizeMb: 77,
+    desc: 'Locutrice française issue du corpus MaryTTS / UPMC (modèle multi-voix avec Pierre).',
+  },
+  {
+    id: 'fr_FR-upmc-medium#1',
+    voiceId: 'fr_FR-upmc-medium',
+    speakerId: 1,
+    name: 'Pierre (UPMC)',
+    gender: 'male',
+    tag: 'Posé',
+    license: 'CC BY-SA 4.0',
+    sizeMb: 77,
+    desc: 'Locuteur français posé issu du corpus MaryTTS / UPMC (modèle multi-voix avec Jessica).',
+  },
+  {
+    id: 'fr_FR-tom-medium',
+    voiceId: 'fr_FR-tom-medium',
+    speakerId: null,
+    name: 'Tom',
+    gender: 'male',
+    tag: 'Expressif',
+    license: 'AGPLv3',
+    sizeMb: 63,
+    desc: 'Voix masculine française expressive et posée, idéale pour les réponses longues.',
+  },
+  {
+    id: 'fr_FR-gilles-low',
+    voiceId: 'fr_FR-gilles-low',
+    speakerId: null,
+    name: 'Gilles',
+    gender: 'male',
+    tag: 'Ultra-léger',
+    license: 'CC0',
+    sizeMb: 20,
+    desc: 'Domaine public (CC0), ultra-légère et quasi instantanée sur tout CPU.',
+  },
 ];
+
+// Alias de compatibilité pour les modules/tests existants
+const FRENCH_VOICES = PIPER_VOICES;
 
 const AGENT_STYLES = [
   {
@@ -37,7 +77,7 @@ const AGENT_STYLES = [
   {
     id: 'warm',
     name: 'Chaleureux & naturel',
-    tagline: 'Bienveillant, fluide, humour léger (style Cornelius).',
+    tagline: "Bienveillant, fluide, humour léger (idéal à l'oral).",
     prompt:
       'Adopte un ton chaleureux, naturel et fluide. Fais preuve d’un humour léger sans jamais être sarcastique. Reste utile, clair et agréable à écouter à l’oral.',
   },
@@ -77,6 +117,33 @@ const AGENT_STYLES = [
   },
 ];
 
+function resolvePiperVoice(key) {
+  const raw = String(key || '').trim();
+  if (!raw) return PIPER_VOICES[0];
+
+  const exact = PIPER_VOICES.find((v) => v.id === raw);
+  if (exact) return exact;
+
+  const byBase = PIPER_VOICES.find((v) => v.voiceId === raw);
+  if (byBase) return byBase;
+
+  // Compatibilité douce avec d'anciens profils v2.2
+  const lower = raw.toLowerCase();
+  if (['lucien', 'augustin', 'arnaud', 'jules', 'baptiste', 'marius', 'male', 'tom'].includes(lower)) {
+    return PIPER_VOICES.find((v) => v.id === 'fr_FR-tom-medium') || PIPER_VOICES[0];
+  }
+  if (lower === 'gilles') {
+    return PIPER_VOICES.find((v) => v.id === 'fr_FR-gilles-low') || PIPER_VOICES[0];
+  }
+  if (lower === 'jessica') {
+    return PIPER_VOICES.find((v) => v.id === 'fr_FR-upmc-medium#0') || PIPER_VOICES[0];
+  }
+  if (lower === 'pierre') {
+    return PIPER_VOICES.find((v) => v.id === 'fr_FR-upmc-medium#1') || PIPER_VOICES[0];
+  }
+  return PIPER_VOICES[0];
+}
+
 function buildSystemPrompt(styleConfig) {
   const s = styleConfig || {};
   const preset = AGENT_STYLES.find((x) => x.id === s.presetId) || AGENT_STYLES[0];
@@ -99,23 +166,19 @@ function buildSystemPrompt(styleConfig) {
   return [langRule, formRule, core + extra].filter(Boolean).join('\n');
 }
 
-function buildCorneliusPersonality(styleConfig) {
-  const s = styleConfig || {};
-  const preset = AGENT_STYLES.find((x) => x.id === s.presetId) || AGENT_STYLES[1];
-  const formRule = s.language === 'en'
-    ? 'Reply in English.'
-    : s.addressForm === 'vous'
-      ? 'Vouvoie tout le monde.'
-      : 'Tutoie tout le monde.';
-  const core = s.presetId === 'custom' && (s.customPrompt || '').trim()
-    ? s.customPrompt.trim()
-    : preset.prompt;
-  return `${formRule}\n${core}`;
+function buildSenseSystemPrompt(styleConfig) {
+  const base = buildSystemPrompt(styleConfig);
+  const oralRule = (styleConfig && styleConfig.language === 'en')
+    ? 'Keep answers concise and natural for spoken playback (avoid heavy Markdown, tables, or long lists).'
+    : 'Réponds de façon claire et concise, adaptée à une lecture vocale (évite le Markdown lourd, les tableaux et les listes interminables).';
+  return `${base}\n${oralRule}`;
 }
 
 module.exports = {
+  PIPER_VOICES,
   FRENCH_VOICES,
   AGENT_STYLES,
+  resolvePiperVoice,
   buildSystemPrompt,
-  buildCorneliusPersonality,
+  buildSenseSystemPrompt,
 };

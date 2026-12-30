@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.2</title>
+  <title>Orvion v2.3</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.0 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.3 · Analyse…</div>
         </div>
       </div>
 
@@ -105,6 +105,21 @@
           <div class="card service-card">
             <div class="service-top">
               <div>
+                <div class="service-name">Ollama (LLM universel)</div>
+                <div class="service-endpoint">127.0.0.1:11434/v1</div>
+              </div>
+              <span class="badge" id="badge-ollama">—</span>
+            </div>
+            <div class="service-detail" id="detail-ollama">—</div>
+            <div class="service-actions">
+              <button class="btn btn-sm btn-primary" data-svc="ollama" data-act="start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="ollama" data-act="stop">Arrêter</button>
+            </div>
+          </div>
+
+          <div class="card service-card">
+            <div class="service-top">
+              <div>
                 <div class="service-name">Hermes Telegram</div>
                 <div class="service-endpoint">Passerelle mobile + briefing</div>
               </div>
@@ -120,39 +135,7 @@
           <div class="card service-card">
             <div class="service-top">
               <div>
-                <div class="service-name">Localive (Voix &amp; Écoute)</div>
-                <div class="service-endpoint">127.0.0.1:8787/v1</div>
-              </div>
-              <span class="badge" id="badge-localive">—</span>
-            </div>
-            <div class="service-detail" id="detail-localive">—</div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="localive" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="localive" data-act="stop">Arrêter</button>
-              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8787">Admin</button>
-            </div>
-          </div>
-
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Cornelius (Miroir &amp; Vision)</div>
-                <div class="service-endpoint">127.0.0.1:3000</div>
-              </div>
-              <span class="badge" id="badge-cornelius">—</span>
-            </div>
-            <div class="service-detail" id="detail-cornelius">—</div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="cornelius" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="cornelius" data-act="stop">Arrêter</button>
-              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:3000">Ouvrir</button>
-            </div>
-          </div>
-
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Orvion Sense (GPLv3)</div>
+                <div class="service-name">Orvion Sense (Voix &amp; Vision · GPLv3)</div>
                 <div class="service-endpoint">127.0.0.1:8790 · Whisper + Piper + Miroir</div>
               </div>
               <span class="badge" id="badge-orvion-sense">—</span>
@@ -161,6 +144,7 @@
             <div class="service-actions">
               <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start">Démarrer</button>
               <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost hidden" id="btn-setup-sense">Installer Sense</button>
               <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790">Ouvrir Miroir</button>
             </div>
           </div>
@@ -234,7 +218,7 @@
         <header class="page-header">
           <div>
             <h1>Voix &amp; Style de l'agent</h1>
-            <p class="muted">Choisissez parmi 15 voix françaises Phonon et définissez la personnalité (synchronisée sur Chat IA, Hermes Telegram et Cornelius).</p>
+            <p class="muted">Choisissez parmi 5 voix françaises Piper 100 % libres (0 jeton HF, 0 Mo VRAM) et définissez la personnalité synchronisée sur Chat IA, Orvion Sense et Hermes Telegram.</p>
           </div>
           <div class="header-actions">
             <button id="btn-save-voice-style" class="btn btn-primary">Appliquer partout</button>
@@ -243,33 +227,35 @@
 
         <div class="two-col">
           <div class="card">
-            <h3 class="card-title">Voix de l'assistant (Phonon 40M FR · Localive)</h3>
-            <div class="field">
-              <label>Voix par défaut</label>
-              <select id="voice-default-gender" class="select">
-                <option value="female">Voix féminine</option>
-                <option value="male">Voix masculine</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Phrase d'attente naturelle (après 2 s)</label>
-              <label class="switch-inline">
-                <input type="checkbox" id="voice-wait-notice" />
-                <span>Dire une courte phrase d'attente quand la réponse prend plus de 2 s</span>
-              </label>
-            </div>
-            <div class="field">
-              <label>Voix personnalisée (.safetensors — optionnel)</label>
-              <div class="form-row">
-                <input type="text" id="voice-custom-file" class="input" placeholder="Aucune (catalogue intégré)" readonly />
-                <button id="btn-pick-voice-file" class="btn btn-ghost btn-sm">Choisir…</button>
-                <button id="btn-clear-voice-file" class="btn btn-ghost btn-sm">Effacer</button>
+            <h3 class="card-title">Réglages Orvion Sense (Piper · Whisper · Mains libres)</h3>
+            <div class="two-col">
+              <div class="field">
+                <label>Vitesse vocale (Piper)</label>
+                <select id="voice-speed" class="select">
+                  <option value="0.85">Rapide (0.85×)</option>
+                  <option value="1">Normale (1.0×)</option>
+                  <option value="1.15">Posée (1.15×)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Modèle d'écoute (Whisper CPU)</label>
+                <select id="voice-asr-model" class="select">
+                  <option value="tiny">Tiny (ultra-rapide · 75 Mo)</option>
+                  <option value="base">Base (équilibré · 145 Mo)</option>
+                  <option value="small">Small (précis FR · 465 Mo)</option>
+                  <option value="medium">Medium (haute précision)</option>
+                  <option value="large-v3-turbo">Large-v3-Turbo (max)</option>
+                </select>
               </div>
             </div>
             <div class="field">
-              <label>Tester une voix (aperçu audio hors-ligne)</label>
+              <label>Mot d'activation mains libres</label>
+              <input type="text" id="voice-wake-word" class="input" placeholder="orvion" maxlength="32" />
+            </div>
+            <div class="field">
+              <label>Tester la voix sélectionnée (aperçu audio hors-ligne)</label>
               <div class="form-row">
-                <input type="text" id="voice-sample-text" class="input" value="Bonjour ! Je suis ton assistant IA local, prêt à t'aider." />
+                <input type="text" id="voice-sample-text" class="input" value="Bonjour ! Je suis Orvion, ton assistant IA local et libre." />
                 <button id="btn-preview-voice" class="btn btn-primary btn-sm">Écouter</button>
               </div>
               <audio id="voice-audio-player" controls class="audio-player hidden"></audio>
@@ -320,11 +306,11 @@
           </div>
         </div>
 
-        <h2 class="section-title">Catalogue des 15 voix françaises Phonon</h2>
+        <h2 class="section-title">Catalogue des voix françaises libres (Piper · Orvion Sense)</h2>
         <div class="filter-row">
-          <button class="chip voice-filter active" data-vg="all">Toutes (15)</button>
-          <button class="chip voice-filter" data-vg="female">Féminines (9)</button>
-          <button class="chip voice-filter" data-vg="male">Masculines (6)</button>
+          <button class="chip voice-filter active" data-vg="all">Toutes (5)</button>
+          <button class="chip voice-filter" data-vg="female">Féminines (2)</button>
+          <button class="chip voice-filter" data-vg="male">Masculines (3)</button>
           <span class="muted small" id="voice-selected-summary"></span>
         </div>
         <div id="voices-grid" class="catalog-grid"></div>
@@ -462,9 +448,8 @@
           </div>
           <div class="header-actions">
             <select id="log-select" class="select">
+              <option value="orvionSense">Orvion Sense (Voix &amp; Vision)</option>
               <option value="strata">Strata (LLM)</option>
-              <option value="localive">Localive (Voix)</option>
-              <option value="cornelius">Cornelius</option>
               <option value="hermes">Hermes Gateway</option>
             </select>
             <button id="btn-log-refresh" class="btn btn-primary">Actualiser</button>
@@ -537,7 +522,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.2</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.3</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

@@ -5,11 +5,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-30
+
+### Modifié (Migration 100 % GPLv3 — Orvion Sense)
+- **Suppression complète de toute dépendance à Localive et Cornelius** dans l'application bureau (`src/main.js`, `src/preload.js`, `src/core/`, `src/renderer/`), les modes opérationnels (*IA Max*, *Mode Jeu*, *Mode Bureau*, *Tout arrêter*), le Watchdog, **Doctor**, les journaux et le démarrage automatique Windows (`Orvion.lnk` + `%LOCALAPPDATA%\Orvion\start-orvion.ps1`).
+- **Tableau de bord 4 services 100 % libres** : **Strata** (`:8080`), **Ollama** (`:11434`, avec boutons *Démarrer* / *Arrêter*), **Hermes Telegram**, et **Orvion Sense** (`:8790`, avec bouton **Installer Sense** créant un `.venv` persistant dans `%LOCALAPPDATA%\Orvion\sense\.venv`).
+- **Onglet Voix & Style refondu pour Piper TTS (GPLv3)** : catalogue des 5 voix françaises libres (*Siwis*, *Jessica UPMC*, *Pierre UPMC*, *Tom*, *Gilles* — badges licence + taille + téléchargement à la demande + aperçu audio hors-ligne), vitesse vocale, sélecteur **Whisper** (`tiny` → `large-v3-turbo`), mot d'activation mains libres (« Orvion ») et synchronisation à chaud vers **Orvion Sense** (`POST /api/config` + `config.toml`), **Hermes (`SOUL.md`)** et **Chat IA**.
+- **Chat IA « Lire à voix haute »** : passe désormais par **Orvion Sense / Piper CPU** (jusqu'à 600 caractères, Markdown nettoyé, zéro jeton HF).
+- **Doctor & diagnostic anonymisé** : contrôle **Ollama**, **Orvion Sense** (voix/Whisper/sécurité `127.0.0.1` + mode hors-ligne) et ping LLM réel sur Strata ou Ollama.
+- Documentation complète (`README.md`, `docs/GUIDE.md`, `docs/FAQ.md`, `scripts/make-pdf.ps1`) et PDF mis à jour en **v2.3.0**.
+
 ### Ajouté
 - **Orvion Sense — Enrichissement voix & mains libres** :
   - **Streaming vocal SSE (`POST /api/interact/stream`)** : affichage token par token + synthèse vocale Piper phrase par phrase avec file audio FIFO et bouton *Stop audio*.
   - **Mot d'activation local (« Orvion »)** : écoute mains libres par VAD WebAudio (0 % CPU en silence), endpoint `POST /api/wake/check` avec variantes phonétiques (*Orvion / Orion*), bip discret et pause automatique pendant la réponse.
   - **Sélecteur Whisper & Langue dans l'UI** (`GET /api/asr/models`) : choix direct entre `tiny`, `base`, `small`, `medium` et `large-v3-turbo` (MIT), langue (`fr` / `en` / `auto`) et mot d'activation personnalisable.
+- **`modules/orvion-sense/scripts/setup.ps1`** : paramètre optionnel `-VenvDir` pour installer un `.venv` persistant hors du dossier d'installation NSIS.
+- **CI GitHub Actions** : exécution automatique de `pytest modules/orvion-sense/tests/test_sense.py -v` sur chaque push/PR.
+- **Tests unitaires JS** : couverture du catalogue Piper libre, repli des anciens profils Phonon, `patchSenseConfigToml()` et `generateStartOrvionScript()`.
 
 ## [2.2.1] — 2026-12-30
 
