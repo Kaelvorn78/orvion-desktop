@@ -5,6 +5,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### Sécurité
+- Mise à jour de **Electron** (`35.7.5 → 45.8.3`), **electron-builder** (`26.18.1`), et **Pillow** (`12.3.0 → 13.0.0`) dans `modules/orvion-sense` pour résorber les alertes critiques et hautes Dependabot (zéro vulnérabilité critique restante ; seules subsistent des dépendances transitives de build `tar`/`minimatch`/`semver` non embarquées dans le runtime).
+
 ### Modifié
 - Renommage complet du projet **Mon IA Locale → Orvion** (dépôt `orvion-desktop`, `package.json`, interface, System Tray, installateur `Orvion-Setup-2.2.0.exe`, guide PDF, CI/CD) avec migration automatique et non destructive des données depuis `%APPDATA%\mon-ia-locale` vers `%APPDATA%\orvion-desktop`.
 - Passage de la licence du projet de `MIT` à **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE`, `package.json`, `README.md`, `docs/FAQ.md`, guide PDF).

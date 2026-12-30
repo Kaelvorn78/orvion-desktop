@@ -3,7 +3,7 @@
 ![Version](https://img.shields.io/badge/version-2.2.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
-![Electron](https://img.shields.io/badge/Electron-35-38bdf8)
+![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
 
 Application bureau Windows **100 % locale** permettant d'installer, adapter à son matériel et piloter une pile complète d'intelligence artificielle privée : **LLM locaux (Strata, Ollama, LM Studio, API compatible OpenAI)**, **bot Telegram & briefing matinal**, **voix & écoute hors-ligne (Localive / Phonon / Parakeet)** et **vision / miroir connecté (Cornelius)**.
 
