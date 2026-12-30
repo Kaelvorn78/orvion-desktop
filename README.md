@@ -142,7 +142,7 @@ orvion-desktop/
 - Écoute exclusivement sur `127.0.0.1` par défaut (garde anti-rebinding DNS sur Orvion Sense).
 - Aucune télémétrie ni envoi de vos conversations à des serveurs tiers.
 - Les modèles non censurés (*abliterated*) doivent être utilisés de manière légale et responsable.
-- Voir [SECURITY.md](SECURITY.md) pour signaler une vulnérabilité.
+- Voir [SECURITY.md](SECURITY.md) pour signaler une vulnérabilité et [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) pour la politique de signature **SignPath Foundation** *(free code signing provided by SignPath.io, certificate by SignPath Foundation)*.
 
 ## Écosystème & projets tiers (non redistribués)
 

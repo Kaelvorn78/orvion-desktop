@@ -81,6 +81,7 @@ Every push and PR runs on `windows-latest`:
 - Local services bind to `127.0.0.1` only (DNS-rebinding `Host` guard on Orvion Sense).
 - Zero telemetry, zero cloud chat storage.
 - Uncensored (*abliterated*) models must be used legally and responsibly.
+- See [SECURITY.md](SECURITY.md) to report a vulnerability and [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for our **SignPath Foundation** signing policy *(free code signing provided by SignPath.io, certificate by SignPath Foundation)*.
 
 ## License
 

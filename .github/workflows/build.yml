@@ -56,11 +56,36 @@ jobs:
       - name: Build Windows NSIS installer
         run: npm run build -- --publish never
 
-      - name: Sign Windows installer (SignPath, optional)
+      - name: Upload unsigned installer for SignPath (optional)
+        if: vars.SIGNPATH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-orvion-installer
+          path: dist/*.exe
+          if-no-files-found: error
+
+      - name: Submit signing request to SignPath (optional)
+        if: vars.SIGNPATH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: 'orvion-desktop'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 600
+          output-artifact-directory: 'dist-signed'
+
+      - name: Replace installer with SignPath-signed binary (optional)
         if: vars.SIGNPATH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          Write-Host "SignPath enabled — configure signpath/github-action-submit-signing-request with SIGNPATH_API_TOKEN & SIGNPATH_ORGANIZATION_ID."
+          $signed = Get-ChildItem -Path "dist-signed" -Recurse -Filter "*.exe"
+          if (-not $signed) { throw "Aucun binaire signe trouve dans dist-signed/" }
+          Copy-Item -Path $signed.FullName -Destination "dist/" -Force
+          Get-ChildItem -Path "dist" -Filter "*.exe" | Select-Object Name, Length
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh
