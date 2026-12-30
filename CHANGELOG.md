@@ -5,6 +5,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.7.0] — 2026-12-30
+
+### Ajouté
+- **Orvion AirControl — Mode Minority Report (`Ctrl+Shift+M`)** :
+  - **Suivi de main 21 points 3D en temps réel** (`modules/orvion-sense/orvion_sense/hand_tracker.py`) basé sur **MediaPipe Hand Landmarker** (`hand_landmarker.task` Apache-2.0, CPU, 0 Mo VRAM, 2 mains, téléchargement à la demande, jamais versionné dans Git).
+  - **HUD holographique flottant cyan néon** (`src/renderer/minority.html`, `minority.js`) : squelette 21 articulations, halo énergétique de pincement, badge de pose, FPS, sélecteur de mode (*Complet* / *Fenêtres & Médias seuls*), installateur 1 clic MediaPipe et arrêt d'urgence **`Échap`**.
+  - **Pilotage spatial Windows étendu** (`windows_control.py`, `execute_pointer_event`) :
+    - **Air mouse fluide** (index seul, lissage adaptatif), **clic gauche** (pincement court), **attraper / glisser** (pincement maintenu, relâchement automatique si main perdue), **clic droit** (pouce + majeur), **défilement** (2 doigts).
+    - **Vue des tâches** (`Win+Tab`, 3 doigts maintenus), **ancrer / agrandir / réduire fenêtre** (`Win+←/→/↑/↓`, poing lancé), **bureaux virtuels** (`Ctrl+Win+←/→`, paume G/D), **lecture/pause** (paume maintenue).
+    - **2 mains** : double pincement = **zoom avant/arrière** ; 2 paumes écartées = **afficher le bureau (`Win+D`)**.
+  - Nouveaux endpoints FastAPI : `GET /api/gestures/status`, `POST /api/gestures/download` (bloqué en `offline_strict`), `POST /api/gestures/release`, `POST /api/gestures/frame`.
+  - Extra optionnel `gestures = ["mediapipe>=0.10.20,<1.0.0"]` dans `modules/orvion-sense/pyproject.toml`.
+
 ## [2.6.3] — 2026-12-30
 
 ### Ajouté

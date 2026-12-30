@@ -25,6 +25,12 @@ from .actions import (
 )
 from .asr import WHISPER_MODELS, AsrEngine, match_wake_word
 from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
+from .hand_tracker import (
+    GESTURE_CHEATSHEET,
+    HAND_CONNECTIONS,
+    MediaPipeHandEngine,
+    MinorityGestureController,
+)
 from .knowledge import format_rag_context, knowledge_status, load_memory_context, resolve_active_workspace, search_rag
 from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
@@ -36,7 +42,7 @@ from .vision import (
     prepare_vision_data_url,
 )
 from .voices import ALL_VOICES, FRENCH_PIPER_VOICES, KOKORO_VOICES, download_voice, list_voices_with_status
-from .windows_control import execute_action, is_dry_run_env, list_actions, parse_voice_command
+from .windows_control import execute_action, execute_pointer_event, is_dry_run_env, list_actions, parse_voice_command
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -48,6 +54,8 @@ models_path = Path(cfg.models_dir)
 asr_engine = AsrEngine(cfg.asr_model, cfg.asr_device, cfg.asr_compute_type, models_path)
 tts_engine = TtsEngine(models_path)
 motion_detector = MotionDetector(threshold=cfg.motion_threshold)
+hand_engine = MediaPipeHandEngine(models_path)
+minority_ctrl = MinorityGestureController()
 llm_client = LocalLlmClient()
 
 app = FastAPI(
@@ -426,6 +434,90 @@ async def api_control_execute(req: ControlExecuteRequest) -> dict[str, Any]:
     if res.get("needs_confirmation"):
         return JSONResponse(status_code=409, content=res)
     return res
+
+
+@app.get("/api/gestures/status")
+async def api_gestures_status() -> dict[str, Any]:
+    hand_engine.models_dir = Path(cfg.models_dir)
+    return {
+        "ok": True,
+        **hand_engine.status(),
+        "windows_control_enabled": cfg.windows_control_enabled,
+        "dragging": minority_ctrl.dragging,
+        "connections": HAND_CONNECTIONS,
+        "cheatsheet": GESTURE_CHEATSHEET,
+    }
+
+
+@app.post("/api/gestures/download")
+async def api_gestures_download() -> dict[str, Any]:
+    if cfg.offline_strict:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode hors-ligne strict activé : téléchargement du modèle gestuel bloqué.",
+        )
+    hand_engine.models_dir = Path(cfg.models_dir)
+    try:
+        st = await asyncio.to_thread(hand_engine.download_model)
+        return {"ok": True, **st}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Téléchargement impossible : {exc}") from exc
+
+
+@app.post("/api/gestures/release")
+async def api_gestures_release() -> dict[str, Any]:
+    minority_ctrl.reset()
+    res = execute_pointer_event("release_all", dry_run=is_dry_run_env())
+    return {"ok": True, **res}
+
+
+@app.post("/api/gestures/frame")
+async def api_gestures_frame(
+    image: UploadFile = File(...),
+    mode: str = Form(default="full"),
+    execute: bool = Form(default=True),
+) -> dict[str, Any]:
+    image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+    hand_engine.models_dir = Path(cfg.models_dir)
+    try:
+        hands = await asyncio.to_thread(hand_engine.detect_jpeg, image_bytes)
+    except (RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Analyse gestuelle impossible : {exc}") from exc
+
+    ctrl = minority_ctrl.update(hands, mode=mode)
+    dry = is_dry_run_env()
+    executed_actions: list[dict[str, Any]] = []
+    if execute and cfg.windows_control_enabled:
+        for ev in ctrl["events"]:
+            try:
+                execute_pointer_event(
+                    ev["type"],
+                    x=ev.get("x"),
+                    y=ev.get("y"),
+                    dy=int(ev.get("dy", 0)),
+                    dry_run=dry,
+                )
+            except Exception:
+                pass
+        for act in ctrl["actions"]:
+            try:
+                res = execute_action(act["action"], confirmed=False, dry_run=dry)
+                if res.get("ok"):
+                    executed_actions.append({**act, "result": res})
+            except Exception:
+                pass
+
+    return {
+        "ok": True,
+        "hands": hands,
+        "events": ctrl["events"],
+        "actions": executed_actions or ctrl["actions"],
+        "hud_label": ctrl["hud_label"],
+        "dragging": ctrl["dragging"],
+        "connections": HAND_CONNECTIONS,
+    }
 
 
 @app.post("/api/vision/screen")

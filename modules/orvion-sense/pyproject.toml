@@ -29,6 +29,9 @@ dev = [
 kokoro = [
   "kokoro-onnx>=0.4.9,<1.0.0",
 ]
+gestures = [
+  "mediapipe>=0.10.20,<1.0.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["orvion_sense*"]

@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.6.3</title>
+<title>Guide d'utilisation — Orvion v2.7.0</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -122,7 +122,7 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.6.3</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.7.0</span></div>
     <h1>Orvion</h1>
     <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram, Orvion Sense (Piper, Whisper, WebRTC), mémoire longue &amp; RAG local hors-ligne.</p>
     <div class="cover-grid">
@@ -183,7 +183,7 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-2.6.3.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-2.7.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
@@ -280,6 +280,7 @@ $html = @"
   <li><strong>Chat IA audio/visuel &amp; pilotage audio (v2.6.1)</strong> : dictée <strong>🎙 Parler</strong> (Whisper), lecture vocale auto (Piper/Kokoro), panneau caméra/VAD/gestes intégré, barre audio Windows 1 clic et commandes vocales/écrites directes.</li>
   <li><strong>Mode Direct temps réel (v2.6.2)</strong> : bouton <strong>🎙 Direct</strong> dans le Chat IA pour converser à la voix en continu (annulation d'écho, streaming vocal phrase par phrase avec pré-synthèse, et interruption naturelle quand vous parlez).</li>
   <li><strong>Réponse vocale « Dis Orvion » (v2.6.3)</strong> : bouton <strong>👂 Dis « Orvion »</strong> (et Mode Veille / Miroir) — dire <em>« Orvion »</em> répond aussitôt <em>« Oui, je t'écoute ! »</em> et écoute votre question, ou répond directement si vous enchaînez la commande.</li>
+  <li><strong>Mode Minority Report — Orvion AirControl (v2.7.0, <code>Ctrl+Shift+M</code>)</strong> : suivi de main 21 points 3D (MediaPipe Apache-2.0, CPU, 0 Mo VRAM, 2 mains) avec curseur air mouse, pincement clic/glisser, clic droit, défilement 2 doigts, vue des tâches 3 doigts, ancrage fenêtre au poing, bureaux virtuels, zoom 2 mains et arrêt d'urgence <code>Échap</code>.</li>
 </ul>
 
 <h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>
@@ -317,7 +318,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.6.3.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.7.0.exe</pre>
 
 </body>
 </html>

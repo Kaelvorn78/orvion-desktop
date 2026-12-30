@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Pilotage Windows sécurisé par liste blanche (Win32 ctypes pur, aucune commande shell arbitraire)."""
+"""Pilotage Windows sécurisé par liste blanche (Win32 ctypes pur, aucune commande shell arbitraire).
+Inclut les actions spatiales « Minority Report » (fenêtres, bureaux virtuels, zoom, pointeur/glisser).
+"""
 
 from __future__ import annotations
 
@@ -7,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import unicodedata
 from typing import Any
 
@@ -17,11 +20,28 @@ _VK_VOLUME_UP = 0xAF
 _VK_MEDIA_NEXT = 0xB0
 _VK_MEDIA_PREV = 0xB1
 _VK_MEDIA_PLAY_PAUSE = 0xB3
+_VK_CONTROL = 0x11
 _VK_MENU = 0x12  # Alt
 _VK_TAB = 0x09
 _VK_LWIN = 0x5B
+_VK_LEFT = 0x25
+_VK_UP = 0x26
+_VK_RIGHT = 0x27
+_VK_DOWN = 0x28
 _VK_D = 0x44
+_VK_OEM_PLUS = 0xBB
+_VK_OEM_MINUS = 0xBD
 _KEYEVENTF_KEYUP = 0x0002
+
+# Constantes souris Win32
+_MOUSEEVENTF_LEFTDOWN = 0x0002
+_MOUSEEVENTF_LEFTUP = 0x0004
+_MOUSEEVENTF_RIGHTDOWN = 0x0008
+_MOUSEEVENTF_RIGHTUP = 0x0010
+_MOUSEEVENTF_WHEEL = 0x0800
+
+_pointer_lock = threading.Lock()
+_drag_active = False
 
 # Table stricte d'applications autorisées (pas d'exécution libre)
 ALLOWED_APPS: dict[str, tuple[str, list[str]]] = {
@@ -42,6 +62,15 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
     "media_next": {"label": "Piste suivante", "requires_confirmation": False},
     "media_prev": {"label": "Piste précédente", "requires_confirmation": False},
     "window_switch": {"label": "Changer de fenêtre (Alt+Tab)", "requires_confirmation": False},
+    "task_view": {"label": "Vue des tâches (Win+Tab)", "requires_confirmation": False},
+    "snap_left": {"label": "Ancrer la fenêtre à gauche (Win+←)", "requires_confirmation": False},
+    "snap_right": {"label": "Ancrer la fenêtre à droite (Win+→)", "requires_confirmation": False},
+    "window_maximize": {"label": "Agrandir la fenêtre (Win+↑)", "requires_confirmation": False},
+    "window_minimize": {"label": "Réduire la fenêtre (Win+↓)", "requires_confirmation": False},
+    "desktop_next": {"label": "Bureau virtuel suivant (Ctrl+Win+→)", "requires_confirmation": False},
+    "desktop_prev": {"label": "Bureau virtuel précédent (Ctrl+Win+←)", "requires_confirmation": False},
+    "zoom_in": {"label": "Zoom avant (Ctrl++)", "requires_confirmation": False},
+    "zoom_out": {"label": "Zoom arrière (Ctrl+-)", "requires_confirmation": False},
     "show_desktop": {"label": "Afficher le bureau (Win+D)", "requires_confirmation": False},
     "lock_screen": {"label": "Verrouiller l'écran Windows", "requires_confirmation": True},
     "open_app": {"label": "Ouvrir une application autorisée", "requires_confirmation": False},
@@ -97,7 +126,21 @@ def parse_voice_command(text: str) -> dict[str, Any] | None:
     if re.search(r"^(pause|lecture|play|resume|reprends|stop musique|play pause)$", t) or re.search(r"(mets en pause|reprends la musique|play pause)", t):
         return {"action": "media_play_pause", "arg": ""}
 
-    # Fenêtres & bureau
+    # Fenêtres & bureaux virtuels
+    if re.search(r"(vue des taches|task view|toutes les fenetres|win tab)", t):
+        return {"action": "task_view", "arg": ""}
+    if re.search(r"(bureau suivant|next desktop)", t):
+        return {"action": "desktop_next", "arg": ""}
+    if re.search(r"(bureau precedent|previous desktop|prev desktop)", t):
+        return {"action": "desktop_prev", "arg": ""}
+    if re.search(r"(fenetre.*gauche|snap left)", t):
+        return {"action": "snap_left", "arg": ""}
+    if re.search(r"(fenetre.*droite|snap right)", t):
+        return {"action": "snap_right", "arg": ""}
+    if re.search(r"(agrandis|maximise).*(fenetre)|^(maximize)$", t):
+        return {"action": "window_maximize", "arg": ""}
+    if re.search(r"(reduis|minimise).*(fenetre)|^(minimize)$", t):
+        return {"action": "window_minimize", "arg": ""}
     if re.search(r"(change|bascule).*(fenetre|app|application)", t) or re.search(r"^(alt tab|switch window)$", t):
         return {"action": "window_switch", "arg": ""}
     if re.search(r"(affiche|montre|retourne au)\s*(le\s+)?bureau", t) or re.search(r"(show desktop|minimize all)", t):
@@ -134,14 +177,105 @@ def _tap_vk(vk: int, times: int = 1) -> None:
         user32.keybd_event(vk, 0, _KEYEVENTF_KEYUP, 0)
 
 
-def _combo_vk(mod_vk: int, key_vk: int) -> None:
+def _combo_vk(*vks: int) -> None:
     import ctypes
 
     user32 = ctypes.windll.user32
-    user32.keybd_event(mod_vk, 0, 0, 0)
-    user32.keybd_event(key_vk, 0, 0, 0)
-    user32.keybd_event(key_vk, 0, _KEYEVENTF_KEYUP, 0)
-    user32.keybd_event(mod_vk, 0, _KEYEVENTF_KEYUP, 0)
+    for vk in vks:
+        user32.keybd_event(vk, 0, 0, 0)
+    for vk in reversed(vks):
+        user32.keybd_event(vk, 0, _KEYEVENTF_KEYUP, 0)
+
+
+def execute_pointer_event(
+    event_type: str,
+    x: float | None = None,
+    y: float | None = None,
+    dy: int = 0,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Exécute un événement souris/zoom Win32 sûr (SetCursorPos, clic, glisser, molette, relâchement)."""
+    global _drag_active
+    et = str(event_type or "").strip()
+    allowed = {"move", "left_click", "right_click", "drag_start", "drag_end", "scroll", "zoom_wheel", "release_all"}
+    if et not in allowed:
+        raise ValueError(f"Événement pointeur non autorisé : {et}")
+
+    with _pointer_lock:
+        if et == "release_all":
+            if _drag_active and not dry_run and sys.platform == "win32":
+                import ctypes
+
+                ctypes.windll.user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            _drag_active = False
+            return {"ok": True, "event": et, "dragging": False}
+
+        if et == "move":
+            nx = max(0.0, min(1.0, float(0.5 if x is None else x)))
+            ny = max(0.0, min(1.0, float(0.5 if y is None else y)))
+            if not dry_run and sys.platform == "win32":
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                sw = max(1, int(user32.GetSystemMetrics(0)))
+                sh = max(1, int(user32.GetSystemMetrics(1)))
+                user32.SetCursorPos(int(nx * (sw - 1)), int(ny * (sh - 1)))
+            return {"ok": True, "event": et, "x": round(nx, 4), "y": round(ny, 4), "dragging": _drag_active}
+
+        if et == "left_click":
+            if not dry_run and sys.platform == "win32":
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+                user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            return {"ok": True, "event": et, "dragging": _drag_active}
+
+        if et == "right_click":
+            if not dry_run and sys.platform == "win32":
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                user32.mouse_event(_MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+                user32.mouse_event(_MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+            return {"ok": True, "event": et, "dragging": _drag_active}
+
+        if et == "drag_start":
+            if not _drag_active:
+                if not dry_run and sys.platform == "win32":
+                    import ctypes
+
+                    ctypes.windll.user32.mouse_event(_MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+                _drag_active = True
+            return {"ok": True, "event": et, "dragging": True}
+
+        if et == "drag_end":
+            if _drag_active:
+                if not dry_run and sys.platform == "win32":
+                    import ctypes
+
+                    ctypes.windll.user32.mouse_event(_MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+                _drag_active = False
+            return {"ok": True, "event": et, "dragging": False}
+
+        if et == "scroll":
+            delta = max(-480, min(480, int(dy)))
+            if delta != 0 and not dry_run and sys.platform == "win32":
+                import ctypes
+
+                ctypes.windll.user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+            return {"ok": True, "event": et, "dy": delta, "dragging": _drag_active}
+
+        # zoom_wheel
+        delta = max(-240, min(240, int(dy)))
+        if delta != 0 and not dry_run and sys.platform == "win32":
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            user32.keybd_event(_VK_CONTROL, 0, 0, 0)
+            user32.mouse_event(_MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+            user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
+        return {"ok": True, "event": et, "dy": delta, "dragging": _drag_active}
 
 
 def execute_action(
@@ -222,6 +356,24 @@ def execute_action(
             _tap_vk(_VK_MEDIA_PREV, times=1)
         elif act == "window_switch":
             _combo_vk(_VK_MENU, _VK_TAB)
+        elif act == "task_view":
+            _combo_vk(_VK_LWIN, _VK_TAB)
+        elif act == "snap_left":
+            _combo_vk(_VK_LWIN, _VK_LEFT)
+        elif act == "snap_right":
+            _combo_vk(_VK_LWIN, _VK_RIGHT)
+        elif act == "window_maximize":
+            _combo_vk(_VK_LWIN, _VK_UP)
+        elif act == "window_minimize":
+            _combo_vk(_VK_LWIN, _VK_DOWN)
+        elif act == "desktop_next":
+            _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_RIGHT)
+        elif act == "desktop_prev":
+            _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_LEFT)
+        elif act == "zoom_in":
+            _combo_vk(_VK_CONTROL, _VK_OEM_PLUS)
+        elif act == "zoom_out":
+            _combo_vk(_VK_CONTROL, _VK_OEM_MINUS)
         elif act == "show_desktop":
             _combo_vk(_VK_LWIN, _VK_D)
         elif act == "lock_screen":
@@ -237,6 +389,15 @@ def execute_action(
         "media_next": "Piste suivante.",
         "media_prev": "Piste précédente.",
         "window_switch": "Changement de fenêtre.",
+        "task_view": "Vue des tâches.",
+        "snap_left": "Fenêtre ancrée à gauche.",
+        "snap_right": "Fenêtre ancrée à droite.",
+        "window_maximize": "Fenêtre agrandie.",
+        "window_minimize": "Fenêtre réduite.",
+        "desktop_next": "Bureau suivant.",
+        "desktop_prev": "Bureau précédent.",
+        "zoom_in": "Zoom avant.",
+        "zoom_out": "Zoom arrière.",
         "show_desktop": "Bureau affiché.",
         "lock_screen": "Écran verrouillé.",
     }

@@ -343,3 +343,101 @@ def test_kokoro_widgets_actions_and_workspace_pointer(tmp_path: Path) -> None:
         server.cfg.theme = "dark"
         os.environ.pop("ORVION_DATA_DIR", None)
         os.environ.pop("ORVION_SENSE_CONFIG", None)
+
+
+def _synth_hand(
+    ext_index: bool = False,
+    ext_middle: bool = False,
+    ext_ring: bool = False,
+    ext_pinky: bool = False,
+    pinch_index: bool = False,
+    pinch_middle: bool = False,
+    dx: float = 0.0,
+    dy: float = 0.0,
+) -> list[dict[str, float]]:
+    # Base hand centered around (0.5 + dx, 0.5 + dy), wrist at (0.5 + dx, 0.7 + dy)
+    lm = [{"x": 0.5 + dx, "y": 0.7 + dy, "z": 0.0} for _ in range(21)]
+    lm[9] = {"x": 0.5 + dx, "y": 0.5 + dy, "z": 0.0}
+    lm[5] = {"x": 0.45 + dx, "y": 0.52 + dy, "z": 0.0}
+    lm[17] = {"x": 0.56 + dx, "y": 0.54 + dy, "z": 0.0}
+    lm[4] = {"x": 0.40 + dx, "y": 0.58 + dy, "z": 0.0}  # thumb tip
+
+    def _set_finger(mcp: int, pip: int, tip: int, ox: float, extended: bool) -> None:
+        lm[mcp] = {"x": ox + dx, "y": 0.52 + dy, "z": 0.0}
+        lm[pip] = {"x": ox + dx, "y": 0.46 + dy, "z": 0.0}
+        lm[tip] = {"x": ox + dx, "y": (0.28 if extended else 0.56) + dy, "z": 0.0}
+
+    _set_finger(5, 6, 8, 0.44, ext_index)
+    _set_finger(9, 10, 12, 0.49, ext_middle)
+    _set_finger(13, 14, 16, 0.54, ext_ring)
+    _set_finger(17, 18, 20, 0.59, ext_pinky)
+
+    if pinch_index:
+        lm[8] = {"x": lm[4]["x"] + 0.01, "y": lm[4]["y"], "z": 0.0}
+    if pinch_middle:
+        lm[12] = {"x": lm[4]["x"] + 0.01, "y": lm[4]["y"], "z": 0.0}
+    return lm
+
+
+def test_minority_report_hand_poses_controller_and_api() -> None:
+    from orvion_sense import server
+    from orvion_sense.hand_tracker import MinorityGestureController, classify_hand_pose
+    from orvion_sense.windows_control import execute_action, execute_pointer_event
+
+    assert classify_hand_pose(_synth_hand(ext_index=True))["pose"] == "point"
+    assert classify_hand_pose(_synth_hand(pinch_index=True))["pose"] == "pinch"
+    assert classify_hand_pose(_synth_hand(ext_index=True, pinch_middle=True))["pose"] == "right_pinch"
+    assert classify_hand_pose(_synth_hand(ext_index=True, ext_middle=True))["pose"] == "scroll"
+    assert classify_hand_pose(_synth_hand(ext_index=True, ext_middle=True, ext_ring=True))["pose"] == "task_view"
+    assert classify_hand_pose(_synth_hand())["pose"] == "fist"
+    assert classify_hand_pose(_synth_hand(True, True, True, True))["pose"] == "open_palm"
+
+    ctrl = MinorityGestureController()
+    # Short pinch -> left_click
+    pinch = classify_hand_pose(_synth_hand(pinch_index=True))
+    point = classify_hand_pose(_synth_hand(ext_index=True))
+    ctrl.update([pinch], mode="full", now=1.0)
+    r_click = ctrl.update([point], mode="full", now=1.12)
+    assert any(e["type"] == "left_click" for e in r_click["events"])
+
+    # Long pinch -> drag_start, hand lost -> drag_end
+    ctrl.update([pinch], mode="full", now=2.0)
+    r_drag = ctrl.update([pinch], mode="full", now=2.45)
+    assert any(e["type"] == "drag_start" for e in r_drag["events"])
+    r_rel = ctrl.update([], mode="full", now=2.90)
+    assert any(e["type"] == "drag_end" for e in r_rel["events"])
+
+    # 3-finger hold -> task_view (Win+Tab)
+    tv = classify_hand_pose(_synth_hand(ext_index=True, ext_middle=True, ext_ring=True))
+    ctrl.update([tv], mode="windows_only", now=4.0)
+    r_tv = ctrl.update([tv], mode="windows_only", now=4.55)
+    assert any(a["action"] == "task_view" for a in r_tv["actions"])
+
+    # 2-hand pinch spread -> zoom_wheel
+    h_l = classify_hand_pose(_synth_hand(pinch_index=True, dx=-0.12))
+    h_r = classify_hand_pose(_synth_hand(pinch_index=True, dx=0.12))
+    h_l2 = classify_hand_pose(_synth_hand(pinch_index=True, dx=-0.22))
+    h_r2 = classify_hand_pose(_synth_hand(pinch_index=True, dx=0.22))
+    ctrl.update([h_l, h_r], mode="full", now=6.0)
+    r_z = ctrl.update([h_l2, h_r2], mode="full", now=6.1)
+    assert any(e["type"] == "zoom_wheel" and e["dy"] > 0 for e in r_z["events"])
+
+    # Dry-run Win32 spatial actions & pointer
+    for act in ["task_view", "snap_left", "snap_right", "window_maximize", "desktop_next", "zoom_in"]:
+        assert execute_action(act, dry_run=True)["ok"] is True
+    assert execute_pointer_event("drag_start", dry_run=True)["dragging"] is True
+    assert execute_pointer_event("release_all", dry_run=True)["dragging"] is False
+
+    os.environ["ORVION_CONTROL_DRY_RUN"] = "1"
+    prev_off = server.cfg.offline_strict
+    try:
+        client = TestClient(server.app)
+        st = client.get("/api/gestures/status")
+        assert st.status_code == 200
+        assert len(st.json()["connections"]) == 21
+        assert client.post("/api/gestures/release").status_code == 200
+        server.cfg.offline_strict = True
+        assert client.post("/api/gestures/download").status_code == 403
+    finally:
+        server.cfg.offline_strict = prev_off
+        os.environ.pop("ORVION_CONTROL_DRY_RUN", None)

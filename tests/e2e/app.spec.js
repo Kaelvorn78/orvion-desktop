@@ -37,10 +37,11 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.6\.3/);
+    await expect(page).toHaveTitle(/Orvion v2\.7\.0/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
+    await expect(page.locator('#btn-mode-minority')).toBeVisible();
     await expect(page.locator('#actions-card')).toBeVisible();
     await expect(page.locator('#workspace-select')).toBeVisible();
     await expect(page.locator('#global-status')).toContainText('/ 4', { timeout: 15000 });

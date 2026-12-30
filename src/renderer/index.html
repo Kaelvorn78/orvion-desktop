@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.6.3</title>
+  <title>Orvion v2.7.0</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.6.3 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.7.0 · Analyse…</div>
         </div>
       </div>
 
@@ -69,6 +69,7 @@
             <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
             <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
             <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
+            <button id="btn-mode-minority" class="btn btn-ghost" data-i18n="dash.modeMinority" title="Ctrl+Shift+M">🖐 Minority Report</button>
             <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
             <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
             <button id="btn-stop-all" class="btn btn-danger" data-i18n="dash.stopAll">Tout arrêter</button>
@@ -420,6 +421,7 @@
                   <div class="service-actions">
                     <button type="button" id="btn-chat-cam" class="btn btn-sm btn-primary" data-i18n="chat.camStart">Activer caméra</button>
                     <button type="button" id="btn-chat-look" class="btn btn-sm btn-ghost" disabled data-i18n="chat.look">Regarder &amp; décrire</button>
+                    <button type="button" id="btn-chat-minority" class="btn btn-sm btn-ghost" title="Ouvrir le HUD Minority Report (Ctrl+Shift+M)">🖐 AirControl</button>
                   </div>
                   <div class="chat-av-toggles">
                     <label class="switch-inline small muted">
@@ -711,7 +713,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.6.3</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.7.0</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

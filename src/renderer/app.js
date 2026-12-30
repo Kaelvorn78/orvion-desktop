@@ -1779,6 +1779,8 @@ async function startChatWakeMode() {
   }
 }
 
+document.getElementById('btn-mode-minority').addEventListener('click', () => window.iaLocale.toggleMinority());
+document.getElementById('btn-chat-minority').addEventListener('click', () => window.iaLocale.toggleMinority());
 document.getElementById('btn-chat-wake').addEventListener('click', startChatWakeMode);
 document.getElementById('btn-chat-live').addEventListener('click', startLiveConversation);
 document.getElementById('btn-live-interrupt').addEventListener('click', interruptLiveConversation);

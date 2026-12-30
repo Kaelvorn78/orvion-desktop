@@ -87,6 +87,7 @@ const PATHS = getDefaultPaths();
 let config = null;
 let mainWindow = null;
 let standbyWindow = null;
+let minorityWindow = null;
 let quickBarWindow = null;
 let quickBarAbort = null;
 let reminderTimer = null;
@@ -624,6 +625,7 @@ function updateTray(upCount = 0, total = 4) {
     { label: 'Mode IA Max (tout démarrer)', click: () => applyOperationalMode('ia-max') },
     { label: 'Mini-barre rapide (Alt+Espace)', click: () => toggleQuickBar() },
     { label: 'Mode Veille (Écran principal)', click: () => toggleStandbyWindow() },
+    { label: 'Mode Minority Report (Ctrl+Shift+M)', click: () => toggleMinorityWindow() },
     { label: 'Mode Jeu (libérer VRAM)', click: () => applyOperationalMode('game') },
     { label: 'Mode Bureau (texte + Telegram)', click: () => applyOperationalMode('desk') },
     { label: 'Tout arrêter', click: () => applyOperationalMode('off') },
@@ -661,7 +663,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.6.3',
+    title: 'Orvion v2.7.0',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2166,6 +2168,96 @@ ipcMain.handle('open-standby', () => openStandbyWindow());
 ipcMain.handle('close-standby', () => closeStandbyWindow());
 ipcMain.handle('toggle-standby', () => toggleStandbyWindow());
 
+// ---------------------------------------------------------------------------
+// Orvion AirControl — Floating Holographic Minority Report HUD (Ctrl+Shift+M)
+// ---------------------------------------------------------------------------
+function openMinorityWindow() {
+  if (minorityWindow && !minorityWindow.isDestroyed()) {
+    minorityWindow.show();
+    minorityWindow.focus();
+    return { ok: true };
+  }
+  const primary = screen.getPrimaryDisplay().workArea;
+  const width = 520;
+  const height = 470;
+  minorityWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(primary.x + primary.width - width - 24),
+    y: Math.round(primary.y + primary.height - height - 24),
+    frame: false,
+    resizable: true,
+    alwaysOnTop: true,
+    backgroundColor: '#040a16',
+    title: 'Orvion AirControl — Mode Minority Report',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  minorityWindow.on('closed', () => {
+    minorityWindow = null;
+    const port = (config && config.ports && config.ports.orvionSense) || 8790;
+    fetch(`http://127.0.0.1:${port}/api/gestures/release`, { method: 'POST' }).catch(() => {});
+  });
+  minorityWindow.loadFile(path.join(__dirname, 'renderer', 'minority.html'));
+  return { ok: true };
+}
+
+function closeMinorityWindow() {
+  if (minorityWindow && !minorityWindow.isDestroyed()) {
+    minorityWindow.close();
+    minorityWindow = null;
+  }
+  return { ok: true };
+}
+
+function toggleMinorityWindow() {
+  if (minorityWindow && !minorityWindow.isDestroyed()) return closeMinorityWindow();
+  return openMinorityWindow();
+}
+
+ipcMain.handle('open-minority', () => openMinorityWindow());
+ipcMain.handle('close-minority', () => closeMinorityWindow());
+ipcMain.handle('toggle-minority', () => toggleMinorityWindow());
+ipcMain.handle('setup-mediapipe-gestures', async () => {
+  if (config && config.ui && config.ui.offlineStrict) {
+    return { ok: false, error: 'Mode Hors-Ligne strict actif : installation bloquée.' };
+  }
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.venvPy)) {
+    return { ok: false, error: 'Installez d’abord Orvion Sense depuis le Tableau de bord.' };
+  }
+  const rUv = await execFilePromise('uv', ['pip', 'install', '--python', sp.venvPy, 'mediapipe'], {
+    cwd: sp.dir,
+    timeout: 180000,
+  });
+  if (!rUv.ok) {
+    return { ok: false, error: `Échec installation MediaPipe : ${(rUv.stderr || rUv.stdout || '').slice(0, 220)}` };
+  }
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const dl = await fetch(`http://127.0.0.1:${port}/api/gestures/download`, { method: 'POST' });
+    if (dl.ok) return { ok: true, message: 'MediaPipe + hand_landmarker.task prêts !' };
+  } catch { /* fallback python direct si Sense arrêté */ }
+  const pyCode = [
+    'import sys',
+    'from pathlib import Path',
+    'from orvion_sense.hand_tracker import MediaPipeHandEngine',
+    'MediaPipeHandEngine(Path(sys.argv[1])).download_model()',
+  ].join('\n');
+  const rDl = await execFilePromise(sp.venvPy, ['-c', pyCode, sp.modelsDir], {
+    cwd: sp.dir,
+    env: { ...process.env, PYTHONPATH: sp.dir, PYTHONUTF8: '1' },
+    timeout: 180000,
+  });
+  if (!rDl.ok) return { ok: false, error: `Modèle hand_landmarker.task non téléchargé : ${(rDl.stderr || '').slice(0, 180)}` };
+  return { ok: true, message: 'MediaPipe + hand_landmarker.task prêts !' };
+});
+
 ipcMain.handle('capture-primary-screen', async () => {
   try {
     const sources = await desktopCapturer.getSources({
@@ -2625,6 +2717,13 @@ app.whenReady().then(() => {
   try {
     globalShortcut.register('CommandOrControl+Shift+O', () => {
       toggleStandbyWindow();
+    });
+  } catch {
+    // non-fatal if shortcut already bound
+  }
+  try {
+    globalShortcut.register('CommandOrControl+Shift+M', () => {
+      toggleMinorityWindow();
     });
   } catch {
     // non-fatal if shortcut already bound
