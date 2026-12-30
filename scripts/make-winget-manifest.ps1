@@ -52,7 +52,7 @@ UpgradeBehavior: install
 ReleaseDate: $date
 AppsAndFeaturesEntries:
   - DisplayName: Orvion
-    Publisher: Marceau
+    Publisher: Kaelvorn78
     DisplayVersion: $Version
     InstallerType: nullsoft
 Installers:

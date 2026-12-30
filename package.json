@@ -3,8 +3,16 @@
   "version": "3.0.0",
   "description": "Application Windows universelle pour installer, adapter à votre matériel et piloter vos IA locales (Strata, Ollama, LM Studio, Telegram, Voix & Vision)",
   "main": "src/main.js",
-  "author": "Marceau",
+  "author": "Kaelvorn78",
   "license": "GPL-3.0-only",
+  "homepage": "https://github.com/Kaelvorn78/orvion-desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kaelvorn78/orvion-desktop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Kaelvorn78/orvion-desktop/issues"
+  },
   "scripts": {
     "icon": "python scripts/make-icon.py",
     "start": "electron .",
@@ -24,7 +32,7 @@
     "semver@^7": "^7.8.6"
   },
   "build": {
-    "appId": "fr.marceau.orvion",
+    "appId": "io.github.kaelvorn78.orvion",
     "productName": "Orvion",
     "directories": {
       "output": "dist",
