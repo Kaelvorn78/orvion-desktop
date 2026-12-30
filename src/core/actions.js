@@ -331,6 +331,92 @@ function prepareDraft(draftsDir, { title = '', content = '', confirmed = false }
   return { ok: true, filename, path: targetPath };
 }
 
+function parseAudioControlCommand(text) {
+  const raw = String(text || '').trim();
+  if (!raw || raw.length > 140) return null;
+  const t = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[!?.,;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Rappels / minuteurs locaux
+  const rem = parseReminderIntent(raw);
+  if (rem) return { action: 'reminder', ...rem };
+
+  // Agenda .ics du jour
+  if (/\b(mon agenda|agenda du jour|mes rendez vous|my calendar|my schedule)\b/.test(t)) {
+    return { action: 'calendar_today' };
+  }
+
+  // Vision d'écran
+  if (/\b(regarde|analyse|decris|vois|capture)\b.*\b(ecran|screen)\b/.test(t) || /\blook at (my )?screen\b/.test(t)) {
+    return { action: 'screen_vision' };
+  }
+
+  // Mode Veille plein écran
+  if (/\b(active|lance|ouvre|passe en)\b.*\b(mode )?veille\b/.test(t) || /\bstandby mode\b/.test(t)) {
+    return { action: 'standby_on' };
+  }
+  if (/\b(quitte|ferme|arrete|desactive)\b.*\b(mode )?veille\b/.test(t) || /\bexit standby\b/.test(t)) {
+    return { action: 'standby_off' };
+  }
+
+  // Volume audio Windows
+  if (/\b(coupe|desactive|muet|silence)\b.*\b(son|audio|volume)\b/.test(t) || /^(muet|mute|unmute|son coupe)$/.test(t)) {
+    return { action: 'volume_mute' };
+  }
+  if (/\b(monte|augmente|plus fort|turn up|raise)\b.*\b(son|volume|audio)?\b/.test(t) && /\b(son|volume|audio|fort|up)\b/.test(t)) {
+    return { action: 'volume_up' };
+  }
+  if (/\b(baisse|diminue|reduis|moins fort|turn down|lower)\b.*\b(son|volume|audio)?\b/.test(t) && /\b(son|volume|audio|fort|down)\b/.test(t)) {
+    return { action: 'volume_down' };
+  }
+
+  // Contrôles médias
+  if (/\b(piste|chanson|musique|morceau|track|song)\s+(suivante?|next)\b/.test(t) || /^(suivant|next|next track)$/.test(t)) {
+    return { action: 'media_next' };
+  }
+  if (/\b(piste|chanson|musique|morceau|track|song)\s+(precedente?|previous|prev)\b/.test(t) || /^(precedent|prev|previous|previous track)$/.test(t)) {
+    return { action: 'media_prev' };
+  }
+  if (/^(pause|lecture|play|reprends|stop musique|play pause)$/.test(t) || /\b(mets en pause|reprends la musique|lecture pause)\b/.test(t)) {
+    return { action: 'media_play_pause' };
+  }
+
+  // Fenêtres & bureau
+  if (/\b(change de fenetre|fenetre suivante|alt tab|switch window)\b/.test(t)) {
+    return { action: 'window_switch' };
+  }
+  if (/\b(affiche le bureau|montre le bureau|retour bureau|show desktop)\b/.test(t)) {
+    return { action: 'show_desktop' };
+  }
+  if (/\b(verrouille|lock)\b.*\b(pc|ecran|ordinateur|windows|screen|computer)\b/.test(t)) {
+    return { action: 'lock_screen' };
+  }
+
+  // Applications autorisées (liste blanche stricte)
+  const openMatch = t.match(/\b(?:ouvre|lance|open|start)\s+(?:le |la |l'|les |the )?(.+)/);
+  if (openMatch) {
+    const target = openMatch[1].trim();
+    const appMap = [
+      { re: /^(calculatrice|calc|calculator)$/, arg: 'calc' },
+      { re: /^(bloc notes|bloc-notes|notepad)$/, arg: 'notepad' },
+      { re: /^(explorateur|fichiers|explorer|files)$/, arg: 'explorer' },
+      { re: /^(terminal|powershell|console|invite)$/, arg: 'terminal' },
+      { re: /^(navigateur|browser|edge|chrome|web)$/, arg: 'browser' },
+      { re: /^(parametres|reglages|settings)$/, arg: 'settings' },
+    ];
+    for (const item of appMap) {
+      if (item.re.test(target)) return { action: 'open_app', arg: item.arg };
+    }
+  }
+
+  return null;
+}
+
 module.exports = {
   loadReminders,
   saveReminders,
@@ -338,6 +424,7 @@ module.exports = {
   cancelReminder,
   popDueReminders,
   parseReminderIntent,
+  parseAudioControlCommand,
   parseIcsEvents,
   getUpcomingCalendarEvents,
   scanFolderSummary,

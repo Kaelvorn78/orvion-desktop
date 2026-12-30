@@ -50,6 +50,7 @@ const {
   addReminder,
   cancelReminder,
   popDueReminders,
+  parseAudioControlCommand,
   getUpcomingCalendarEvents,
   scanFolderSummary,
   prepareDraft,
@@ -659,7 +660,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.6',
+    title: 'Orvion v2.6.1',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2205,6 +2206,116 @@ ipcMain.handle('windows-control-action', async (_e, action, arg = '', confirmed 
     return { ok: false, needs_confirmation: Boolean(data.needs_confirmation), error: data.detail || data.message || `HTTP ${r.status}` };
   } catch {
     return { ok: false, error: 'Orvion Sense arrêté : démarrez-le pour le pilotage Windows.' };
+  }
+});
+
+ipcMain.handle('sense-transcribe-audio', async (_e, audioBase64, mimeType = 'audio/webm') => {
+  if (!audioBase64) return { ok: false, error: 'Audio vide.' };
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const buf = Buffer.from(String(audioBase64), 'base64');
+    const ext = /wav/i.test(mimeType) ? 'wav' : (/ogg/i.test(mimeType) ? 'ogg' : 'webm');
+    const form = new FormData();
+    form.append('file', new Blob([buf], { type: mimeType || 'audio/webm' }), `chat.${ext}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    const resp = await fetch(`http://127.0.0.1:${port}/api/asr`, {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => '');
+      return { ok: false, error: `ASR indisponible (HTTP ${resp.status}) : ${errTxt.slice(0, 140)}` };
+    }
+    const data = await resp.json();
+    return { ok: true, text: String(data.text || '').trim(), elapsedMs: data.elapsed_ms || 0 };
+  } catch {
+    return { ok: false, error: 'Orvion Sense arrêté : démarrez-le pour activer le micro et la dictée.' };
+  }
+});
+
+ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
+  const parsed = parseAudioControlCommand(text);
+  if (!parsed) return { ok: true, matched: false };
+
+  if (parsed.action === 'screen_vision') {
+    return { ok: true, matched: true, action: 'screen_vision' };
+  }
+  if (parsed.action === 'standby_on') {
+    openStandbyWindow();
+    return { ok: true, matched: true, action: 'standby_on', message: 'Mode Veille activé sur l’écran principal.' };
+  }
+  if (parsed.action === 'standby_off') {
+    closeStandbyWindow();
+    return { ok: true, matched: true, action: 'standby_off', message: 'Mode Veille fermé.' };
+  }
+  if (parsed.action === 'reminder') {
+    const r = addReminder(PATHS.orvionRemindersFile, { text: parsed.text, delayMinutes: parsed.delayMinutes });
+    if (!r.ok) return { ok: false, matched: true, message: r.error };
+    const mins = Math.round(parsed.delayMinutes * 10) / 10;
+    return { ok: true, matched: true, action: 'reminder', message: `Rappel programmé dans ${mins} min : « ${r.item.text} ».` };
+  }
+  if (parsed.action === 'calendar_today') {
+    const cal = await getUpcomingCalendarEvents({
+      getSecret: (key) => getEnvSecret(PATHS.hermesEnv, key),
+      offlineStrict: Boolean(config.ui && config.ui.offlineStrict),
+      daysAhead: 1,
+    });
+    if (!cal.configuredCount) {
+      return { ok: true, matched: true, action: 'calendar_today', message: 'Aucun calendrier .ics configuré (onglet Telegram & Calendriers).' };
+    }
+    if (!cal.events.length) {
+      return { ok: true, matched: true, action: 'calendar_today', message: 'Aucun rendez-vous prévu aujourd’hui.' };
+    }
+    const summary = cal.events
+      .slice(0, 5)
+      .map((ev) => {
+        const hh = ev.allDay ? 'Journée' : new Date(ev.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        return `• ${hh} — ${ev.summary}`;
+      })
+      .join('\n');
+    return { ok: true, matched: true, action: 'calendar_today', message: `Rendez-vous du jour :\n${summary}` };
+  }
+
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const r = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: parsed.action, arg: parsed.arg || '', confirmed: Boolean(confirmed) }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 409 && data.needs_confirmation) {
+      return {
+        ok: false,
+        matched: true,
+        needsConfirmation: true,
+        action: parsed.action,
+        message: data.message || 'Confirmer cette action Windows ?',
+      };
+    }
+    if (!r.ok) {
+      return { ok: false, matched: true, action: parsed.action, message: data.detail || data.message || `Erreur HTTP ${r.status}` };
+    }
+    return {
+      ok: true,
+      matched: true,
+      action: parsed.action,
+      message: data.spoken_reply || data.message || 'Action exécutée.',
+    };
+  } catch {
+    return {
+      ok: false,
+      matched: true,
+      action: parsed.action,
+      message: 'Orvion Sense arrêté : démarrez-le pour exécuter les commandes audio/Windows.',
+    };
   }
 });
 

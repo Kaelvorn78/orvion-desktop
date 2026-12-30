@@ -12,7 +12,7 @@ const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSy
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
-const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseIcsEvents, prepareDraft } = require('../src/core/actions');
+const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -253,6 +253,21 @@ async function main() {
     const confirmed = prepareDraft(draftsDir, { title: 'Note test', content: 'Bonjour', confirmed: true });
     assert.strictEqual(confirmed.ok, true);
     assert.ok(fs.existsSync(confirmed.path));
+
+    // 13. Chat IA voice/audio control command parser
+    assert.strictEqual(parseAudioControlCommand('Monte le son').action, 'volume_up');
+    assert.strictEqual(parseAudioControlCommand('Baisse le volume').action, 'volume_down');
+    assert.strictEqual(parseAudioControlCommand('Coupe le son').action, 'volume_mute');
+    assert.strictEqual(parseAudioControlCommand('Pause').action, 'media_play_pause');
+    assert.strictEqual(parseAudioControlCommand('Piste suivante').action, 'media_next');
+    assert.strictEqual(parseAudioControlCommand('Piste précédente').action, 'media_prev');
+    assert.strictEqual(parseAudioControlCommand('Ouvre la calculatrice').arg, 'calc');
+    assert.strictEqual(parseAudioControlCommand('Verrouille mon PC').action, 'lock_screen');
+    assert.strictEqual(parseAudioControlCommand('Active le mode veille').action, 'standby_on');
+    assert.strictEqual(parseAudioControlCommand('Regarde mon écran').action, 'screen_vision');
+    assert.strictEqual(parseAudioControlCommand('Rappelle-moi dans 10 minutes de boire').action, 'reminder');
+    assert.strictEqual(parseAudioControlCommand('Quel est mon agenda du jour ?').action, 'calendar_today');
+    assert.strictEqual(parseAudioControlCommand('Explique-moi les promesses JavaScript'), null);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

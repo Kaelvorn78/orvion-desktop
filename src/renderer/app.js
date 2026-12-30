@@ -801,7 +801,50 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     document.getElementById('chat-current-title').textContent = currentChat.title;
   }
   const userText = text;
+  if (document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
+    const cmdRes = await window.iaLocale.chatAudioCommand(userText, false);
+    if (cmdRes && cmdRes.matched) {
+      if (cmdRes.action === 'screen_vision') {
+        const cap = await window.iaLocale.capturePrimaryScreen();
+        if (cap && cap.ok && cap.dataUrl) {
+          pendingImages.push({ name: cap.name || 'ecran.jpg', dataUrl: cap.dataUrl });
+          renderPendingImages();
+        }
+      } else {
+        let finalCmd = cmdRes;
+        if (cmdRes.needsConfirmation) {
+          const ok = await askConfirm('Confirmer l’action Windows', cmdRes.message || 'Exécuter cette action ?');
+          if (!ok) {
+            document.getElementById('btn-chat-send').disabled = false;
+            document.getElementById('btn-chat-stop').classList.add('hidden');
+            return;
+          }
+          finalCmd = await window.iaLocale.chatAudioCommand(userText, true);
+        }
+        appendMessageBubble('user', userText);
+        const replyMsg = (finalCmd && finalCmd.message) || 'Action exécutée.';
+        appendMessageBubble(finalCmd && finalCmd.ok ? 'assistant' : 'error', replyMsg);
+        currentChat.messages.push({ role: 'user', content: userText });
+        currentChat.messages.push({ role: 'assistant', content: replyMsg });
+        const savedCmd = await window.iaLocale.saveChat({ ...currentChat, model: 'audio-control' });
+        currentChat.id = savedCmd.id;
+        loadChats();
+        showChatGestureOsd(replyMsg.slice(0, 60));
+        document.getElementById('chat-meta').textContent = 'Commande audio/PC exécutée';
+        document.getElementById('btn-chat-send').disabled = false;
+        document.getElementById('btn-chat-stop').classList.add('hidden');
+        if (document.getElementById('chat-auto-speak').checked && finalCmd && finalCmd.ok) {
+          speakChatReply(replyMsg);
+        }
+        return;
+      }
+    }
+  }
   const imagesSnap = pendingImages.slice();
+  if (!imagesSnap.length && chatAv.stream && document.getElementById('chat-send-cam') && document.getElementById('chat-send-cam').checked) {
+    const camFrame = captureChatCameraFrame();
+    if (camFrame) imagesSnap.push({ name: 'camera.jpg', dataUrl: camFrame });
+  }
   pendingImages = [];
   renderPendingImages();
   appendMessageBubble('user', imagesSnap.length ? `${userText} [${imagesSnap.length} image(s)]` : userText);
@@ -880,6 +923,378 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
   currentChat.id = saved.id;
   loadChats();
+  if (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked && !res.aborted && finalTxt) {
+    speakChatReply(finalTxt);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Chat IA — Communication audio/visuelle & Pilotage audio Windows
+// ---------------------------------------------------------------------------
+const chatAv = {
+  stream: null,
+  audioCtx: null,
+  analyser: null,
+  meterRaf: null,
+  micRecorder: null,
+  micChunks: [],
+  micStream: null,
+  ttsQueue: [],
+  playingTts: false,
+  ttsAudio: null,
+  gestureEngine: null,
+  osdTimer: null,
+  vadEnabled: false,
+  vadRecorder: null,
+  vadChunks: [],
+  vadSpeechStart: 0,
+  vadLastVoiceAt: 0,
+  vadBusy: false,
+};
+
+function showChatGestureOsd(label) {
+  const osd = document.getElementById('chat-gesture-osd');
+  if (!osd) return;
+  osd.textContent = label;
+  osd.classList.remove('hidden');
+  clearTimeout(chatAv.osdTimer);
+  chatAv.osdTimer = setTimeout(() => osd.classList.add('hidden'), 1800);
+}
+
+function stopChatAudio() {
+  chatAv.ttsQueue = [];
+  chatAv.playingTts = false;
+  if (chatAv.ttsAudio) {
+    chatAv.ttsAudio.pause();
+    chatAv.ttsAudio = null;
+  }
+  const stopBtn = document.getElementById('btn-chat-audio-stop');
+  if (stopBtn) stopBtn.classList.add('hidden');
+}
+
+function splitForTts(text, maxChunk = 340, maxChunks = 4) {
+  const clean = String(text || '')
+    .replace(/```[\s\S]*?```/g, ' (bloc de code omis) ')
+    .replace(/[#*_`>~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+  const chunks = [];
+  let cur = '';
+  for (const p of parts) {
+    const piece = p.trim();
+    if (!piece) continue;
+    if ((cur + ' ' + piece).trim().length <= maxChunk) {
+      cur = (cur + ' ' + piece).trim();
+    } else {
+      if (cur) chunks.push(cur);
+      cur = piece.slice(0, maxChunk);
+    }
+    if (chunks.length >= maxChunks) break;
+  }
+  if (cur && chunks.length < maxChunks) chunks.push(cur);
+  return chunks;
+}
+
+async function playNextChatTts() {
+  if (chatAv.playingTts) return;
+  const next = chatAv.ttsQueue.shift();
+  const stopBtn = document.getElementById('btn-chat-audio-stop');
+  if (!next) {
+    if (stopBtn) stopBtn.classList.add('hidden');
+    return;
+  }
+  chatAv.playingTts = true;
+  if (stopBtn) stopBtn.classList.remove('hidden');
+  const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
+  const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
+  const vr = await window.iaLocale.previewVoice(vKey, next, ls);
+  if (!chatAv.playingTts) return;
+  if (!vr || !vr.ok) {
+    chatAv.playingTts = false;
+    chatAv.ttsQueue = [];
+    if (stopBtn) stopBtn.classList.add('hidden');
+    if (vr && vr.error) showToast(vr.error);
+    return;
+  }
+  const audio = new Audio(vr.dataUrl);
+  chatAv.ttsAudio = audio;
+  const finish = () => {
+    if (chatAv.ttsAudio === audio) chatAv.ttsAudio = null;
+    chatAv.playingTts = false;
+    playNextChatTts();
+  };
+  audio.onended = finish;
+  audio.onerror = finish;
+  audio.play().catch(finish);
+}
+
+function speakChatReply(text) {
+  stopChatAudio();
+  const chunks = splitForTts(text);
+  if (!chunks.length) return;
+  chatAv.ttsQueue = chunks;
+  playNextChatTts();
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const s = String(reader.result || '');
+      resolve(s.includes(',') ? s.split(',')[1] : '');
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function transcribeAndSubmitChatBlob(blob, mimeType) {
+  const statusEl = document.getElementById('chat-av-status');
+  if (statusEl) statusEl.textContent = 'Transcription Whisper CPU…';
+  const b64 = await blobToBase64(blob);
+  const res = await window.iaLocale.senseTranscribeAudio(b64, mimeType || 'audio/webm');
+  if (!res || !res.ok) {
+    if (statusEl) statusEl.textContent = (res && res.error) || 'Erreur ASR';
+    showToast((res && res.error) || 'Orvion Sense requis pour la dictée vocale.');
+    return;
+  }
+  if (!res.text) {
+    if (statusEl) statusEl.textContent = 'Aucune parole détectée.';
+    return;
+  }
+  if (statusEl) statusEl.textContent = `Transcrit (${res.elapsedMs || 0} ms) : « ${res.text.slice(0, 42)} »`;
+  const input = document.getElementById('chat-input');
+  input.value = res.text;
+  document.getElementById('chat-form').requestSubmit();
+}
+
+async function toggleChatMic() {
+  const btn = document.getElementById('btn-chat-mic');
+  if (chatAv.micRecorder && chatAv.micRecorder.state === 'recording') {
+    chatAv.micRecorder.stop();
+    return;
+  }
+  stopChatAudio();
+  try {
+    let stream = null;
+    let ownsStream = false;
+    if (chatAv.stream && chatAv.stream.getAudioTracks().length) {
+      stream = new MediaStream(chatAv.stream.getAudioTracks());
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      ownsStream = true;
+    }
+    chatAv.micStream = ownsStream ? stream : null;
+    chatAv.micChunks = [];
+    const rec = new MediaRecorder(stream);
+    chatAv.micRecorder = rec;
+    rec.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chatAv.micChunks.push(ev.data);
+    };
+    rec.onstop = async () => {
+      btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
+      btn.classList.remove('recording');
+      if (chatAv.micStream) {
+        chatAv.micStream.getTracks().forEach((t) => t.stop());
+        chatAv.micStream = null;
+      }
+      const mime = rec.mimeType || 'audio/webm';
+      const blob = new Blob(chatAv.micChunks, { type: mime });
+      chatAv.micRecorder = null;
+      await transcribeAndSubmitChatBlob(blob, mime);
+    };
+    rec.start();
+    btn.textContent = '⏹ Stop';
+    btn.classList.add('recording');
+    const panel = document.getElementById('chat-av-panel');
+    if (panel) panel.classList.remove('hidden');
+    const st = document.getElementById('chat-av-status');
+    if (st) st.textContent = 'Écoute en cours… cliquez à nouveau pour envoyer.';
+  } catch (err) {
+    showToast(`Micro indisponible : ${err.message}`);
+  }
+}
+
+function captureChatCameraFrame() {
+  const video = document.getElementById('chat-cam-video');
+  const canvas = document.getElementById('chat-cam-canvas');
+  if (!video || !canvas || !chatAv.stream || video.readyState < 2 || !video.videoWidth) return null;
+  const maxW = 640;
+  const scale = Math.min(1, maxW / video.videoWidth);
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.8);
+}
+
+function drawChatMeterLoop() {
+  if (!chatAv.analyser) return;
+  const canvas = document.getElementById('chat-av-meter');
+  const ctx = canvas ? canvas.getContext('2d') : null;
+  const data = new Uint8Array(chatAv.analyser.fftSize);
+  chatAv.analyser.getByteTimeDomainData(data);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const v = (data[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / data.length);
+  if (ctx && canvas) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const pct = Math.min(1, rms * 5.2);
+    ctx.fillStyle = pct > 0.25 ? '#22c55e' : '#38bdf8';
+    ctx.fillRect(0, 0, Math.round(canvas.width * pct), canvas.height);
+  }
+
+  // Mains libres VAD local (uniquement si actif, hors lecture TTS et hors envoi en cours)
+  const now = Date.now();
+  if (chatAv.vadEnabled && chatAv.stream && !chatAv.playingTts && !chatAv.vadBusy && !activeStreamEl && !chatAv.micRecorder) {
+    if (rms >= 0.045) {
+      chatAv.vadLastVoiceAt = now;
+      if (!chatAv.vadRecorder) {
+        const audioOnly = new MediaStream(chatAv.stream.getAudioTracks());
+        chatAv.vadChunks = [];
+        const rec = new MediaRecorder(audioOnly);
+        chatAv.vadRecorder = rec;
+        chatAv.vadSpeechStart = now;
+        rec.ondataavailable = (ev) => { if (ev.data.size > 0) chatAv.vadChunks.push(ev.data); };
+        rec.onstop = async () => {
+          const dur = Date.now() - chatAv.vadSpeechStart;
+          const mime = rec.mimeType || 'audio/webm';
+          const blob = new Blob(chatAv.vadChunks, { type: mime });
+          chatAv.vadRecorder = null;
+          if (dur >= 550 && blob.size > 1500) {
+            chatAv.vadBusy = true;
+            try { await transcribeAndSubmitChatBlob(blob, mime); } finally { chatAv.vadBusy = false; }
+          }
+        };
+        rec.start();
+        const st = document.getElementById('chat-av-status');
+        if (st) st.textContent = 'Mains libres : parole détectée…';
+      }
+    } else if (chatAv.vadRecorder && now - chatAv.vadLastVoiceAt > 1100) {
+      chatAv.vadRecorder.stop();
+    }
+  }
+
+  chatAv.meterRaf = requestAnimationFrame(drawChatMeterLoop);
+}
+
+function stopChatCamera() {
+  if (chatAv.meterRaf) { cancelAnimationFrame(chatAv.meterRaf); chatAv.meterRaf = null; }
+  if (chatAv.vadRecorder && chatAv.vadRecorder.state === 'recording') chatAv.vadRecorder.stop();
+  chatAv.vadRecorder = null;
+  if (chatAv.gestureEngine) chatAv.gestureEngine.stop();
+  if (chatAv.stream) {
+    chatAv.stream.getTracks().forEach((t) => t.stop());
+    chatAv.stream = null;
+  }
+  if (chatAv.audioCtx) {
+    chatAv.audioCtx.close().catch(() => {});
+    chatAv.audioCtx = null;
+    chatAv.analyser = null;
+  }
+  const video = document.getElementById('chat-cam-video');
+  if (video) video.srcObject = null;
+  const ph = document.getElementById('chat-cam-placeholder');
+  if (ph) ph.classList.remove('hidden');
+  const btn = document.getElementById('btn-chat-cam');
+  if (btn) btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.camStart', 'Activer caméra') : 'Activer caméra';
+  const lookBtn = document.getElementById('btn-chat-look');
+  if (lookBtn) lookBtn.disabled = true;
+  const st = document.getElementById('chat-av-status');
+  if (st) st.textContent = 'Caméra inactive';
+}
+
+async function toggleChatCamera() {
+  if (chatAv.stream) {
+    stopChatCamera();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: true });
+    chatAv.stream = stream;
+    const video = document.getElementById('chat-cam-video');
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    document.getElementById('chat-cam-placeholder').classList.add('hidden');
+    document.getElementById('btn-chat-cam').textContent = 'Couper caméra';
+    document.getElementById('btn-chat-look').disabled = false;
+    document.getElementById('chat-av-status').textContent = 'Caméra & micro actifs (100 % local)';
+
+    chatAv.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = chatAv.audioCtx.createMediaStreamSource(stream);
+    chatAv.analyser = chatAv.audioCtx.createAnalyser();
+    chatAv.analyser.fftSize = 512;
+    src.connect(chatAv.analyser);
+    drawChatMeterLoop();
+
+    if (window.OrvionGestureEngine) {
+      if (!chatAv.gestureEngine) {
+        chatAv.gestureEngine = new window.OrvionGestureEngine({
+          gesturesEnabled: document.getElementById('chat-gestures').checked,
+          onGesture: async (g) => {
+            showChatGestureOsd(g.label);
+            if (g.action === 'media_play_pause' && chatAv.playingTts) {
+              stopChatAudio();
+              return;
+            }
+            const r = await window.iaLocale.windowsControlAction(g.action, '', false);
+            if (!r.ok && r.error) showChatGestureOsd(r.error.slice(0, 42));
+          },
+        });
+      }
+      chatAv.gestureEngine.start(video, 90);
+    }
+  } catch (err) {
+    showToast(`Caméra / micro inaccessible : ${err.message}`);
+  }
+}
+
+document.getElementById('btn-chat-av-toggle').addEventListener('click', () => {
+  document.getElementById('chat-av-panel').classList.toggle('hidden');
+});
+document.getElementById('btn-chat-audio-stop').addEventListener('click', stopChatAudio);
+document.getElementById('btn-chat-mic').addEventListener('click', toggleChatMic);
+document.getElementById('btn-chat-cam').addEventListener('click', toggleChatCamera);
+document.getElementById('btn-chat-look').addEventListener('click', () => {
+  const frame = captureChatCameraFrame();
+  if (!frame) return showToast('Activez d’abord la caméra.');
+  pendingImages.push({ name: 'camera.jpg', dataUrl: frame });
+  renderPendingImages();
+  const inp = document.getElementById('chat-input');
+  if (!inp.value.trim()) inp.value = 'Décris brièvement ce que tu vois sur la caméra.';
+  document.getElementById('chat-form').requestSubmit();
+});
+document.getElementById('chat-gestures').addEventListener('change', (e) => {
+  if (chatAv.gestureEngine) chatAv.gestureEngine.setGesturesEnabled(e.target.checked);
+  showChatGestureOsd(e.target.checked ? 'Gestes activés' : 'Gestes coupés');
+});
+document.getElementById('chat-handsfree').addEventListener('change', async (e) => {
+  chatAv.vadEnabled = e.target.checked;
+  if (e.target.checked && !chatAv.stream) {
+    await toggleChatCamera();
+  }
+  const st = document.getElementById('chat-av-status');
+  if (st) st.textContent = e.target.checked ? 'Mains libres VAD actif' : 'Mains libres coupé';
+});
+document.querySelectorAll('#chat-audio-ctrl [data-win-act]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const act = btn.dataset.winAct;
+    const r = await window.iaLocale.windowsControlAction(act, '', false);
+    if (r && r.ok) {
+      showChatGestureOsd(r.spoken_reply || r.message || act);
+    } else {
+      showToast((r && r.error) || 'Démarrez Orvion Sense pour piloter l’audio Windows.');
+    }
+  });
+});
+window.addEventListener('beforeunload', () => {
+  stopChatAudio();
+  stopChatCamera();
 });
 
 // Telegram & calendars forms

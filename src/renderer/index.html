@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.6</title>
+  <title>Orvion v2.6.1</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.6 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.6.1 · Analyse…</div>
         </div>
       </div>
 
@@ -375,12 +375,65 @@
                   <input type="checkbox" id="chat-use-rag" checked />
                   <span data-i18n="chat.useRag">Docs locaux (RAG)</span>
                 </label>
+                <label class="switch-inline small muted" style="white-space:nowrap" title="Lire automatiquement chaque réponse à voix haute (Piper / Kokoro)">
+                  <input type="checkbox" id="chat-auto-speak" />
+                  <span data-i18n="chat.autoSpeak">Réponse vocale</span>
+                </label>
+                <label class="switch-inline small muted" style="white-space:nowrap" title="Exécuter les commandes audio/médias/PC dites ou écrites (liste blanche sécurisée)">
+                  <input type="checkbox" id="chat-voice-ctrl" checked />
+                  <span data-i18n="chat.voiceCtrl">Pilotage audio</span>
+                </label>
+                <button type="button" id="btn-chat-av-toggle" class="btn btn-sm btn-ghost" data-i18n="chat.avPanel">Audio / Vidéo</button>
+                <button type="button" id="btn-chat-audio-stop" class="btn btn-sm btn-danger hidden">⏹ Audio</button>
                 <select id="chat-effort" class="select">
                   <option value="off">Réflexion : Rapide</option>
                   <option value="low">Réflexion : Léger</option>
                   <option value="high">Réflexion : Profond</option>
                   <option value="auto">Réflexion : Auto</option>
                 </select>
+              </div>
+            </div>
+            <div id="chat-av-panel" class="chat-av-panel hidden">
+              <div class="chat-av-grid">
+                <div class="chat-cam-wrap">
+                  <video id="chat-cam-video" autoplay muted playsinline></video>
+                  <canvas id="chat-cam-canvas" class="hidden"></canvas>
+                  <div id="chat-gesture-osd" class="chat-gesture-osd hidden"></div>
+                  <div id="chat-cam-placeholder" class="chat-cam-placeholder">Caméra inactive</div>
+                </div>
+                <div class="chat-av-controls">
+                  <div class="service-actions">
+                    <button type="button" id="btn-chat-cam" class="btn btn-sm btn-primary" data-i18n="chat.camStart">Activer caméra</button>
+                    <button type="button" id="btn-chat-look" class="btn btn-sm btn-ghost" disabled data-i18n="chat.look">Regarder &amp; décrire</button>
+                  </div>
+                  <div class="chat-av-toggles">
+                    <label class="switch-inline small muted">
+                      <input type="checkbox" id="chat-send-cam" checked />
+                      <span data-i18n="chat.sendCam">Joindre vue caméra</span>
+                    </label>
+                    <label class="switch-inline small muted" title="Balayage droite/gauche = piste, haut/bas = volume, paume haute = pause (0 Mo VRAM)">
+                      <input type="checkbox" id="chat-gestures" />
+                      <span data-i18n="chat.gestures">Gestes Windows</span>
+                    </label>
+                    <label class="switch-inline small muted" title="Écoute automatique locale (VAD micro + Whisper CPU)">
+                      <input type="checkbox" id="chat-handsfree" />
+                      <span data-i18n="chat.handsfree">Mains libres VAD</span>
+                    </label>
+                  </div>
+                  <div class="chat-av-meter-row">
+                    <canvas id="chat-av-meter" width="240" height="18" class="mic-meter"></canvas>
+                    <span id="chat-av-status" class="small muted">Micro/cam prêts</span>
+                  </div>
+                  <div id="chat-audio-ctrl" class="chat-audio-ctrl">
+                    <span class="small muted">Audio Windows :</span>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="media_prev" title="Piste précédente">⏮</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="media_play_pause" title="Lecture / Pause">⏯</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="media_next" title="Piste suivante">⏭</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_down" title="Baisser le volume">🔉 -</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_up" title="Monter le volume">🔊 +</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_mute" title="Muet / Son">🔇</button>
+                  </div>
+                </div>
               </div>
             </div>
             <div id="chat-messages" class="chat-messages">
@@ -391,6 +444,7 @@
               <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
               <button type="button" id="btn-chat-image" class="btn btn-ghost" title="Joindre une image (vision)">+</button>
               <button type="button" id="btn-chat-screen" class="btn btn-ghost" title="Capturer l'écran principal (Vision)" data-i18n="chat.screen">Écran</button>
+              <button type="button" id="btn-chat-mic" class="btn btn-ghost" title="Dicter en local (Whisper CPU via Orvion Sense)" data-i18n="chat.mic">🎙 Parler</button>
               <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)" data-i18n-placeholder="chat.placeholder"></textarea>
               <button type="submit" id="btn-chat-send" class="btn btn-primary" data-i18n="chat.send">Envoyer</button>
               <button type="button" id="btn-chat-stop" class="btn btn-danger hidden" data-i18n="chat.stop">Stop</button>
@@ -642,7 +696,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.6</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.6.1</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
@@ -699,6 +753,7 @@
 
   <script src="i18n.js"></script>
   <script src="markdown.js"></script>
+  <script src="gestures.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

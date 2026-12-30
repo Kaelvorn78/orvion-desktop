@@ -322,3 +322,91 @@ html[data-theme="light"] .knowledge-item,
 html[data-theme="light"] .doctor-row,
 html[data-theme="light"] .backup-row,
 html[data-theme="light"] .cmd-item { background: #f8fafc; }
+
+/* Panneau Audio / Visuel & Pilotage Audio dans Chat IA */
+.chat-av-panel {
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0 12px;
+  margin-bottom: 4px;
+}
+.chat-av-grid {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+@media (max-width: 900px) { .chat-av-grid { grid-template-columns: 1fr; } }
+.chat-cam-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #020617;
+  border: 1px solid var(--border);
+}
+#chat-cam-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  display: block;
+}
+.chat-cam-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(2, 6, 23, 0.72);
+}
+.chat-gesture-osd {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.7);
+  color: #e0f2fe;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+.chat-av-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-av-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.chat-av-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chat-audio-ctrl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.btn.recording {
+  background: #e11d48;
+  border-color: #fb7185;
+  color: #fff;
+}
+html[data-theme="light"] .chat-cam-placeholder {
+  background: rgba(241, 245, 249, 0.85);
+  color: #475569;
+}
+html[data-theme="light"] .mic-meter {
+  background: #e2e8f0;
+}

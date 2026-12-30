@@ -5,6 +5,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.6.1] — 2026-12-30
+
+### Ajouté
+- **Communication audio & visuelle directe dans le Chat IA** :
+  - Bouton **🎙 Parler** (`#btn-chat-mic`) : dictée vocale locale via `MediaRecorder` + IPC `sense-transcribe-audio` (Whisper CPU) avec envoi automatique dans la discussion.
+  - **Réponse vocale automatique** (`#chat-auto-speak`, Piper / Kokoro-ONNX via file de lecture séquentielle + bouton `⏹ Audio`).
+  - **Panneau Audio / Vidéo intégré** (`#btn-chat-av-toggle`, `#chat-av-panel`) : aperçu webcam en miroir, bouton **Regarder & décrire**, option **Joindre vue caméra** (capture automatique à l'envoi), vu-mètre micro temps réel, **Gestes Windows** (0 Mo VRAM) et **Mains libres VAD** local.
+- **Pilotage audio & système intégré au Chat IA** :
+  - Parseur `parseAudioControlCommand()` dans `src/core/actions.js` + IPC `chat-audio-command` (volume `+/-`/muet, lecture/pause, piste suiv./préc., `Alt+Tab`, `Win+D`, applications autorisées, verrouillage avec confirmation explicite, Mode Veille, Vision écran, rappels & agenda `.ics`).
+  - Barre **Audio Windows** en 1 clic (`⏮`, `⏯`, `⏭`, `🔉 -`, `🔊 +`, `🔇`) directement dans le Chat IA.
+
 ## [2.6.0] — 2026-12-30
 
 ### Ajouté
