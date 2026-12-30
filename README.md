@@ -1,6 +1,6 @@
 # Orvion
 
-![Version](https://img.shields.io/badge/version-2.2.0-0284c7)
+![Version](https://img.shields.io/badge/version-2.2.1-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
@@ -58,7 +58,7 @@ Strata / Ollama   Hermes Agent        Localive (8787)
 ## Installation rapide
 
 ### Pour les utilisateurs (installateur `.exe`)
-1. Téléchargez `Orvion-Setup-2.2.0.exe` depuis la page **Releases** du dépôt.
+1. Téléchargez `Orvion-Setup-2.2.1.exe` depuis la page **Releases** du dépôt.
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 
@@ -80,7 +80,7 @@ Pour générer l'installateur Windows NSIS :
 
 ```powershell
 npm run build
-# Résultat : dist/Orvion-Setup-2.2.0.exe
+# Résultat : dist/Orvion-Setup-2.2.1.exe
 ```
 
 ## Structure du dépôt

@@ -122,7 +122,7 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.2.0</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.2.1</span></div>
     <h1>Orvion</h1>
     <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local sur Windows : LLM (Strata &amp; Ollama), Telegram, Voix hors-ligne (Phonon &amp; Parakeet) et Vision (Cornelius).</p>
     <div class="cover-grid">
@@ -183,7 +183,7 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-2.2.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-2.2.1.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
@@ -302,7 +302,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.2.0.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.2.1.exe</pre>
 
 </body>
 </html>

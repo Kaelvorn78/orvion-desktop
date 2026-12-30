@@ -14,7 +14,7 @@
 
 ## 2. Installation et premier lancement
 
-1. Lancez `Orvion-Setup-2.2.0.exe` (installation en français, sans droits administrateur).
+1. Lancez `Orvion-Setup-2.2.1.exe` (installation en français, sans droits administrateur).
 2. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer.
 3. L'**assistant de premier lancement (3 étapes)** s'ouvre automatiquement :
    - **Étape 1** : audit automatique de votre GPU, VRAM, RAM, CPU et disque libre.

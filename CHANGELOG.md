@@ -3,7 +3,7 @@
 Toutes les modifications notables d'**Orvion** *(anciennement Mon IA Locale)* sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
-## [Unreleased]
+## [2.2.1] — 2026-12-30
 
 ### Sécurité
 - Mise à jour de **Electron** (`35.7.5 → 45.8.3`), **electron-builder** (`26.18.1`), et **Pillow** (`12.3.0 → 13.0.0`) dans `modules/orvion-sense` pour résorber les alertes critiques et hautes Dependabot (zéro vulnérabilité critique restante ; seules subsistent des dépendances transitives de build `tar`/`minimatch`/`semver` non embarquées dans le runtime).
