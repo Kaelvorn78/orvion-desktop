@@ -38,6 +38,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
 
     await expect(page).toHaveTitle(/Orvion v2\.4/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
+    await expect(page.locator('#global-status')).toContainText('/ 4', { timeout: 15000 });
 
     // Bascule FR -> EN -> FR
     await page.click('#btn-lang-toggle');
