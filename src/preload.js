@@ -74,6 +74,14 @@ contextBridge.exposeInMainWorld('iaLocale', {
   ragRemoveDoc: (docId) => ipcRenderer.invoke('rag-remove-doc', docId),
   ragClear: () => ipcRenderer.invoke('rag-clear'),
   ragSearch: (query) => ipcRenderer.invoke('rag-search', query),
+  ragAnalyzeVideo: () => ipcRenderer.invoke('rag-analyze-video'),
+
+  openStandby: () => ipcRenderer.invoke('open-standby'),
+  closeStandby: () => ipcRenderer.invoke('close-standby'),
+  toggleStandby: () => ipcRenderer.invoke('toggle-standby'),
+  capturePrimaryScreen: () => ipcRenderer.invoke('capture-primary-screen'),
+  windowsControlAction: (action, arg, confirmed) => ipcRenderer.invoke('windows-control-action', action, arg, confirmed),
+  getStandbyWeather: () => ipcRenderer.invoke('get-standby-weather'),
 
   listChats: () => ipcRenderer.invoke('list-chats'),
   saveChat: (chat) => ipcRenderer.invoke('save-chat', chat),

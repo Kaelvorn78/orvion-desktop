@@ -1,7 +1,7 @@
 # Orvion
 
 [![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-2.4.0-0284c7)
+![Version](https://img.shields.io/badge/version-2.5.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
@@ -42,6 +42,9 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
 - **Voix & Style (Piper FR + Whisper CPU)** : 5 voix françaises libres **Piper** (*Siwis*, *Jessica UPMC*, *Pierre UPMC*, *Tom*, *Gilles* — téléchargement à la demande et aperçu audio hors-ligne), réglage de vitesse, choix du modèle **Whisper** (`tiny` → `large-v3-turbo`), mot d'activation mains libres (« Orvion ») et 7 styles/personnalités synchronisés partout.
 - **Chat multimodal en streaming** : réponses mot à mot (SSE), Markdown sécurisé (code avec bouton *Copier*, tableaux, citations), glisser-déposer d'images, case **Docs locaux (RAG)**, lecture vocale **Piper CPU** et historique persistant.
 - **Miroir WebRTC & recherche web** : caméra + micro locaux, détection de mouvement en RAM uniquement, streaming vocal phrase par phrase SSE et recherche web à la demande (`ddgs` + Wikipédia FR, bloquée en mode hors-ligne strict).
+- **Mode Veille plein écran (écran principal)** : lancez-le depuis le tableau de bord, le System Tray ou **`Ctrl+Shift+O`** (horloge ambiante, météo locale, orbe animé, réveil sur présence caméra, veille vocale *« Dis Orvion »* et réponses vocales en grand format).
+- **Vision d'écran & analyse vidéo locale** : bouton **Écran** dans le Chat IA / **Regarder mon écran** dans Orvion Sense (capture RAM uniquement), et bouton **Analyser vidéo** dans *Mémoire & Documents* (extraction audio Whisper + images clés PyAV → indexation immédiate dans le RAG local).
+- **Pilotage Windows à la voix & par gestes (liste blanche sécurisée)** : volume, médias, `Alt+Tab`, bureau (`Win+D`), ouverture d'applications autorisées et verrouillage écran (avec **confirmation obligatoire**), en FR/EN via la voix ou via gestes webcam opt-in (`gestures.js`, 0 Mo VRAM, OSD visuel + cooldown anti-rebond).
 - **UX zéro friction & sécurité** : raccourcis directs **Confidentialité Caméra / Micro** (`ms-settings:privacy-*`) dans le tableau de bord et **Doctor**, notification de mise à jour GitHub **strictement opt-in**, Watchdog, sauvegardes automatiques + rollback (`config.toml`, `SOUL.md`, `.env`), coffre-fort **DPAPI**, ACL NTFS `.env`, code **PIN** (`scrypt`), **Mode Hors-Ligne strict**, **Export diagnostic anonymisé** et **Palette `Ctrl+K`**.
 
 ## Architecture
@@ -71,7 +74,7 @@ Strata / Ollama   Hermes Agent      Orvion Sense (8790)
 ## Installation rapide
 
 ### Pour les utilisateurs (installateur `.exe`)
-1. Téléchargez `Orvion-Setup-2.4.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
+1. Téléchargez `Orvion-Setup-2.5.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois pour créer l'environnement Python local persistant (`%LOCALAPPDATA%\Orvion\sense\.venv`).
@@ -95,7 +98,7 @@ Pour générer l'installateur Windows NSIS :
 
 ```powershell
 npm run build
-# Résultat : dist/Orvion-Setup-2.4.0.exe
+# Résultat : dist/Orvion-Setup-2.5.0.exe
 ```
 
 ## Structure du dépôt

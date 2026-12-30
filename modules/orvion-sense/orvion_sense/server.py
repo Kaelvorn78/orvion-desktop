@@ -22,11 +22,18 @@ from .knowledge import format_rag_context, knowledge_status, load_memory_context
 from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
 from .tts import TtsEngine
-from .vision import MotionDetector, prepare_vision_data_url
+from .vision import (
+    MotionDetector,
+    capture_screen_data_url,
+    extract_video_keyframes_and_audio,
+    prepare_vision_data_url,
+)
 from .voices import FRENCH_PIPER_VOICES, download_voice, list_voices_with_status
+from .windows_control import execute_action, is_dry_run_env, list_actions, parse_voice_command
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_VIDEO_BYTES = 80 * 1024 * 1024
 STATIC_DIR = Path(__file__).parent / "static"
 
 cfg = load_config()
@@ -94,6 +101,12 @@ class SearchRequest(BaseModel):
     max_results: int = Field(default=5, ge=1, le=8)
 
 
+class ControlExecuteRequest(BaseModel):
+    action: str = Field(..., min_length=2, max_length=40)
+    arg: str = Field(default="", max_length=40)
+    confirmed: bool = False
+
+
 class ConfigUpdateRequest(BaseModel):
     llm_base_url: str | None = None
     llm_model: str | None = None
@@ -109,6 +122,8 @@ class ConfigUpdateRequest(BaseModel):
     motion_threshold: float | None = Field(default=None, ge=0.005, le=0.5)
     web_search_enabled: bool | None = None
     web_search_auto: bool | None = None
+    windows_control_enabled: bool | None = None
+    gestures_enabled: bool | None = None
     offline_strict: bool | None = None
 
 
@@ -314,6 +329,93 @@ async def openai_transcriptions(
         raise HTTPException(status_code=500, detail=f"Erreur ASR : {exc}") from exc
 
 
+@app.get("/api/control/actions")
+async def api_control_actions() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "enabled": cfg.windows_control_enabled,
+        "gestures_enabled": cfg.gestures_enabled,
+        "actions": list_actions(),
+    }
+
+
+@app.post("/api/control/execute")
+async def api_control_execute(req: ControlExecuteRequest) -> dict[str, Any]:
+    if not cfg.windows_control_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Le pilotage Windows est désactivé dans la configuration.",
+        )
+    try:
+        res = execute_action(
+            req.action,
+            arg=req.arg,
+            confirmed=req.confirmed,
+            dry_run=is_dry_run_env(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if res.get("needs_confirmation"):
+        return JSONResponse(status_code=409, content=res)
+    return res
+
+
+@app.post("/api/vision/screen")
+async def api_vision_screen() -> dict[str, Any]:
+    try:
+        data_url = await asyncio.to_thread(capture_screen_data_url)
+        return {"ok": True, "image_data_url": data_url}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Capture écran impossible : {exc}") from exc
+
+
+@app.post("/api/vision/video/analyze")
+async def api_vision_video_analyze(video: UploadFile = File(...)) -> dict[str, Any]:
+    video_bytes = await _read_bounded(video, MAX_VIDEO_BYTES, "Fichier vidéo")
+    filename = Path(video.filename or "video.mp4").name
+    try:
+        extracted = await asyncio.to_thread(extract_video_keyframes_and_audio, video_bytes, 6)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Analyse vidéo impossible : {exc}") from exc
+
+    transcript = ""
+    if extracted["audio_wav_bytes"]:
+        try:
+            asr_res = await asyncio.to_thread(
+                asr_engine.transcribe_bytes,
+                extracted["audio_wav_bytes"],
+                cfg.asr_language,
+                cfg.offline_strict,
+            )
+            transcript = asr_res.get("text", "").strip()
+        except Exception:
+            transcript = ""
+
+    kf_lines = [
+        f"- [{kf['timestamp_sec']} s] Image clé #{i + 1}"
+        for i, kf in enumerate(extracted["keyframes"])
+    ]
+    md_parts = [
+        f"# Analyse vidéo : {filename}",
+        "",
+        f"- **Durée** : {extracted['duration_sec']} s",
+        f"- **Images clés extraites** : {len(extracted['keyframes'])}",
+        "",
+        "## Transcription audio (Whisper local)",
+        transcript or "(Aucune piste audio ou silence détecté.)",
+    ]
+    if kf_lines:
+        md_parts.extend(["", "## Repères visuels", *kf_lines])
+    return {
+        "ok": True,
+        "filename": filename,
+        "duration_sec": extracted["duration_sec"],
+        "keyframes_count": len(extracted["keyframes"]),
+        "transcript": transcript,
+        "markdown": "\n".join(md_parts),
+    }
+
+
 @app.post("/api/vision/motion")
 async def api_vision_motion(image: UploadFile = File(...)) -> dict[str, Any]:
     image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
@@ -383,8 +485,10 @@ async def api_interact_stream(
     history_json: str | None = Form(default=None),
     speak: bool = Form(default=True),
     web_search: str = Form(default="auto"),
+    screen_capture: bool = Form(default=False),
+    allow_control: bool = Form(default=True),
 ) -> StreamingResponse:
-    """Pipeline en streaming SSE : ASR + Vision + Web -> tokens LLM + TTS phrase par phrase."""
+    """Pipeline en streaming SSE : ASR + Vision + Écran + Contrôle Windows + Web -> tokens LLM + TTS."""
     transcript = (text or "").strip()
     asr_ms = 0.0
 
@@ -407,6 +511,79 @@ async def api_interact_stream(
         if image_bytes:
             motion_info = motion_detector.analyze(image_bytes)
             image_data_url = prepare_vision_data_url(image_bytes)
+
+    parsed_cmd = parse_voice_command(transcript) if transcript else None
+    if parsed_cmd and parsed_cmd["action"] == "screen_vision":
+        screen_capture = True
+        parsed_cmd = None
+    if screen_capture and not image_data_url:
+        try:
+            image_data_url = await asyncio.to_thread(capture_screen_data_url)
+        except Exception:
+            pass
+
+    if parsed_cmd and allow_control and (parsed_cmd["action"] in {"standby_on", "standby_off"} or cfg.windows_control_enabled):
+        ctrl_res = execute_action(
+            parsed_cmd["action"],
+            arg=parsed_cmd.get("arg", ""),
+            confirmed=False,
+            dry_run=is_dry_run_env(),
+        )
+        spoken = str(ctrl_res.get("spoken_reply") or ctrl_res.get("message") or "Fait.")
+
+        async def control_gen() -> AsyncIterator[str]:
+            yield _sse_event(
+                "meta",
+                {
+                    "transcript": transcript,
+                    "sources": [],
+                    "rag_sources": [],
+                    "web_search_used": False,
+                    "motion": motion_info,
+                    "asr_ms": asr_ms,
+                },
+            )
+            yield _sse_event("control", ctrl_res)
+            yield _sse_event("token", {"delta": spoken})
+            tts_ms = 0.0
+            if speak and spoken:
+                try:
+                    wav_bytes, tts_ms = await asyncio.to_thread(
+                        tts_engine.synthesize_wav,
+                        spoken,
+                        cfg.tts_voice,
+                        cfg.tts_speaker_id,
+                        cfg.tts_length_scale,
+                    )
+                    yield _sse_event(
+                        "audio",
+                        {
+                            "index": 0,
+                            "text": spoken,
+                            "wav_b64": base64.b64encode(wav_bytes).decode("ascii"),
+                            "tts_ms": tts_ms,
+                        },
+                    )
+                except FileNotFoundError:
+                    pass
+            yield _sse_event(
+                "done",
+                {
+                    "reply": spoken,
+                    "model": "windows-control",
+                    "control": ctrl_res,
+                    "web_search_used": False,
+                    "sources": [],
+                    "rag_sources": [],
+                    "latencies_ms": {"asr": asr_ms, "llm": 0.0, "tts": tts_ms},
+                },
+            )
+
+        return StreamingResponse(
+            control_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     if not transcript and not image_data_url:
         raise HTTPException(status_code=400, detail="Fournissez du texte, de l'audio ou une image.")

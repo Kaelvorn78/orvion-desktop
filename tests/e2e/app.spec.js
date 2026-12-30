@@ -37,8 +37,9 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.4/);
+    await expect(page).toHaveTitle(/Orvion v2\.5/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
+    await expect(page.locator('#btn-mode-standby')).toBeVisible();
     await expect(page.locator('#global-status')).toContainText('/ 4', { timeout: 15000 });
 
     // Bascule FR -> EN -> FR
@@ -54,7 +55,10 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     }
 
     // Mémoire longue locale (ajout + affichage + suppression)
+    await page.click('.nav-btn[data-tab="chat"]');
+    await expect(page.locator('#btn-chat-screen')).toBeVisible();
     await page.click('.nav-btn[data-tab="knowledge"]');
+    await expect(page.locator('#btn-rag-video')).toBeVisible();
     await page.fill('#memory-input', 'Test E2E : réponse courte.');
     await page.click('#btn-memory-add');
     await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');

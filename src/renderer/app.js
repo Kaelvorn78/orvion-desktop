@@ -600,6 +600,10 @@ document.getElementById('btn-mode-max').addEventListener('click', async () => {
   showToast(res.ok ? res.message : res.error);
   setTimeout(() => refreshStatus(true), 2500);
 });
+document.getElementById('btn-mode-standby').addEventListener('click', async () => {
+  stopAvTest();
+  await window.iaLocale.openStandby();
+});
 document.getElementById('btn-mode-game').addEventListener('click', async () => {
   showToast('Libération de la VRAM…');
   const res = await window.iaLocale.applyMode('game');
@@ -1275,6 +1279,13 @@ document.getElementById('btn-import-profile').addEventListener('click', async ()
 
 // Image attachments & drag-and-drop in chat
 document.getElementById('btn-chat-image').addEventListener('click', () => document.getElementById('chat-image-input').click());
+document.getElementById('btn-chat-screen').addEventListener('click', async () => {
+  const r = await window.iaLocale.capturePrimaryScreen();
+  if (!r || !r.ok) return showToast((r && r.error) || 'Capture écran impossible.');
+  pendingImages.push({ name: r.name, dataUrl: r.dataUrl });
+  renderPendingImages();
+  showToast('Capture de l’écran principal jointe au message.');
+});
 document.getElementById('chat-image-input').addEventListener('change', (e) => {
   [...(e.target.files || [])].forEach(attachImageFile);
   e.target.value = '';
@@ -1346,6 +1357,8 @@ document.getElementById('btn-test-av-start').addEventListener('click', async () 
 // Command Palette (Ctrl+K)
 const COMMANDS = [
   ['Mode IA Max (tout démarrer)', () => document.getElementById('btn-mode-max').click()],
+  ['Mode Veille plein écran (Ctrl+Shift+O)', () => document.getElementById('btn-mode-standby').click()],
+  ['Capturer l’écran dans le Chat IA', () => { document.querySelector('[data-tab="chat"]').click(); document.getElementById('btn-chat-screen').click(); }],
   ['Mode Jeu (libérer ~15 Go VRAM)', () => document.getElementById('btn-mode-game').click()],
   ['Mode Bureau (texte + Telegram)', () => document.getElementById('btn-mode-desk').click()],
   ['Tout arrêter', () => document.getElementById('btn-stop-all').click()],
@@ -1537,6 +1550,23 @@ document.getElementById('btn-rag-add-folder').addEventListener('click', async ()
   if (r && r.ok) {
     renderRagDocs(r.summary);
     showToast(`${r.added} document(s) indexé(s) depuis le dossier.`);
+  }
+});
+document.getElementById('btn-rag-video').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-rag-video');
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Analyse…';
+  showToast('Extraction audio + transcription Whisper + images clés en cours…');
+  const r = await window.iaLocale.ragAnalyzeVideo();
+  btn.disabled = false;
+  btn.textContent = orig;
+  if (r && r.canceled) return;
+  if (r && r.ok) {
+    renderRagDocs(r.summary);
+    showToast(`Vidéo « ${r.filename} » indexée (${r.durationSec} s, ${r.keyframesCount} images clés).`);
+  } else {
+    showToast((r && r.error) || 'Analyse vidéo impossible.');
   }
 });
 document.getElementById('btn-rag-clear').addEventListener('click', async () => {

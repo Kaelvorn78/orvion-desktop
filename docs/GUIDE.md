@@ -1,4 +1,4 @@
-# Guide d'utilisation complet — Orvion v2.4
+# Guide d'utilisation complet — Orvion v2.5
 
 > Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** pour installer, adapter à son matériel et piloter **Strata / Ollama**, **Hermes Telegram** et **Orvion Sense** (voix Piper FR, écoute Whisper CPU, miroir WebRTC et recherche web à la demande).
 
@@ -13,7 +13,7 @@
 
 ## 2. Installation et premier lancement
 
-1. Lancez `Orvion-Setup-2.4.0.exe` (installation en français, sans droits administrateur).
+1. Lancez `Orvion-Setup-2.5.0.exe` (installation en français, sans droits administrateur).
 2. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer.
 3. L'**assistant de premier lancement (3 étapes)** s'ouvre automatiquement :
    - **Étape 1** : audit automatique de votre GPU, VRAM, RAM, CPU et disque libre.
@@ -26,6 +26,7 @@
 ## 3. Tableau de bord & Modes en 1 clic
 
 - **Mode IA Max** : démarre dans l'ordre **LLM actif (Strata ou Ollama) → Hermes Telegram → Orvion Sense**.
+- **Mode Veille (Écran principal)** : accessible via le bouton *Mode Veille*, le System Tray ou **`Ctrl+Shift+O`** (horloge, météo, présence humaine, *« Dis Orvion »* et gestes Windows).
 - **Mode Jeu (Libérer VRAM)** : arrête proprement Strata/Ollama et Orvion Sense pour rendre la VRAM au GPU.
 - **Mode Bureau** : active uniquement **LLM + Telegram** (micro et caméra éteints).
 - **Tout arrêter** : arrêt propre de toute la pile.

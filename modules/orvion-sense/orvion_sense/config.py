@@ -52,6 +52,8 @@ class SenseConfig:
     web_search_enabled: bool = True
     web_search_auto: bool = True
     web_search_max_results: int = 5
+    windows_control_enabled: bool = True
+    gestures_enabled: bool = False
     offline_strict: bool = False
     models_dir: str = field(default_factory=lambda: str(default_data_dir() / "models"))
 

@@ -1,7 +1,7 @@
 # Orvion
 
 [![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-2.4.0-0284c7)
+![Version](https://img.shields.io/badge/version-2.5.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
@@ -37,12 +37,15 @@
   - **Stop all**: cleanly shuts down the whole stack.
 - **Model Selector & Downloader**: Ollama (`winget` install, live pull/rm), Strata (`Compact` / `Balanced-v3` with `.part` resume & **SHA-256** verification), or any custom OpenAI-compatible API.
 - **Voice & Style (Piper + Whisper CPU)**: 5 free French Piper voices (on-demand download + offline preview), speed control, Whisper model selector (`tiny` → `large-v3-turbo`), local hands-free wake word ("Orvion"), and 7 personality presets synced everywhere.
+- **Full-Screen Main-Display Standby Mode** (`Ctrl+Shift+O`, Dashboard, or System Tray): ambient clock, local weather, animated Orvion orb, presence-aware wake, hands-free *"Orvion"* wake word, and large streaming spoken replies.
+- **Screen Vision & Local Video Analysis**: 1-click **Screen** capture in AI Chat / **Look at my screen** in Orvion Sense (RAM-only), plus **Analyze video** in *Memory & Documents* (PyAV keyframes + local Whisper transcript → indexed into local RAG).
+- **Safe Windows Voice & Gesture Control (strict whitelist)**: volume, media keys, `Alt+Tab`, Show Desktop (`Win+D`), allowlisted apps, and Lock Screen (**mandatory confirmation**), driven by FR/EN voice commands or opt-in webcam gestures (`gestures.js`, 0 MB VRAM, OSD overlay + anti-bounce cooldown).
 - **Zero-Friction UX & Security**: direct **Camera / Mic Privacy** shortcuts (`ms-settings:privacy-*`) in Dashboard & **Doctor**, **opt-in** GitHub update notifications, Watchdog auto-restart, timestamped backups & rollback, Windows **DPAPI** secret vault, `.env` NTFS ACL hardening, optional **PIN lock** (`scrypt`), **Strict Offline Mode**, **anonymized diagnostic export**, and **`Ctrl+K` Command Palette**.
 
 ## Quick Start
 
 ### End Users (Windows Installer)
-1. Download `Orvion-Setup-2.4.0.exe` from the latest [**Release**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
+1. Download `Orvion-Setup-2.5.0.exe` from the latest [**Release**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Run the installer (user scope, no admin rights required).
 3. Launch **Orvion** and click **Install Sense** once on the *Orvion Sense* card.
 
@@ -65,7 +68,7 @@ Build the Windows NSIS installer:
 
 ```powershell
 npm run build
-# Output: dist/Orvion-Setup-2.4.0.exe
+# Output: dist/Orvion-Setup-2.5.0.exe
 ```
 
 ## Testing & CI

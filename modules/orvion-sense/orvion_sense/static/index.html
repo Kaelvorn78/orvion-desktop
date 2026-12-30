@@ -29,6 +29,7 @@
       <section class="card mirror-card">
         <div class="video-wrap">
           <video id="camera" autoplay playsinline muted></video>
+          <div id="gesture-osd" class="gesture-osd hidden"></div>
           <div class="video-overlay" id="video-placeholder">
             Caméra inactive — cliquez sur « Activer caméra &amp; micro »
           </div>
@@ -45,10 +46,19 @@
           <button id="btn-media" class="btn btn-primary">Activer caméra &amp; micro</button>
           <button id="btn-talk" class="btn btn-accent" disabled>Parler</button>
           <button id="btn-look" class="btn btn-ghost" disabled>Regarder &amp; décrire</button>
+          <button id="btn-screen" class="btn btn-ghost">Regarder mon écran</button>
           <button id="btn-stop-audio" class="btn btn-tiny btn-ghost hidden">Stop audio</button>
           <label class="toggle" title="Écoute mains libres locale (VAD micro + mot d'activation)">
             <input type="checkbox" id="chk-wake" />
             <span>Dis « Orvion »</span>
+          </label>
+          <label class="toggle" title="Piloter le volume, les médias et les applis Windows à la voix">
+            <input type="checkbox" id="chk-win-control" checked />
+            <span>Commandes PC</span>
+          </label>
+          <label class="toggle" title="Gestes webcam (balayage volume/pistes, paume haute = pause)">
+            <input type="checkbox" id="chk-gestures" />
+            <span>Gestes Windows</span>
           </label>
           <label class="toggle">
             <input type="checkbox" id="chk-send-cam" checked />
@@ -130,6 +140,7 @@
       </aside>
     </main>
   </div>
+  <script src="/static/gestures.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.4</title>
+  <title>Orvion v2.5</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.4 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.5 · Analyse…</div>
         </div>
       </div>
 
@@ -61,6 +61,7 @@
           </div>
           <div class="header-actions">
             <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
+            <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
             <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
             <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
             <button id="btn-stop-all" class="btn btn-danger" data-i18n="dash.stopAll">Tout arrêter</button>
@@ -367,6 +368,7 @@
             <form id="chat-form" class="chat-input-row">
               <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
               <button type="button" id="btn-chat-image" class="btn btn-ghost" title="Joindre une image (vision)">+</button>
+              <button type="button" id="btn-chat-screen" class="btn btn-ghost" title="Capturer l'écran principal (Vision)" data-i18n="chat.screen">Écran</button>
               <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)" data-i18n-placeholder="chat.placeholder"></textarea>
               <button type="submit" id="btn-chat-send" class="btn btn-primary" data-i18n="chat.send">Envoyer</button>
               <button type="button" id="btn-chat-stop" class="btn btn-danger hidden" data-i18n="chat.stop">Stop</button>
@@ -420,6 +422,7 @@
             <div class="service-actions mt8">
               <button id="btn-rag-add-files" class="btn btn-primary btn-sm" data-i18n="knowledge.ragAddFiles">Ajouter fichiers</button>
               <button id="btn-rag-add-folder" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragAddFolder">Indexer un dossier</button>
+              <button id="btn-rag-video" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragVideo">Analyser vidéo</button>
               <button id="btn-rag-clear" class="btn btn-danger btn-sm" data-i18n="knowledge.ragClear">Vider index</button>
             </div>
             <div id="rag-docs-list" class="knowledge-list mt8"></div>
@@ -605,7 +608,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.4</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.5</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

@@ -224,3 +224,56 @@ def test_shared_memory_and_rag_knowledge(tmp_path: Path) -> None:
         assert body["rag_chunks"] == 1
     finally:
         os.environ.pop("ORVION_DATA_DIR", None)
+
+
+def test_windows_voice_control_and_whitelist() -> None:
+    import pytest
+
+    from orvion_sense import server
+    from orvion_sense.windows_control import execute_action, parse_voice_command
+
+    assert parse_voice_command("Monte le volume s'il te plaît")["action"] == "volume_up"
+    assert parse_voice_command("Turn down volume")["action"] == "volume_down"
+    assert parse_voice_command("Piste suivante")["action"] == "media_next"
+    assert parse_voice_command("Pause")["action"] == "media_play_pause"
+    assert parse_voice_command("Regarde mon écran et explique")["action"] == "screen_vision"
+    assert parse_voice_command("Active le mode veille")["action"] == "standby_on"
+    assert parse_voice_command("Quitte la veille")["action"] == "standby_off"
+    assert parse_voice_command("Verrouille mon PC")["action"] == "lock_screen"
+    assert parse_voice_command("Ouvre la calculatrice") == {"action": "open_app", "arg": "calc"}
+    assert parse_voice_command("Explique-moi une boucle for") is None
+
+    with pytest.raises(ValueError):
+        execute_action("rm_rf_shell", dry_run=True)
+
+    with pytest.raises(ValueError):
+        execute_action("open_app", arg="evil_script.exe", dry_run=True)
+
+    os.environ["ORVION_CONTROL_DRY_RUN"] = "1"
+    try:
+        client = TestClient(server.app)
+
+        r_list = client.get("/api/control/actions")
+        assert r_list.status_code == 200
+        assert len(r_list.json()["actions"]) >= 10
+
+        r_ok = client.post("/api/control/execute", json={"action": "volume_up"})
+        assert r_ok.status_code == 200
+        assert r_ok.json()["executed"] is True
+
+        r_confirm = client.post("/api/control/execute", json={"action": "lock_screen", "confirmed": False})
+        assert r_confirm.status_code == 409
+        assert r_confirm.json()["needs_confirmation"] is True
+
+        r_bad = client.post("/api/control/execute", json={"action": "shell_exec"})
+        assert r_bad.status_code == 400
+
+        prev = server.cfg.windows_control_enabled
+        try:
+            server.cfg.windows_control_enabled = False
+            r_off = client.post("/api/control/execute", json={"action": "volume_up"})
+            assert r_off.status_code == 403
+        finally:
+            server.cfg.windows_control_enabled = prev
+    finally:
+        os.environ.pop("ORVION_CONTROL_DRY_RUN", None)

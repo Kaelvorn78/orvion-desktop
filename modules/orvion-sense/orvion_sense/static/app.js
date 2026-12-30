@@ -552,6 +552,7 @@ async function toggleMedia() {
     el('video-placeholder').classList.add('hidden');
     el('btn-look').disabled = false;
     if (el('chk-motion').checked) startMotionLoop();
+    if (gestureEngine) gestureEngine.start(el('camera'));
   } else {
     el('video-placeholder').textContent = 'Micro actif uniquement — caméra bloquée dans Confidentialité Windows ou absente.';
     addMessage('assistant', 'Micro activé, mais la caméra est bloquée ou indisponible. Vérifiez Paramètres Windows → Confidentialité et sécurité → Caméra.');
@@ -568,6 +569,7 @@ async function toggleMedia() {
 
 function stopMedia() {
   stopWakeLoop();
+  if (gestureEngine) gestureEngine.stop();
   el('chk-wake').checked = false;
   if (state.motionTimer) {
     clearInterval(state.motionTimer);
@@ -619,7 +621,7 @@ function startMotionLoop() {
   }, 1500);
 }
 
-async function sendInteraction({ text = '', audioBlob = null, includeCamera = false }) {
+async function sendInteraction({ text = '', audioBlob = null, includeCamera = false, screenCapture = false }) {
   stopAudioQueue();
   const fd = new FormData();
   if (text) fd.append('text', text);
@@ -628,6 +630,8 @@ async function sendInteraction({ text = '', audioBlob = null, includeCamera = fa
     const imgBlob = await captureCameraBlob();
     if (imgBlob) fd.append('image', imgBlob, 'snapshot.jpg');
   }
+  if (screenCapture) fd.append('screen_capture', 'true');
+  fd.append('allow_control', el('chk-win-control') && el('chk-win-control').checked ? 'true' : 'false');
   fd.append('history_json', JSON.stringify(state.history.slice(-6)));
   fd.append('speak', 'true');
   fd.append('web_search', el('sel-web').value || 'auto');
@@ -681,6 +685,15 @@ async function sendInteraction({ text = '', audioBlob = null, includeCamera = fa
         fullReply += payload.delta || '';
         assistantUi.body.textContent = fullReply;
         el('messages').scrollTop = el('messages').scrollHeight;
+      } else if (evName === 'control') {
+        showGestureOsd(payload.message || payload.action || 'Action Windows');
+        if (payload.needs_confirmation && window.confirm(payload.message || 'Confirmer cette action Windows ?')) {
+          fetch('/api/control/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: payload.action, arg: payload.arg || '', confirmed: true }),
+          }).catch(() => {});
+        }
       } else if (evName === 'audio') {
         enqueueBase64Wav(payload.wav_b64);
       } else if (evName === 'done') {
@@ -782,6 +795,50 @@ async function testVoice() {
   player.play().catch(() => setOrb(''));
 }
 
+let osdTimer = null;
+function showGestureOsd(label) {
+  const osd = el('gesture-osd');
+  if (!osd) return;
+  osd.textContent = label;
+  osd.classList.remove('hidden');
+  clearTimeout(osdTimer);
+  osdTimer = setTimeout(() => osd.classList.add('hidden'), 1800);
+}
+
+const gestureEngine = window.OrvionGestureEngine
+  ? new window.OrvionGestureEngine({
+      gesturesEnabled: false,
+      onGesture: async (g) => {
+        showGestureOsd(g.label);
+        playChime(520, 740);
+        if (g.action === 'media_play_pause' && state.playingAudio) {
+          stopAudioQueue();
+          return;
+        }
+        try {
+          const r = await fetch('/api/control/execute', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: g.action }),
+          });
+          if (!r.ok) {
+            const err = await r.json().catch(() => ({}));
+            showGestureOsd(err.detail || 'Action refusée');
+          }
+        } catch {
+          showGestureOsd('Serveur Sense injoignable');
+        }
+      },
+      onPresence: (present) => {
+        if (!el('chk-motion').checked) {
+          const pill = el('pill-motion');
+          pill.textContent = present ? 'Présence : détectée' : 'Présence : calme';
+          pill.className = present ? 'pill warn' : 'pill ok';
+        }
+      },
+    })
+  : null;
+
 el('btn-media').onclick = toggleMedia;
 el('btn-talk').onclick = toggleTalk;
 el('btn-stop-audio').onclick = stopAudioQueue;
@@ -789,6 +846,14 @@ el('btn-look').onclick = () => sendInteraction({
   text: 'Décris brièvement ce que tu vois sur l’image.',
   includeCamera: true,
 });
+el('btn-screen').onclick = () => sendInteraction({
+  text: 'Regarde mon écran et résume ce que tu vois ou explique le point principal.',
+  screenCapture: true,
+});
+el('chk-gestures').onchange = (e) => {
+  if (gestureEngine) gestureEngine.setGesturesEnabled(e.target.checked);
+  showGestureOsd(e.target.checked ? 'Gestes Windows activés' : 'Gestes Windows coupés');
+};
 el('btn-send-text').onclick = async () => {
   const inp = el('text-input');
   const txt = inp.value.trim();

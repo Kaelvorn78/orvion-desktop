@@ -5,6 +5,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-30
+
+### Ajouté
+- **Mode Veille plein écran (écran principal)** (`src/renderer/standby.html`, `standby.js`, raccourci global **`Ctrl+Shift+O`**, entrée System Tray & bouton *Mode Veille*) : horloge géante, date, météo locale Open-Meteo (désactivée en mode hors-ligne strict), orbe animé, détection de présence caméra, veille vocale *« Dis Orvion »* et réponses vocales en grand format.
+- **Vision d'écran & analyse vidéo locale** :
+  - `POST /api/vision/screen` (RAM uniquement) + bouton **Écran** dans le Chat IA (`desktopCapturer` Electron) et **Regarder mon écran** dans Orvion Sense.
+  - `POST /api/vision/video/analyze` (PyAV images clés + piste audio 16 kHz Whisper) + bouton **Analyser vidéo** dans *Mémoire & Documents* (indexation directe dans le RAG local).
+- **Pilotage Windows sécurisé à la voix & par gestes** (`modules/orvion-sense/orvion_sense/windows_control.py`, `gestures.js`, `GET /api/control/actions`, `POST /api/control/execute`) :
+  - Liste blanche stricte Win32 `ctypes` (volume, médias, `Alt+Tab`, `Win+D`, applications autorisées, verrouillage écran avec confirmation obligatoire `HTTP 409`, aucune commande shell libre).
+  - Moteur de gestes webcam pur JS hors-ligne (opt-in, 0 Mo VRAM, OSD visuel, cooldown 1,5 s : balayage droite/gauche = piste suiv./préc., haut/bas = volume +/-, paume haute = lecture/pause).
+- **Tests** : nouveau test Python `test_windows_voice_control_and_whitelist` (9 tests `pytest`) + assertions Playwright E2E `v2.5`.
+
 ## [2.4.0] — 2026-12-30
 
 ### Ajouté

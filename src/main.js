@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, screen, desktopCapturer, globalShortcut } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -61,6 +61,7 @@ const { downloadStrataPack } = require('./core/strata_dl');
 const PATHS = getDefaultPaths();
 let config = null;
 let mainWindow = null;
+let standbyWindow = null;
 let tray = null;
 let isQuitting = false;
 let activeChatAbort = null;
@@ -593,6 +594,7 @@ function updateTray(upCount = 0, total = 4) {
     },
     { type: 'separator' },
     { label: 'Mode IA Max (tout démarrer)', click: () => applyOperationalMode('ia-max') },
+    { label: 'Mode Veille (Écran principal)', click: () => toggleStandbyWindow() },
     { label: 'Mode Jeu (libérer VRAM)', click: () => applyOperationalMode('game') },
     { label: 'Mode Bureau (texte + Telegram)', click: () => applyOperationalMode('desk') },
     { label: 'Tout arrêter', click: () => applyOperationalMode('off') },
@@ -630,7 +632,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.4',
+    title: 'Orvion v2.5',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -1738,6 +1740,170 @@ ipcMain.handle('rag-remove-doc', (_e, docId) => removeDocument(PATHS.orvionRagIn
 ipcMain.handle('rag-clear', () => clearRagIndex(PATHS.orvionRagIndexFile));
 ipcMain.handle('rag-search', (_e, query) => searchRagIndex(PATHS.orvionRagIndexFile, query, 6));
 
+// ---------------------------------------------------------------------------
+// Standby Mode (Full-screen on primary display) + Screen/Video Vision + Win Control
+// ---------------------------------------------------------------------------
+function openStandbyWindow() {
+  if (standbyWindow && !standbyWindow.isDestroyed()) {
+    standbyWindow.show();
+    standbyWindow.focus();
+    return { ok: true };
+  }
+  const bounds = screen.getPrimaryDisplay().bounds;
+  standbyWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    fullscreen: true,
+    frame: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#04070f',
+    title: 'Orvion — Mode Veille',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  standbyWindow.on('closed', () => {
+    standbyWindow = null;
+  });
+  standbyWindow.loadFile(path.join(__dirname, 'renderer', 'standby.html'));
+  return { ok: true };
+}
+
+function closeStandbyWindow() {
+  if (standbyWindow && !standbyWindow.isDestroyed()) {
+    standbyWindow.close();
+    standbyWindow = null;
+  }
+  return { ok: true };
+}
+
+function toggleStandbyWindow() {
+  if (standbyWindow && !standbyWindow.isDestroyed()) return closeStandbyWindow();
+  return openStandbyWindow();
+}
+
+ipcMain.handle('open-standby', () => openStandbyWindow());
+ipcMain.handle('close-standby', () => closeStandbyWindow());
+ipcMain.handle('toggle-standby', () => toggleStandbyWindow());
+
+ipcMain.handle('capture-primary-screen', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1280, height: 720 },
+    });
+    if (!sources || !sources.length) {
+      return { ok: false, error: 'Aucun écran détecté.' };
+    }
+    const primaryId = String(screen.getPrimaryDisplay().id);
+    const chosen = sources.find((s) => String(s.display_id) === primaryId) || sources[0];
+    const jpeg = chosen.thumbnail.toJPEG(80);
+    return {
+      ok: true,
+      name: `ecran-${new Date().toTimeString().slice(0, 8).replace(/:/g, '-')}.jpg`,
+      dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
+    };
+  } catch (err) {
+    return { ok: false, error: `Capture écran impossible : ${err.message}` };
+  }
+});
+
+ipcMain.handle('windows-control-action', async (_e, action, arg = '', confirmed = false) => {
+  if (action === 'standby_on') return openStandbyWindow();
+  if (action === 'standby_off') return closeStandbyWindow();
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const r = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, arg: arg || '', confirmed: Boolean(confirmed) }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) return data;
+    return { ok: false, needs_confirmation: Boolean(data.needs_confirmation), error: data.detail || data.message || `HTTP ${r.status}` };
+  } catch {
+    return { ok: false, error: 'Orvion Sense arrêté : démarrez-le pour le pilotage Windows.' };
+  }
+});
+
+ipcMain.handle('get-standby-weather', async () => {
+  if (config && config.ui && config.ui.offlineStrict) {
+    return { ok: false, offline: true };
+  }
+  const wp = config && config.briefing && config.briefing.weatherPrimary;
+  if (!wp || typeof wp.lat !== 'number' || typeof wp.lon !== 'number') {
+    return { ok: false };
+  }
+  const res = await fetchJson(
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(wp.lat)}&longitude=${encodeURIComponent(wp.lon)}&current=temperature_2m`,
+    5000
+  );
+  if (!res.ok || !res.data || !res.data.current) return { ok: false };
+  return {
+    ok: true,
+    city: wp.name,
+    tempC: Math.round(Number(res.data.current.temperature_2m)),
+  };
+});
+
+ipcMain.handle('rag-analyze-video', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Analyser et indexer une vidéo locale (.mp4, .mkv, .webm, .mov)',
+    properties: ['openFile'],
+    filters: [{ name: 'Vidéos', extensions: ['mp4', 'mkv', 'webm', 'mov', 'avi'] }],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  const videoPath = res.filePaths[0];
+  const stat = fs.statSync(videoPath);
+  if (stat.size > 80 * 1024 * 1024) {
+    return { ok: false, error: 'Vidéo trop volumineuse (max 80 Mo).' };
+  }
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const buf = fs.readFileSync(videoPath);
+    const form = new FormData();
+    form.append('video', new Blob([buf]), path.basename(videoPath));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    const resp = await fetch(`http://127.0.0.1:${port}/api/vision/video/analyze`, {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      const errTxt = await resp.text().catch(() => '');
+      return { ok: false, error: `Analyse vidéo impossible (HTTP ${resp.status}) : ${errTxt.slice(0, 180)}` };
+    }
+    const data = await resp.json();
+    const transcriptsDir = path.join(PATHS.orvionDataDir, 'video_transcripts');
+    fs.mkdirSync(transcriptsDir, { recursive: true });
+    const safeStem = path.basename(videoPath, path.extname(videoPath)).replace(/[^A-Za-z0-9._-]/g, '_');
+    const mdPath = path.join(transcriptsDir, `${safeStem}.md`);
+    fs.writeFileSync(mdPath, data.markdown || '', 'utf8');
+    const idxRes = await indexFiles(PATHS.orvionRagIndexFile, [mdPath]);
+    return {
+      ok: true,
+      filename: data.filename,
+      durationSec: data.duration_sec,
+      keyframesCount: data.keyframes_count,
+      summary: idxRes.summary,
+    };
+  } catch (err) {
+    return { ok: false, error: `Orvion Sense indisponible pour l’analyse vidéo : ${err.message}` };
+  }
+});
+
 // Persistent chats
 ipcMain.handle('list-chats', () => loadChats(userDataDir()));
 ipcMain.handle('save-chat', (_e, chat) => upsertChat(userDataDir(), chat));
@@ -1923,6 +2089,17 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   startWatchdogLoop();
+  try {
+    globalShortcut.register('CommandOrControl+Shift+O', () => {
+      toggleStandbyWindow();
+    });
+  } catch {
+    // non-fatal if shortcut already bound
+  }
+});
+
+app.on('will-quit', () => {
+  try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
 });
 
 app.on('before-quit', () => {
