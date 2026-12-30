@@ -5,6 +5,47 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.9.0] — 2026-12-30
+
+### Amélioré (Interface, Performances & Sécurité)
+- **Refonte visuelle professionnelle** (`src/renderer/styles.css`, `index.html`) :
+  - Fond ambiant subtil à dégradés radiaux, élévation des cartes et transitions douces au survol, scrollbars fines 6 px, `tabular-nums`, anneaux `:focus-visible`, animation `@keyframes tabFadeIn` et mode responsive (`<= 1120px`).
+  - Navigation latérale enrichie d'icônes (préservées lors de la bascule FR/EN) avec barre d'état active cyan, et pastille d'état dynamique (`#global-status-dot`).
+  - **Chat IA réorganisé** : barre de recherche en direct des discussions (`#chat-search-input`), bandeau de modes compact (`.chat-mode-strip`) et écran d'accueil avec **4 cartes de démarrage rapide** (*État de mon PC*, *Planifier une action*, *Résumer Wikipédia*, *Mode Direct*).
+- **Optimisation du streaming LLM (60 fps)** (`src/renderer/app.js`) : rendu Markdown throttlé via `requestAnimationFrame` (~35 ms) avec flush garanti en fin de réponse.
+- **Durcissement de sécurité Electron** (`src/main.js`) :
+  - Gardes `hardenWebContents()` appliqués aux **4 fenêtres** (`mainWindow`, `quickBarWindow`, `standbyWindow`, `minorityWindow`) : `setWindowOpenHandler`, `will-navigate` (bloqué hors `file://`), `will-attach-webview`, `render-process-gone` (auto-reload protégé) et `unresponsive`.
+  - Politique de permissions de session stricte (`setPermissionRequestHandler` & `setPermissionCheckHandler`) limitée à `file://` et `{'media', 'clipboard-sanitized-write'}`.
+  - Journalisation des plantages avec **rotation 5 Mo** et **masquage automatique des secrets** (`%LOCALAPPDATA%\Orvion\logs\crash.log`) + handlers `uncaughtException` / `unhandledRejection` et erreurs renderer.
+- **Nettoyage confidentialité (PII)** : suppression des exemples nominatifs personnels dans les placeholders et tests unitaires.
+- **Documentation & captures** : `README.md`, `README.en.md`, `Guide-Utilisation-Orvion.pdf` et **6 captures d'écran propres** (`docs/screenshots/01`–`06`).
+
+## [2.8.5] — 2026-12-30
+
+### Ajouté
+- **Pilotage complet PC & Windows à la voix (66 actions)** (`windows_control.py`, `src/core/actions.js`, `src/core/agent.js`) : état PC Win32 (heure, RAM, batterie), raccourcis système, édition clavier (Unicode `SendInput`), apps/dossiers/paramètres, mode AirControl, et **confirmation vocale obligatoire** pour *veille*, *redémarrage*, *extinction*, *fermeture fenêtre* et *fermeture bureau*.
+
+## [2.8.4] — 2026-12-30
+
+### Ajouté
+- **Pilotage Microsoft Edge à la voix et aux gestes (19 actions)** : `edge_open`, `edge_search`, `edge_open_url` (anti-SSRF strict), raccourcis d'onglets/navigation avec garde `_focus_edge_window()`, mode dédié **Navigateur Edge** dans *Orvion AirControl* (`Ctrl+Shift+M`) et sélecteur cible `Windows` / `Edge` dans Chat IA.
+
+## [2.8.3] — 2026-12-30
+
+### Ajouté
+- **Validation vocale *« d'accord »* / *« ok »*** (`parseConfirmationReply()`) sur les confirmations et cartes d'étapes d'agent dans Chat IA.
+- **Gestes haute précision** : filtre **1€**, hystérésis de pincement, pose `thumb_up`, sensibilité réglable, arc de progression HUD et détection optique adaptative monotone.
+
+## [2.8.2] — 2026-12-30
+
+### Ajouté
+- **Reconnaissance vocale haute précision** : `audio_vad.js` (WAV 16 kHz mono + pre-roll 450 ms + VAD adaptatif EMA), **Whisper Small** multithreadé CPU (0 Mo VRAM), `beam_size` configurable, `initial_prompt`/`hotwords`, prétraitement audio NumPy, filtre anti-hallucinations et wake-word flou Levenshtein.
+
+## [2.8.1] — 2026-12-30
+
+### Ajouté
+- **Intégration Agent supervisé, Lecteur Web & Reconnaissance faciale dans Chat IA** : commandes `/agent`, `/web`, bascule **Mode Agent**, cartes d'étapes inline, badge `#chat-face-badge`, *« Qui suis-je ? »* et injection de l'interlocuteur reconnu.
+
 ## [2.8.0] — 2026-12-30
 
 ### Ajouté

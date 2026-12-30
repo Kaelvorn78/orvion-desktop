@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, screen, desktopCapturer, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, dialog, clipboard, nativeImage, safeStorage, screen, desktopCapturer, globalShortcut, session } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -142,6 +142,110 @@ if (!gotLock) {
       mainWindow.show();
       mainWindow.focus();
     }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Electron Hardening & Crash Logging (rotated, secret-redacted)
+// ---------------------------------------------------------------------------
+const CRASH_LOG_FILE = path.join(PATHS.orvionDataDir, 'logs', 'crash.log');
+const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write']);
+let lastRendererReloadAt = 0;
+
+function rotateLogIfNeeded(filePath, maxBytes = 5 * 1024 * 1024) {
+  try {
+    if (!fs.existsSync(filePath)) return;
+    const st = fs.statSync(filePath);
+    if (st.size < maxBytes) return;
+    const prev = `${filePath}.1`;
+    if (fs.existsSync(prev)) fs.rmSync(prev, { force: true });
+    fs.renameSync(filePath, prev);
+  } catch { /* non-fatal */ }
+}
+
+function logCrash(context, err) {
+  try {
+    const dir = path.dirname(CRASH_LOG_FILE);
+    fs.mkdirSync(dir, { recursive: true });
+    rotateLogIfNeeded(CRASH_LOG_FILE);
+    const raw = err instanceof Error
+      ? `${err.name}: ${err.message}\n${err.stack || ''}`
+      : (typeof err === 'string' ? err : JSON.stringify(err));
+    const safe = redactSecrets(String(raw || '').slice(0, 4000));
+    const line = `[${new Date().toISOString()}] [${context}] ${safe}\n`;
+    fs.appendFileSync(CRASH_LOG_FILE, line, 'utf8');
+  } catch { /* non-fatal */ }
+}
+
+process.on('uncaughtException', (err) => {
+  logCrash('uncaughtException', err);
+});
+process.on('unhandledRejection', (reason) => {
+  logCrash('unhandledRejection', reason);
+});
+
+function isAllowedFileOrigin(rawUrl) {
+  try {
+    return new URL(String(rawUrl || '')).protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
+function configureSessionPermissions() {
+  const ses = session && session.defaultSession;
+  if (!ses) return;
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (!ALLOWED_PERMISSIONS.has(permission)) return false;
+    return !requestingOrigin || requestingOrigin === 'null' || isAllowedFileOrigin(requestingOrigin);
+  });
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const origin = (details && details.requestingUrl) || (wc && wc.getURL && wc.getURL()) || '';
+    const allowed = ALLOWED_PERMISSIONS.has(permission) && isAllowedFileOrigin(origin);
+    callback(allowed);
+  });
+}
+
+function hardenWebContents(wc, opts = {}) {
+  if (!wc || wc.isDestroyed()) return;
+  const reloadOnCrash = Boolean(opts.reloadOnCrash);
+
+  wc.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(String(url || ''));
+      const origin = parsed.origin;
+      const allowList = allowedLocalUrls();
+      const isHttp = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      if (isHttp && (allowList.has(parsed.href) || allowList.has(origin))) {
+        shell.openExternal(parsed.href).catch(() => {});
+      }
+    } catch { /* deny invalid URL */ }
+    return { action: 'deny' };
+  });
+
+  wc.on('will-navigate', (event, targetUrl) => {
+    if (!isAllowedFileOrigin(targetUrl)) {
+      event.preventDefault();
+    }
+  });
+
+  wc.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+
+  wc.on('render-process-gone', (_event, details) => {
+    logCrash('render-process-gone', details || 'unknown');
+    if (reloadOnCrash && !isQuitting && !wc.isDestroyed()) {
+      const now = Date.now();
+      if (now - lastRendererReloadAt > 15000) {
+        lastRendererReloadAt = now;
+        try { wc.reload(); } catch { /* ignore */ }
+      }
+    }
+  });
+
+  wc.on('unresponsive', () => {
+    logCrash('renderer-unresponsive', wc.getURL ? wc.getURL() : 'window');
   });
 }
 
@@ -677,7 +781,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.5',
+    title: 'Orvion v2.9.0',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -687,6 +791,8 @@ function createWindow() {
       sandbox: true,
     },
   });
+
+  hardenWebContents(mainWindow.webContents, { reloadOnCrash: true });
 
   mainWindow.on('show', () => mainWindow.webContents.send('window-visibility', true));
   mainWindow.on('hide', () => mainWindow.webContents.send('window-visibility', false));
@@ -2022,6 +2128,7 @@ function openQuickBar() {
       sandbox: true,
     },
   });
+  hardenWebContents(quickBarWindow.webContents);
   quickBarWindow.loadFile(path.join(__dirname, 'renderer', 'quickbar.html'));
   quickBarWindow.once('ready-to-show', () => {
     if (quickBarWindow && !quickBarWindow.isDestroyed()) {
@@ -2177,6 +2284,7 @@ function openStandbyWindow() {
   standbyWindow.on('closed', () => {
     standbyWindow = null;
   });
+  hardenWebContents(standbyWindow.webContents);
   standbyWindow.loadFile(path.join(__dirname, 'renderer', 'standby.html'));
   return { ok: true };
 }
@@ -2233,6 +2341,7 @@ function openMinorityWindow() {
     const port = (config && config.ports && config.ports.orvionSense) || 8790;
     fetch(`http://127.0.0.1:${port}/api/gestures/release`, { method: 'POST' }).catch(() => {});
   });
+  hardenWebContents(minorityWindow.webContents);
   minorityWindow.loadFile(path.join(__dirname, 'renderer', 'minority.html'));
   return { ok: true };
 }
@@ -3146,6 +3255,7 @@ function migrateLegacyUserData() {
 app.whenReady().then(() => {
   migrateLegacyUserData();
   config = loadConfig(userDataDir(), PATHS);
+  configureSessionPermissions();
   const { ws, wsPaths } = activeWs();
   try { writeActiveWorkspacePointer(PATHS.orvionDataDir, ws, wsPaths); } catch { /* ignore */ }
   createTray();

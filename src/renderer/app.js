@@ -149,6 +149,11 @@ async function refreshStatus(force = false) {
 
     const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
     document.getElementById('global-status').textContent = `${upCount} / 4 services actifs`;
+    const dot = document.getElementById('global-status-dot');
+    if (dot) {
+      dot.classList.remove('ok', 'warn', 'off');
+      dot.classList.add(upCount >= 2 ? 'ok' : (upCount === 1 ? 'warn' : 'off'));
+    }
     document.getElementById('last-update').textContent = `Mis à jour : ${st.timestamp}`;
 
     const hw = st.hwSpec;
@@ -208,6 +213,11 @@ async function refreshStatus(force = false) {
     }
   } catch {
     document.getElementById('global-status').textContent = 'Erreur statut';
+    const dot = document.getElementById('global-status-dot');
+    if (dot) {
+      dot.classList.remove('ok', 'warn');
+      dot.classList.add('off');
+    }
   }
 }
 
@@ -395,8 +405,21 @@ async function loadChats() {
 
 function renderChatList() {
   const list = document.getElementById('chat-history-list');
+  const qEl = document.getElementById('chat-search-input');
+  const query = qEl ? qEl.value.trim().toLowerCase() : '';
   list.textContent = '';
-  for (const c of chats) {
+  const visible = query
+    ? chats.filter((c) => String(c.title || '').toLowerCase().includes(query))
+    : chats;
+  if (!visible.length && query) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.style.padding = '8px 10px';
+    empty.textContent = 'Aucune discussion trouvée.';
+    list.appendChild(empty);
+    return;
+  }
+  for (const c of visible) {
     const row = document.createElement('div');
     row.className = `chat-item ${currentChat && currentChat.id === c.id ? 'active' : ''}`;
     const title = document.createElement('span');
@@ -418,16 +441,80 @@ function renderChatList() {
   }
 }
 
+function renderChatEmptyState(box) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-empty chat-empty-card';
+  const t = document.createElement('h3');
+  t.className = 'chat-empty-title';
+  t.textContent = 'Que puis-je faire pour vous ?';
+  const sub = document.createElement('p');
+  sub.className = 'chat-empty-sub';
+  sub.textContent = '100 % local · streaming SSE · voix, vision, RAG, agent supervisé et pilotage Windows.';
+  const grid = document.createElement('div');
+  grid.className = 'chat-starter-grid';
+
+  const starters = [
+    {
+      title: '💻 État de mon PC',
+      desc: 'Lire heure, mémoire RAM et batterie',
+      run: () => {
+        const inp = document.getElementById('chat-input');
+        inp.value = 'Donne-moi l’état de mon PC';
+        document.getElementById('chat-form').requestSubmit();
+      },
+    },
+    {
+      title: '🤖 Planifier une action',
+      desc: 'Ouvrir l’agent supervisé (/agent)',
+      run: () => {
+        const inp = document.getElementById('chat-input');
+        inp.value = '/agent ';
+        inp.focus();
+      },
+    },
+    {
+      title: '🌐 Résumer Wikipédia',
+      desc: 'Lecteur Web anti-SSRF (/web)',
+      run: () => {
+        const inp = document.getElementById('chat-input');
+        inp.value = '/web https://fr.wikipedia.org/wiki/Intelligence_artificielle';
+        inp.focus();
+      },
+    },
+    {
+      title: '🎙 Mode Direct',
+      desc: 'Conversation vocale fluide temps réel',
+      run: () => {
+        const btn = document.getElementById('btn-chat-live');
+        if (btn) btn.click();
+      },
+    },
+  ];
+
+  starters.forEach((s) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chat-starter-btn';
+    const st = document.createElement('strong');
+    st.textContent = s.title;
+    const sp = document.createElement('span');
+    sp.textContent = s.desc;
+    b.append(st, sp);
+    b.addEventListener('click', s.run);
+    grid.appendChild(b);
+  });
+
+  wrap.append(t, sub, grid);
+  box.appendChild(wrap);
+}
+
 function newChat() {
   chatPendingAgent = null;
   currentChat = { id: null, title: 'Nouvelle discussion', messages: [] };
   document.getElementById('chat-current-title').textContent = 'Nouvelle discussion';
   const box = document.getElementById('chat-messages');
   box.textContent = '';
-  const empty = document.createElement('div');
-  empty.className = 'chat-empty';
-  empty.textContent = 'Posez une question pour discuter en streaming avec votre IA locale.';
-  box.appendChild(empty);
+  renderChatEmptyState(box);
   document.getElementById('chat-meta').textContent = 'Prêt · streaming actif';
   renderChatList();
 }
@@ -781,14 +868,48 @@ window.iaLocale.onPullProgress((d) => {
   if (d.line) document.getElementById('pull-status').textContent = `${d.tag} : ${d.line.slice(-60)}`;
 });
 
-// Chat streaming
-window.iaLocale.onChatChunk((d) => {
+// Chat streaming (throttlé via requestAnimationFrame ~35 ms pour des réponses ultra-fluides)
+let streamRafId = null;
+let streamLastRenderAt = 0;
+let streamLastMeta = '';
+
+function flushStreamRender() {
+  if (streamRafId !== null) {
+    cancelAnimationFrame(streamRafId);
+    streamRafId = null;
+  }
   if (!activeStreamEl) return;
-  streamText += d.delta;
   window.renderSafeMarkdown(activeStreamEl, streamText);
   const box = document.getElementById('chat-messages');
   box.scrollTop = box.scrollHeight;
-  document.getElementById('chat-meta').textContent = `Génération… ${d.tokens} tokens (${d.tokPerSec} tok/s)`;
+  if (streamLastMeta) {
+    document.getElementById('chat-meta').textContent = streamLastMeta;
+  }
+  streamLastRenderAt = performance.now();
+}
+
+function scheduleStreamRender() {
+  if (streamRafId !== null) return;
+  const elapsed = performance.now() - streamLastRenderAt;
+  if (elapsed >= 35) {
+    streamRafId = requestAnimationFrame(() => {
+      streamRafId = null;
+      flushStreamRender();
+    });
+  } else {
+    streamRafId = requestAnimationFrame(() => {
+      streamRafId = null;
+      if (performance.now() - streamLastRenderAt >= 35) flushStreamRender();
+      else scheduleStreamRender();
+    });
+  }
+}
+
+window.iaLocale.onChatChunk((d) => {
+  if (!activeStreamEl) return;
+  streamText += d.delta;
+  streamLastMeta = `Génération… ${d.tokens} tokens (${d.tokPerSec} tok/s)`;
+  scheduleStreamRender();
   const autoSpeak = document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked;
   if (chatAv.liveMode || autoSpeak) {
     chatAv.streamSpeechBuf += d.delta;
@@ -799,6 +920,11 @@ window.iaLocale.onChatChunk((d) => {
     }
   }
 });
+
+const chatSearchInput = document.getElementById('chat-search-input');
+if (chatSearchInput) {
+  chatSearchInput.addEventListener('input', () => renderChatList());
+}
 
 document.getElementById('btn-chat-new').addEventListener('click', newChat);
 document.getElementById('btn-chat-stop').addEventListener('click', () => window.iaLocale.chatStreamAbort());
@@ -980,6 +1106,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     recognizedUser: chatAv.activeFace ? chatAv.activeFace.name : '',
   });
 
+  flushStreamRender();
   document.getElementById('btn-chat-send').disabled = false;
   document.getElementById('btn-chat-stop').classList.add('hidden');
 
@@ -1850,7 +1977,7 @@ async function enrollChatFace() {
   const vals = await askForm(
     'Enregistrer votre visage',
     '0 photo stockée — seuls les vecteurs géométriques 478 pts sont enregistrés localement.',
-    [{ id: 'name', label: 'Prénom / Nom', placeholder: 'Ex. Marceau' }]
+    [{ id: 'name', label: 'Prénom / Nom', placeholder: 'Ex. Alice' }]
   );
   if (!vals || !vals.name || !vals.name.trim()) return;
   const frame = captureChatCameraFrame();
@@ -3968,6 +4095,13 @@ document.getElementById('btn-face-identify').addEventListener('click', async () 
   } else {
     resEl.textContent = `Visage inconnu (score max ${Math.round((r.score || 0) * 100)} %).`;
   }
+});
+
+window.addEventListener('error', (ev) => {
+  console.error('[Orvion renderer error]', ev.message || ev.error);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  console.error('[Orvion unhandledrejection]', ev.reason);
 });
 
 renderAgentSteps();

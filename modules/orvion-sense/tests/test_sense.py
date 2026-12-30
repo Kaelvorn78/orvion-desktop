@@ -513,10 +513,10 @@ def test_asr_preprocessing_hallucination_filter_and_fuzzy_wake(tmp_path: Path) -
     assert clean_transcript("Bonjour Orvion, quelle heure est-il ?") == "Bonjour Orvion, quelle heure est-il ?"
 
     # 4. Prompts & hotwords
-    pr = build_initial_prompt("fr", wake_word="orvion", extra_hotwords="Marceau, PyTorch")
-    assert "Orvion" in pr and "Marceau" in pr and "PyTorch" in pr
-    hw = build_hotwords("orvion", "Marceau, PyTorch")
-    assert "Orvion" in hw and "Marceau" in hw
+    pr = build_initial_prompt("fr", wake_word="orvion", extra_hotwords="Alice, PyTorch")
+    assert "Orvion" in pr and "Alice" in pr and "PyTorch" in pr
+    hw = build_hotwords("orvion", "Alice, PyTorch")
+    assert "Orvion" in hw and "Alice" in hw
 
     # 5. Wake-word flou / alias étendus + non-faux-positifs
     for phrase in ("Orvione", "Horion, monte le son", "Au rayon pause"):
@@ -534,10 +534,10 @@ def test_asr_preprocessing_hallucination_filter_and_fuzzy_wake(tmp_path: Path) -
     os.environ["ORVION_SENSE_CONFIG"] = str(tmp_path / "config.toml")
     try:
         client = TestClient(server.app)
-        r_ok = client.post("/api/config", json={"asr_beam_size": 3, "asr_hotwords": "Marceau, Orvion"})
+        r_ok = client.post("/api/config", json={"asr_beam_size": 3, "asr_hotwords": "Alice, Orvion"})
         assert r_ok.status_code == 200
         assert r_ok.json()["config"]["asr_beam_size"] == 3
-        assert "Marceau" in r_ok.json()["config"]["asr_hotwords"]
+        assert "Alice" in r_ok.json()["config"]["asr_hotwords"]
         r_bad = client.post("/api/config", json={"asr_beam_size": 9})
         assert r_bad.status_code == 422
     finally:

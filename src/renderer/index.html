@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.8.5</title>
+  <title>Orvion v2.9.0</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.8.5 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.9.0 · Analyse…</div>
         </div>
       </div>
 
@@ -24,14 +24,14 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-btn active" data-tab="dashboard" data-i18n="nav.dashboard">Tableau de bord</button>
-        <button class="nav-btn" data-tab="models" data-i18n="nav.models">Modèles &amp; Matériel</button>
-        <button class="nav-btn" data-tab="voice" data-i18n="nav.voice">Voix &amp; Style</button>
-        <button class="nav-btn" data-tab="chat" data-i18n="nav.chat">Chat IA</button>
-        <button class="nav-btn" data-tab="knowledge" data-i18n="nav.knowledge">Mémoire &amp; Documents</button>
-        <button class="nav-btn" data-tab="agent" data-i18n="nav.agent">Agent, Web &amp; Visages</button>
-        <button class="nav-btn" data-tab="briefing" data-i18n="nav.briefing">Telegram &amp; Calendriers</button>
-        <button class="nav-btn" data-tab="logs" data-i18n="nav.logs">Journaux &amp; Diagnostic</button>
+        <button class="nav-btn active" data-tab="dashboard"><span class="nav-ico" aria-hidden="true">◈</span><span data-i18n="nav.dashboard">Tableau de bord</span></button>
+        <button class="nav-btn" data-tab="models"><span class="nav-ico" aria-hidden="true">⚙</span><span data-i18n="nav.models">Modèles &amp; Matériel</span></button>
+        <button class="nav-btn" data-tab="voice"><span class="nav-ico" aria-hidden="true">🎙</span><span data-i18n="nav.voice">Voix &amp; Style</span></button>
+        <button class="nav-btn" data-tab="chat"><span class="nav-ico" aria-hidden="true">💬</span><span data-i18n="nav.chat">Chat IA</span></button>
+        <button class="nav-btn" data-tab="knowledge"><span class="nav-ico" aria-hidden="true">📚</span><span data-i18n="nav.knowledge">Mémoire &amp; Documents</span></button>
+        <button class="nav-btn" data-tab="agent"><span class="nav-ico" aria-hidden="true">🤖</span><span data-i18n="nav.agent">Agent, Web &amp; Visages</span></button>
+        <button class="nav-btn" data-tab="briefing"><span class="nav-ico" aria-hidden="true">✈</span><span data-i18n="nav.briefing">Telegram &amp; Calendriers</span></button>
+        <button class="nav-btn" data-tab="logs"><span class="nav-ico" aria-hidden="true">🩺</span><span data-i18n="nav.logs">Journaux &amp; Diagnostic</span></button>
       </nav>
 
       <div class="sidebar-footer">
@@ -44,7 +44,10 @@
           <input type="checkbox" id="toggle-simple-mode" />
           <span data-i18n="sidebar.simple">Mode simple</span>
         </label>
-        <div class="mini-status" id="global-status">Vérification…</div>
+        <div class="status-row">
+          <span class="status-dot" id="global-status-dot" aria-hidden="true"></span>
+          <div class="mini-status" id="global-status">Vérification…</div>
+        </div>
         <div class="mini-time" id="last-update">—</div>
       </div>
     </aside>
@@ -323,7 +326,7 @@
             <div class="field">
               <label>Vocabulaire prioritaire / noms propres (hotwords)</label>
               <div class="form-row">
-                <input type="text" id="voice-asr-hotwords" class="input" placeholder="Ex. Marceau, Orvion, PyTorch, OpenWork…" maxlength="240" />
+                <input type="text" id="voice-asr-hotwords" class="input" placeholder="Ex. Orvion, PyTorch, OpenWork, Kubernetes…" maxlength="240" />
                 <button type="button" id="btn-preload-asr" class="btn btn-ghost btn-sm">Télécharger / Précharger Whisper</button>
               </div>
             </div>
@@ -395,22 +398,34 @@
       <section id="tab-chat" class="tab">
         <div class="chat-layout">
           <div class="card chat-sidebar">
-            <button id="btn-chat-new" class="btn btn-primary" style="width:100%">+ Nouvelle discussion</button>
+            <button id="btn-chat-new" class="btn btn-primary" style="width:100%" data-i18n="chat.new">+ Nouvelle discussion</button>
+            <input type="search" id="chat-search-input" class="input chat-search" placeholder="Filtrer les discussions…" aria-label="Filtrer les discussions" />
             <div id="chat-history-list" class="chat-history-list"></div>
           </div>
 
           <div class="card chat-box">
-            <div class="chat-topbar">
-              <div>
-                <div class="chat-title-row">
-                  <div class="chat-title" id="chat-current-title">Discussion locale</div>
-                  <button type="button" id="chat-face-badge" class="badge ok chat-face-badge hidden" title="Personne reconnue devant la caméra (cliquer pour ré-identifier)"></button>
+            <div class="chat-header-wrap">
+              <div class="chat-topbar">
+                <div>
+                  <div class="chat-title-row">
+                    <div class="chat-title" id="chat-current-title">Discussion locale</div>
+                    <button type="button" id="chat-face-badge" class="badge ok chat-face-badge hidden" title="Personne reconnue devant la caméra (cliquer pour ré-identifier)"></button>
+                  </div>
+                  <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
                 </div>
-                <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
+                <div class="header-actions">
+                  <button type="button" id="btn-chat-wake" class="btn btn-sm btn-ghost" title="Dites « Orvion » pour qu’il vous réponde à la voix" data-i18n="chat.wake">👂 Dis « Orvion »</button>
+                  <button type="button" id="btn-chat-live" class="btn btn-sm btn-primary" title="Conversation vocale en direct avec interruption naturelle (barge-in)" data-i18n="chat.live">🎙 Direct</button>
+                  <button type="button" id="btn-chat-audio-stop" class="btn btn-sm btn-danger hidden">⏹ Audio</button>
+                  <select id="chat-effort" class="select select-xs">
+                    <option value="off">Réflexion : Rapide</option>
+                    <option value="low">Réflexion : Léger</option>
+                    <option value="high">Réflexion : Profond</option>
+                    <option value="auto">Réflexion : Auto</option>
+                  </select>
+                </div>
               </div>
-              <div class="header-actions">
-                <button type="button" id="btn-chat-wake" class="btn btn-sm btn-ghost" title="Dites « Orvion » pour qu’il vous réponde à la voix" data-i18n="chat.wake">👂 Dis « Orvion »</button>
-                <button type="button" id="btn-chat-live" class="btn btn-sm btn-primary" title="Conversation vocale en direct avec interruption naturelle (barge-in)" data-i18n="chat.live">🎙 Direct</button>
+              <div class="chat-mode-strip">
                 <label class="switch-inline small muted" style="white-space:nowrap">
                   <input type="checkbox" id="chat-use-rag" checked />
                   <span data-i18n="chat.useRag">Docs locaux (RAG)</span>
@@ -427,14 +442,7 @@
                   <input type="checkbox" id="chat-voice-ctrl" checked />
                   <span data-i18n="chat.voiceCtrl">Pilotage audio</span>
                 </label>
-                <button type="button" id="btn-chat-av-toggle" class="btn btn-sm btn-ghost" data-i18n="chat.avPanel">Audio / Vidéo</button>
-                <button type="button" id="btn-chat-audio-stop" class="btn btn-sm btn-danger hidden">⏹ Audio</button>
-                <select id="chat-effort" class="select">
-                  <option value="off">Réflexion : Rapide</option>
-                  <option value="low">Réflexion : Léger</option>
-                  <option value="high">Réflexion : Profond</option>
-                  <option value="auto">Réflexion : Auto</option>
-                </select>
+                <button type="button" id="btn-chat-av-toggle" class="btn btn-sm btn-ghost" style="margin-left:auto" data-i18n="chat.avPanel">Audio / Vidéo</button>
               </div>
             </div>
             <div id="chat-live-bar" class="chat-live-bar hidden">
@@ -845,7 +853,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.5</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.9.0</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

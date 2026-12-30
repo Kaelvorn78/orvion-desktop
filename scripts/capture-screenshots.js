@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Génère 4 captures d'écran propres (zéro donnée personnelle) dans docs/screenshots/
+ * Génère 6 captures d'écran propres (zéro donnée personnelle) dans docs/screenshots/
  * via Playwright + Electron sur un profil temporaire isolé.
  */
 
@@ -93,6 +93,14 @@ async function main() {
     await page.click('#btn-rag-search');
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(outDir, '04-knowledge-rag.png') });
+
+    await page.click('.nav-btn[data-tab="chat"]');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(outDir, '05-chat-ai.png') });
+
+    await page.click('.nav-btn[data-tab="agent"]');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(outDir, '06-agent-web-faces.png') });
 
     console.log('SCREENSHOTS_OK');
   } finally {

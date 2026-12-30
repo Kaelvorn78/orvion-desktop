@@ -1,7 +1,7 @@
 # Orvion
 
 [![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-2.5.0-0284c7)
+![Version](https://img.shields.io/badge/version-2.9.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
@@ -19,6 +19,8 @@
 | ![Orvion Dashboard](docs/screenshots/01-dashboard.png) | ![Models and Hardware](docs/screenshots/02-models.png) |
 | **Voice & Style (Piper + Whisper)** | **Shared Memory & Offline Local RAG** |
 | ![Voice and Style](docs/screenshots/03-voice-style.png) | ![Memory and Local RAG](docs/screenshots/04-knowledge-rag.png) |
+| **AI Chat (Live, Voice, Agent, RAG)** | **Supervised Agent, Web Reader & Faces** |
+| ![AI Chat](docs/screenshots/05-chat-ai.png) | ![Supervised Agent, Web and Faces](docs/screenshots/06-agent-web-faces.png) |
 
 ---
 
@@ -39,13 +41,16 @@
 - **Voice & Style (Piper + Whisper CPU)**: 5 free French Piper voices (on-demand download + offline preview), speed control, Whisper model selector (`tiny` → `large-v3-turbo`), local hands-free wake word ("Orvion"), and 7 personality presets synced everywhere.
 - **Full-Screen Main-Display Standby Mode** (`Ctrl+Shift+O`, Dashboard, or System Tray): ambient clock, local weather, animated Orvion orb, presence-aware wake, hands-free *"Orvion"* wake word, and large streaming spoken replies.
 - **Screen Vision & Local Video Analysis**: 1-click **Screen** capture in AI Chat / **Look at my screen** in Orvion Sense (RAM-only), plus **Analyze video** in *Memory & Documents* (PyAV keyframes + local Whisper transcript → indexed into local RAG).
-- **Safe Windows Voice & Gesture Control (strict whitelist)**: volume, media keys, `Alt+Tab`, Show Desktop (`Win+D`), allowlisted apps, and Lock Screen (**mandatory confirmation**), driven by FR/EN voice commands or opt-in webcam gestures (`gestures.js`, 0 MB VRAM, OSD overlay + anti-bounce cooldown).
-- **Zero-Friction UX & Security**: direct **Camera / Mic Privacy** shortcuts (`ms-settings:privacy-*`) in Dashboard & **Doctor**, **opt-in** GitHub update notifications, Watchdog auto-restart, timestamped backups & rollback, Windows **DPAPI** secret vault, `.env` NTFS ACL hardening, optional **PIN lock** (`scrypt`), **Strict Offline Mode**, **anonymized diagnostic export**, and **`Ctrl+K` Command Palette**.
+- **Full PC, Windows & Microsoft Edge Voice + Gesture Control**: **66 allowlisted Win32 actions** (volume, media, PC status via `GlobalMemoryStatusEx`/`GetSystemPowerStatus`, system shortcuts, Unicode editing, apps/folders/settings, **19 Edge browser commands** with anti-SSRF & accidental-close guard) with mandatory voice confirmation (*"d'accord"* / *"ok"*) for sensitive actions (sleep, restart, shutdown, close window).
+- **Orvion AirControl — Minority Report Mode (`Ctrl+Shift+M`)**: 21-point 3D hand tracking (MediaPipe Apache-2.0, CPU, 0 MB VRAM, **1€ filter**, pinch hysteresis, thumb-up pose, HUD hold reticle) + dedicated **Edge Browser** gesture mode.
+- **Supervised Agent, Safe Web Reader & Local Face Recognition**: `/agent <goal>` (mandatory per-step human approval), `/web <url>` (anti-SSRF + domain allowlist), and **478-point local face recognition** (zero photos stored, automatic workspace switching) both in a dedicated tab and directly inside **AI Chat**.
+- **Global QuickBar (`Alt+Space`), Live Voice Mode & *Hey Orvion***: 16 kHz mono WAV capture + 450 ms pre-roll + adaptive EMA VAD (`Whisper Small` CPU + anti-hallucination filter), **Piper** (GPLv3) & **Kokoro-ONNX** (Apache-2.0) voices, sentence-by-sentence streaming TTS with barge-in, **hybrid RAG**, **isolated workspaces**, and **light/dark theme**.
+- **Professional UI & Hardened Electron Security (v2.9.0)**: `requestAnimationFrame`-throttled Markdown streaming (60 fps), chat history search, 4 quick-start cards, strict session permissions, `will-navigate` / `setWindowOpenHandler` / `will-attach-webview` guards on all windows, 5 MB rotated secret-redacted `crash.log`, **Camera / Mic Privacy** shortcuts, opt-in updates, Watchdog, rollback backups, **DPAPI** vault, `.env` ACLs, **PIN lock**, **Strict Offline Mode**, and **`Ctrl+K` Command Palette**.
 
 ## Quick Start
 
 ### End Users (Windows Installer)
-1. Download `Orvion-Setup-2.5.0.exe` from the latest [**Release**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
+1. Download `Orvion-Setup-2.9.0.exe` from the latest [**Release**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Run the installer (user scope, no admin rights required).
 3. Launch **Orvion** and click **Install Sense** once on the *Orvion Sense* card.
 
@@ -68,15 +73,15 @@ Build the Windows NSIS installer:
 
 ```powershell
 npm run build
-# Output: dist/Orvion-Setup-2.5.0.exe
+# Output: dist/Orvion-Setup-2.9.0.exe
 ```
 
 ## Testing & CI
 
 Every push and PR runs on `windows-latest`:
-- `pytest modules/orvion-sense/tests/test_sense.py -v` (8 Python tests: localhost guard, Piper catalog, motion detection, wake word, SSE sentence splitting, web search & offline guard, shared memory & RAG)
-- `npm run test:core` (hardware tiers, recommendations, secret redaction, Piper voices, TOML patcher, autostart generator, SemVer, memory CRUD, RAG MD/DOCX/BM25)
-- `npm run test:e2e` (Playwright Electron E2E test: FR/EN toggle, tab navigation, memory CRUD, `Ctrl+K`)
+- `pytest modules/orvion-sense/tests/test_sense.py -v` (16 Python tests: localhost guard, Piper/Kokoro catalog, motion detection, fuzzy wake word, ASR preprocessing & anti-hallucination filter, SSE sentence splitting, web search & offline guard, shared memory & RAG, Minority Report 1€ filter & hysteresis, face embeddings, Edge & full Windows voice control)
+- `npm run test:core` (20 test suites: hardware tiers, recommendations, secret redaction, Piper/Kokoro voices, TOML patcher, autostart generator, SemVer, memory CRUD, hybrid RAG, workspaces, wake-word, web reader anti-SSRF, supervised agent & confirmation parser)
+- `npm run test:e2e` (Playwright Electron E2E test: light/dark & FR/EN toggles, all tabs, chat controls & search, memory CRUD, `Ctrl+K`)
 - NSIS installer build + `SHA256SUMS.txt` + automatic GitHub Release on `v*` tags
 
 ## Security & Privacy
