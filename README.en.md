@@ -14,6 +14,12 @@
 
 ## Screenshots
 
+### Uncut 47-Second Local Demo
+
+![Orvion v3.0.0 — 47s Uncut Local Demo](docs/demo/orvion-v3-demo.gif)
+
+> [Watch / download 720p HD MP4 (1.9 MB)](docs/demo/orvion-v3-demo.mp4) — Live Dashboard & PC telemetry charts, Local Model Arena, AI Chat (Voice / AirControl / Slash Prompts), Offline BM25 RAG & Local Meeting Notes, Supervised MCP & `Ctrl+K` Command Palette.
+
 | Dashboard (4 GPLv3 services) | Models & Hardware Auto-Tuning |
 |---|---|
 | ![Orvion Dashboard](docs/screenshots/01-dashboard.png) | ![Models and Hardware](docs/screenshots/02-models.png) |

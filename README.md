@@ -14,6 +14,12 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
 
 ## Aperçu
 
+### Démo continue (47 s — 100 % locale, sans coupure)
+
+![Démo Orvion v3.0.0 — 47 s sans coupure](docs/demo/orvion-v3-demo.gif)
+
+> [Télécharger / lire la vidéo HD 720p (MP4, 1,9 Mo)](docs/demo/orvion-v3-demo.mp4) — Dashboard & graphes PC en direct, Arena locale, Chat IA (Voix / AirControl / Slash Prompts), RAG BM25 + Réunions locales, MCP supervisé & Palette `Ctrl+K`.
+
 | Tableau de bord (4 services GPLv3) | Modèles & Adaptation matérielle |
 |---|---|
 | ![Tableau de bord Orvion](docs/screenshots/01-dashboard.png) | ![Modèles et matériel](docs/screenshots/02-models.png) |
