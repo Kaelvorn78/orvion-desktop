@@ -251,8 +251,9 @@ def _get_pc_status_summary() -> dict[str, Any]:
 
 
 def _send_unicode_text(text: str) -> None:
-    """Frappe du texte Unicode via SendInput sans modifier le presse-papiers (max 200 car.)."""
-    clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(text or ""))[:200]
+    """Frappe du texte Unicode via SendInput sans modifier le presse-papiers (max 1200 car., \\n -> Entrée)."""
+    normalized = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", normalized)[:1200]
     if not clean or sys.platform != "win32":
         return
     import ctypes
@@ -277,6 +278,11 @@ def _send_unicode_text(text: str) -> None:
 
     events: list[INPUT] = []
     for ch in clean:
+        if ch == "\n":
+            down = INPUT(type=1, u=_INPUT_UNION(ki=KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=0, time=0, dwExtraInfo=None)))
+            up = INPUT(type=1, u=_INPUT_UNION(ki=KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=_KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)))
+            events.extend([down, up])
+            continue
         code = ord(ch)
         if code > 0xFFFF:
             continue

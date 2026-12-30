@@ -6,6 +6,9 @@ const path = require('path');
 const fs = require('fs');
 
 const { detectHardware, classifyHardwareTier, sampleCpuUsagePct, collectLiveMetrics } = require('../src/core/hardware');
+const { normalizeAlertSettings, evaluateResourceAlerts } = require('../src/core/alerts');
+const { BUILTIN_ROUTINES, validateRoutineStep, loadRoutines, saveCustomRoutine, deleteCustomRoutine, matchRoutineByVoice } = require('../src/core/routines');
+const { buildMeetingSummaryPrompt, buildFallbackMeetingSummary, saveMeetingReport, listMeetings, deleteMeeting } = require('../src/core/meetings');
 const { getRecommendations } = require('../src/core/catalog');
 const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
 const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
@@ -375,6 +378,54 @@ async function main() {
     assert.strictEqual(defCfg.ui.dashboardView, 'cards');
     assert.strictEqual(defCfg.ui.dashboardShowCharts, true);
     assert.strictEqual(defCfg.ui.dashboardChartStyle, 'area');
+
+    // 22. v3.0.0 resource alerts, routines & local meetings
+    const normAlerts = normalizeAlertSettings({ vramPct: 120, gpuTempC: 30, cooldownSec: 5 });
+    assert.strictEqual(normAlerts.vramPct, 100);
+    assert.strictEqual(normAlerts.gpuTempC, 55);
+    assert.strictEqual(normAlerts.cooldownSec, 30);
+    const cooldowns = {};
+    const eval1 = evaluateResourceAlerts(
+      { cpuPct: 96, ramPct: 94, gpu: { totalMiB: 16384, vramPct: 97, tempC: 85 } },
+      { enabled: true, vramPct: 95, ramPct: 92, gpuTempC: 82, cpuPct: 95, cooldownSec: 180 },
+      cooldowns,
+      1000
+    );
+    assert.strictEqual(eval1.active.length, 4);
+    assert.strictEqual(eval1.newlyFired.length, 4);
+    const eval2 = evaluateResourceAlerts(
+      { cpuPct: 96, ramPct: 94, gpu: { totalMiB: 16384, vramPct: 97, tempC: 85 } },
+      { enabled: true, vramPct: 95, ramPct: 92, gpuTempC: 82, cpuPct: 95, cooldownSec: 180 },
+      cooldowns,
+      5000
+    );
+    assert.strictEqual(eval2.active.length, 4);
+    assert.strictEqual(eval2.newlyFired.length, 0);
+
+    assert.strictEqual(BUILTIN_ROUTINES.length, 4);
+    assert.strictEqual(validateRoutineStep({ type: 'apply_mode', mode: 'bad' }).ok, false);
+    const rtDir = path.join(tmp, 'rt');
+    const savedRt = saveCustomRoutine(rtDir, { name: 'Revue Sprint', steps: [{ type: 'pc_status' }] });
+    assert.strictEqual(savedRt.ok, true);
+    assert.strictEqual(loadRoutines(rtDir).length, 5);
+    assert.strictEqual(matchRoutineByVoice('Lance la routine Mode Travail', loadRoutines(rtDir)).id, 'work');
+    assert.strictEqual(matchRoutineByVoice('Lance la routine Revue Sprint', loadRoutines(rtDir)).id, savedRt.routine.id);
+    assert.strictEqual(deleteCustomRoutine(rtDir, 'work').ok, false);
+    assert.strictEqual(deleteCustomRoutine(rtDir, savedRt.routine.id).ok, true);
+
+    const mDir = path.join(tmp, 'meetings');
+    assert.ok(buildMeetingSummaryPrompt('Sync', 'Bonjour').includes('Décisions prises'));
+    const savedMt = saveMeetingReport(mDir, {
+      title: 'Point Produit',
+      durationSec: 125,
+      mode: 'both',
+      summary: buildFallbackMeetingSummary('Action 1: livrer v3'),
+      transcript: 'Action 1: livrer v3',
+    });
+    assert.strictEqual(savedMt.ok, true);
+    assert.strictEqual(listMeetings(mDir).length, 1);
+    assert.strictEqual(deleteMeeting(mDir, savedMt.filename).ok, true);
+    assert.strictEqual(listMeetings(mDir).length, 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

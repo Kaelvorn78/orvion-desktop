@@ -42,6 +42,7 @@ function getDefaultPaths() {
     orvionRagIndexFile: path.join(localAppData, 'Orvion', 'rag_index.json'),
     orvionRemindersFile: path.join(localAppData, 'Orvion', 'reminders.json'),
     orvionDraftsDir: path.join(localAppData, 'Orvion', 'drafts'),
+    orvionMeetingsDir: path.join(localAppData, 'Orvion', 'meetings'),
     orvionActiveWorkspaceFile: path.join(localAppData, 'Orvion', 'active_workspace.json'),
     orvionSenseDir: resolveOrvionSenseDir(),
     orvionSenseStart: path.join(resolveOrvionSenseDir(), 'scripts', 'start.ps1'),
@@ -139,6 +140,15 @@ function getDefaultConfig(customPaths = null) {
       dashboardChartStyle: 'area', // 'area' | 'bars' | 'gauges'
       dashboardCategoryFilter: 'all',
       dashboardCollapsed: {},
+      dictationShortcut: 'CommandOrControl+Alt+D',
+      resourceAlerts: {
+        enabled: true,
+        vramPct: 95,
+        ramPct: 92,
+        gpuTempC: 82,
+        cpuPct: 95,
+        cooldownSec: 180,
+      },
     },
     rag: {
       embeddingsEnabled: false,

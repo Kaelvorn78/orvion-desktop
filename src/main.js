@@ -70,6 +70,21 @@ const {
   isFaceIdentifyIntent,
   parseConfirmationReply,
 } = require('./core/agent');
+const { normalizeAlertSettings, evaluateResourceAlerts } = require('./core/alerts');
+const {
+  loadRoutines,
+  saveCustomRoutine,
+  deleteCustomRoutine,
+  matchRoutineByVoice,
+} = require('./core/routines');
+const {
+  buildMeetingSummaryPrompt,
+  buildFallbackMeetingSummary,
+  saveMeetingReport,
+  listMeetings,
+  resolveSafeMeetingPath,
+  deleteMeeting,
+} = require('./core/meetings');
 const { detectHardware, collectLiveMetrics, getDiskSpaceGB } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
@@ -103,7 +118,9 @@ let mainWindow = null;
 let standbyWindow = null;
 let minorityWindow = null;
 let quickBarWindow = null;
+let dictationWindow = null;
 let quickBarAbort = null;
+const alertCooldownMap = {};
 let reminderTimer = null;
 let tray = null;
 let isQuitting = false;
@@ -151,7 +168,7 @@ if (!gotLock) {
 // Electron Hardening & Crash Logging (rotated, secret-redacted)
 // ---------------------------------------------------------------------------
 const CRASH_LOG_FILE = path.join(PATHS.orvionDataDir, 'logs', 'crash.log');
-const ALLOWED_PERMISSIONS = new Set(['media', 'audioCapture', 'videoCapture', 'speaker-selection', 'clipboard-sanitized-write', 'clipboard-read']);
+const ALLOWED_PERMISSIONS = new Set(['media', 'audioCapture', 'videoCapture', 'speaker-selection', 'clipboard-sanitized-write', 'clipboard-read', 'display-capture']);
 let lastRendererReloadAt = 0;
 
 function rotateLogIfNeeded(filePath, maxBytes = 5 * 1024 * 1024) {
@@ -208,6 +225,27 @@ function configureSessionPermissions() {
     const allowed = ALLOWED_PERMISSIONS.has(permission) && isAllowedFileOrigin(reqUrl);
     callback(allowed);
   });
+  if (typeof ses.setDisplayMediaRequestHandler === 'function') {
+    ses.setDisplayMediaRequestHandler(async (request, callback) => {
+      try {
+        const frameUrl = (request && request.frame && request.frame.url) || '';
+        if (!isAllowedFileOrigin(frameUrl)) {
+          callback({});
+          return;
+        }
+        const sources = await desktopCapturer.getSources({ types: ['screen'] });
+        if (!sources || !sources.length) {
+          callback({});
+          return;
+        }
+        const primaryId = String(screen.getPrimaryDisplay().id);
+        const chosen = sources.find((s) => String(s.display_id) === primaryId) || sources[0];
+        callback({ video: chosen, audio: 'loopback' });
+      } catch {
+        callback({});
+      }
+    });
+  }
 }
 
 function hardenWebContents(wc, opts = {}) {
@@ -756,6 +794,7 @@ function updateTray(upCount = 0, total = 4) {
     },
     { type: 'separator' },
     { label: 'Mode IA Max (tout démarrer)', click: () => applyOperationalMode('ia-max') },
+    { label: 'Dictée universelle (Ctrl+Alt+D)', click: () => toggleDictation() },
     { label: 'Mini-barre rapide (Alt+Espace)', click: () => toggleQuickBar() },
     { label: 'Mode Veille (Écran principal)', click: () => toggleStandbyWindow() },
     { label: 'Mode Minority Report (Ctrl+Shift+M)', click: () => toggleMinorityWindow() },
@@ -796,7 +835,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.10.0',
+    title: 'Orvion v3.0.0',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -926,7 +965,14 @@ ipcMain.handle('save-config', async (_e, patch) => {
     briefing: { ...config.briefing, ...(patch.briefing || {}) },
     voice: { ...config.voice, ...(patch.voice || {}) },
     style: { ...config.style, ...(patch.style || {}) },
-    ui: { ...config.ui, ...(patch.ui || {}) },
+    ui: {
+      ...config.ui,
+      ...(patch.ui || {}),
+      resourceAlerts: normalizeAlertSettings({
+        ...((config.ui && config.ui.resourceAlerts) || {}),
+        ...((patch.ui && patch.ui.resourceAlerts) || {}),
+      }),
+    },
     rag: { ...(config.rag || {}), ...(patch.rag || {}) },
     web: { ...(config.web || { requireApproval: true, allowedDomains: [] }), ...(patch.web || {}) },
     paths: { ...config.paths, ...(patch.paths || {}) },
@@ -965,6 +1011,20 @@ ipcMain.handle('get-system-metrics', async () => {
   }
   const live = await collectLiveMetrics(modelsDir, diskMetricsCache.value);
   const payload = { ...live, lastTokPerSec: readLastSpeed() };
+  const evaluated = evaluateResourceAlerts(
+    payload,
+    config && config.ui && config.ui.resourceAlerts,
+    alertCooldownMap,
+    now
+  );
+  for (const a of evaluated.newlyFired) {
+    if (Notification.isSupported()) {
+      try {
+        new Notification({ title: a.title, body: a.message }).show();
+      } catch { /* ignore */ }
+    }
+  }
+  payload.alerts = evaluated.active;
   metricsCache = { ts: now, value: payload };
   return payload;
 });
@@ -2919,7 +2979,20 @@ ipcMain.handle('sense-wake-check', async (_e, audioBase64, mimeType = 'audio/web
 
 ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
   const parsed = parseAudioControlCommand(text);
-  if (!parsed) return { ok: true, matched: false };
+  if (!parsed) {
+    const matchedRoutine = matchRoutineByVoice(text, loadRoutines(userDataDir()));
+    if (matchedRoutine) {
+      const rr = await executeRoutineById(matchedRoutine.id);
+      return {
+        ok: rr.ok,
+        matched: true,
+        action: 'routine',
+        routineId: matchedRoutine.id,
+        message: rr.spokenSummary || (rr.logLines || []).join('\n') || `Routine « ${matchedRoutine.name} » exécutée.`,
+      };
+    }
+    return { ok: true, matched: false };
+  }
 
   if (parsed.action === 'screen_vision') {
     return { ok: true, matched: true, action: 'screen_vision' };
@@ -3313,6 +3386,13 @@ app.whenReady().then(() => {
   } catch {
     // non-fatal if shortcut already bound
   }
+  try {
+    globalShortcut.register('CommandOrControl+Alt+D', () => {
+      toggleDictation();
+    });
+  } catch {
+    // non-fatal if shortcut already bound
+  }
   reminderTimer = setInterval(() => {
     try {
       const { due } = popDueReminders(PATHS.orvionRemindersFile);
@@ -3327,6 +3407,276 @@ app.whenReady().then(() => {
     } catch { /* ignore */ }
   }, 10000);
 });
+
+// ---------------------------------------------------------------------------
+// Universal Windows Dictation Pill (Ctrl+Alt+D — never steals focus!)
+// ---------------------------------------------------------------------------
+function ensureDictationWindow() {
+  if (dictationWindow && !dictationWindow.isDestroyed()) return dictationWindow;
+  const primary = screen.getPrimaryDisplay().workArea;
+  const width = 390;
+  const height = 84;
+  dictationWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(primary.x + (primary.width - width) / 2),
+    y: Math.round(primary.y + 18),
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    focusable: false,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#0b1222',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  hardenWebContents(dictationWindow.webContents);
+  dictationWindow.loadFile(path.join(__dirname, 'renderer', 'dictation.html'));
+  dictationWindow.on('closed', () => { dictationWindow = null; });
+  return dictationWindow;
+}
+
+function toggleDictation() {
+  const win = ensureDictationWindow();
+  const payload = {
+    theme: (config && config.ui && config.ui.theme) || 'dark',
+    micDeviceId: (config && config.voice && config.voice.micDeviceId) || '',
+    vadSensitivity: (config && config.voice && config.voice.vadSensitivity) || 'normal',
+  };
+  const sendToggle = () => {
+    if (!win.isDestroyed()) {
+      win.showInactive();
+      win.webContents.send('dictation-toggle', payload);
+    }
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', sendToggle);
+  } else {
+    sendToggle();
+  }
+  return { ok: true };
+}
+
+ipcMain.handle('toggle-dictation', () => toggleDictation());
+ipcMain.handle('dictation-hide', () => {
+  if (dictationWindow && !dictationWindow.isDestroyed()) dictationWindow.hide();
+  return { ok: true };
+});
+ipcMain.handle('dictation-inject-text', async (_e, rawText) => {
+  const cleanText = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').slice(0, 1200);
+  if (!cleanText.trim()) return { ok: false, error: 'Texte vide.' };
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'type_text', arg: cleanText, confirmed: true }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok) return { ok: true, injected: true, length: cleanText.length };
+  } catch {
+    // fallback presse-papiers ci-dessous
+  }
+  try { clipboard.writeText(cleanText); } catch { /* ignore */ }
+  return { ok: false, copied: true, error: 'Orvion Sense indisponible — texte copié dans le presse-papiers.' };
+});
+
+// ---------------------------------------------------------------------------
+// Local Meeting Recorder & Summarizer (100% offline -> auto RAG indexing)
+// ---------------------------------------------------------------------------
+ipcMain.handle('meetings-list', () => listMeetings(PATHS.orvionMeetingsDir));
+ipcMain.handle('meetings-delete', (_e, filename) => deleteMeeting(PATHS.orvionMeetingsDir, filename));
+ipcMain.handle('meetings-open', async (_e, filename) => {
+  const full = resolveSafeMeetingPath(PATHS.orvionMeetingsDir, filename);
+  if (!full || !fs.existsSync(full)) return { ok: false, error: 'Fichier introuvable.' };
+  await shell.openPath(full);
+  return { ok: true };
+});
+ipcMain.handle('meeting-summarize-save', async (_e, payload = {}) => {
+  const title = String(payload.title || 'Réunion locale').trim().slice(0, 120) || 'Réunion locale';
+  const transcript = String(payload.transcript || '').trim();
+  const durationSec = Math.max(0, Number(payload.durationSec) || 0);
+  const mode = payload.mode === 'mic' ? 'mic' : 'both';
+  if (!transcript) return { ok: false, error: 'Aucune transcription à résumer.' };
+
+  let summary = '';
+  const baseUrl = getEngineEndpoint(config);
+  const modelsRes = await fetchJson(`${baseUrl}/models`, 2500);
+  let modelId = config.activeModel;
+  if (modelsRes.ok && modelsRes.data && Array.isArray(modelsRes.data.data) && modelsRes.data.data[0]) {
+    if (!modelId || !modelsRes.data.data.some((m) => m.id === modelId)) {
+      modelId = modelsRes.data.data[0].id;
+    }
+  }
+  if (modelId) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 90000);
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [
+            { role: 'system', content: 'Tu es un assistant de prise de notes professionnel. Réponds uniquement en Markdown structuré en français.' },
+            { role: 'user', content: buildMeetingSummaryPrompt(title, transcript) },
+          ],
+          temperature: 0.2,
+          max_tokens: 900,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        summary = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      }
+    } catch { /* fallback extractif */ }
+  }
+  if (!summary.trim()) {
+    summary = buildFallbackMeetingSummary(transcript);
+  }
+
+  const saved = saveMeetingReport(PATHS.orvionMeetingsDir, {
+    title,
+    durationSec,
+    mode,
+    summary,
+    transcript,
+  });
+
+  let ragSummary = null;
+  try {
+    const idxRes = await indexFiles(activeWs().wsPaths.ragIndexFile, [saved.path]);
+    ragSummary = idxRes.summary || null;
+  } catch { /* non-fatal */ }
+
+  return {
+    ok: true,
+    meeting: saved,
+    summary,
+    ragSummary,
+    meetings: listMeetings(PATHS.orvionMeetingsDir),
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Routines & Scenarios (1-click & voice triggered)
+// ---------------------------------------------------------------------------
+async function executeRoutineById(id) {
+  const routines = loadRoutines(userDataDir());
+  const routine = routines.find((r) => r.id === id);
+  if (!routine) return { ok: false, error: 'Routine introuvable.', logLines: [] };
+
+  const logLines = [];
+  const spokenParts = [];
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+
+  for (const step of routine.steps || []) {
+    try {
+      if (step.type === 'switch_workspace') {
+        const avail = listWorkspaces(config);
+        const found = avail.find((w) => w.id === step.workspaceId);
+        if (found) {
+          config.activeWorkspaceId = found.id;
+          saveConfig(userDataDir(), config);
+          const wsPaths = getWorkspacePaths(PATHS.orvionDataDir, found.id);
+          try { writeActiveWorkspacePointer(PATHS.orvionDataDir, found, wsPaths); } catch { /* ignore */ }
+          logLines.push(`• Espace actif : ${found.name}`);
+        } else {
+          logLines.push(`• Espace « ${step.workspaceId} » introuvable (ignoré)`);
+        }
+      } else if (step.type === 'apply_mode') {
+        const res = await applyOperationalMode(step.mode);
+        logLines.push(`• Mode ${step.mode} : ${res.ok ? (res.message || 'OK') : res.error}`);
+      } else if (step.type === 'calendar_today') {
+        const cal = await getUpcomingCalendarEvents({
+          getSecret: (key) => getEnvSecret(PATHS.hermesEnv, key),
+          offlineStrict: Boolean(config.ui && config.ui.offlineStrict),
+          daysAhead: 1,
+        });
+        if (!cal.configuredCount) {
+          logLines.push('• Agenda : aucun calendrier .ics configuré');
+        } else if (!cal.events.length) {
+          logLines.push('• Agenda : aucun rendez-vous aujourd’hui');
+          spokenParts.push('Aucun rendez-vous prévu aujourd’hui.');
+        } else {
+          const listTxt = cal.events.slice(0, 4).map((ev) => {
+            const hh = ev.allDay ? 'Journée' : new Date(ev.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+            return `${hh} ${ev.summary}`;
+          }).join(', ');
+          logLines.push(`• Agenda (${cal.events.length}) : ${listTxt}`);
+          spokenParts.push(`Rendez-vous du jour : ${listTxt}.`);
+        }
+      } else if (step.type === 'pc_status') {
+        const r = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'pc_status', arg: '', confirmed: true }),
+        }).catch(() => null);
+        if (r && r.ok) {
+          const d = await r.json().catch(() => ({}));
+          if (d.spoken_reply) {
+            logLines.push(`• État PC : ${d.spoken_reply}`);
+            spokenParts.push(d.spoken_reply);
+          }
+        } else {
+          const m = await collectLiveMetrics(PATHS.strataModelsDir, diskMetricsCache.value);
+          const msg = `CPU ${m.cpuPct}%, RAM ${m.freeRamGB} Go libres sur ${m.totalRamGB} Go.`;
+          logLines.push(`• État PC : ${msg}`);
+          spokenParts.push(msg);
+        }
+      } else if (step.type === 'windows_action') {
+        if (step.action === 'standby_on') { openStandbyWindow(); logLines.push('• Mode Veille ouvert'); }
+        else if (step.action === 'standby_off') { closeStandbyWindow(); logLines.push('• Mode Veille fermé'); }
+        else if (step.action === 'minority_on') { openMinorityWindow(); logLines.push('• AirControl activé'); }
+        else if (step.action === 'minority_off') { closeMinorityWindow(); logLines.push('• AirControl fermé'); }
+        else {
+          const r = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: step.action, arg: step.arg || '', confirmed: true }),
+          }).catch(() => null);
+          logLines.push(r && r.ok ? `• Action ${step.action} exécutée` : `• Action ${step.action} : démarrez Orvion Sense`);
+        }
+      } else if (step.type === 'reminder') {
+        const r = addReminder(PATHS.orvionRemindersFile, { text: step.text, delayMinutes: step.delayMinutes });
+        logLines.push(r.ok ? `• Rappel programmé (${step.delayMinutes} min) : ${step.text}` : `• Rappel : ${r.error}`);
+      } else if (step.type === 'save_daily_note') {
+        const d = prepareDraft(PATHS.orvionDraftsDir, {
+          title: `Note-${routine.id}-${new Date().toISOString().slice(0, 10)}`,
+          content: step.text || `Routine ${routine.name} exécutée.`,
+          confirmed: true,
+        });
+        logLines.push(d.ok ? `• Note enregistrée : ${d.filename}` : `• Note : ${d.error}`);
+      } else if (step.type === 'speak_summary' && step.text) {
+        spokenParts.push(step.text);
+      }
+    } catch (err) {
+      logLines.push(`• Erreur étape ${step.type} : ${err.message}`);
+    }
+  }
+
+  return {
+    ok: true,
+    routine,
+    logLines,
+    spokenSummary: spokenParts.join(' '),
+  };
+}
+
+ipcMain.handle('routines-list', () => loadRoutines(userDataDir()));
+ipcMain.handle('routines-run', (_e, id) => executeRoutineById(id));
+ipcMain.handle('routines-save', (_e, raw) => saveCustomRoutine(userDataDir(), raw));
+ipcMain.handle('routines-delete', (_e, id) => deleteCustomRoutine(userDataDir(), id));
 
 app.on('will-quit', () => {
   if (reminderTimer) clearInterval(reminderTimer);

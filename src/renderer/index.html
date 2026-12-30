@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.10.0</title>
+  <title>Orvion v3.0.0</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.10.0 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v3.0.0 · Analyse…</div>
         </div>
       </div>
 
@@ -123,6 +123,7 @@
                 <div class="card mode-group">
                   <div class="mode-group-label" data-i18n="dash.modes.interfaces">Interfaces flottantes</div>
                   <div class="header-actions">
+                    <button id="btn-dictation" class="btn btn-ghost" data-i18n="dash.dictation" title="Ctrl+Alt+D">🎙 Dictée (Ctrl+Alt+D)</button>
                     <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
                     <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
                     <button id="btn-mode-minority" class="btn btn-ghost" data-i18n="dash.modeMinority" title="Ctrl+Shift+M">🖐 Minority Report</button>
@@ -142,6 +143,7 @@
               <button type="button" class="dash-cat-toggle" data-cat-toggle="resources" title="Réduire / Développer" aria-label="Réduire Ressources">▾</button>
             </div>
             <div class="dash-cat-body">
+              <div id="dash-alerts-banner" class="dash-alerts-banner hidden"></div>
               <div class="kpi-grid">
                 <div class="card kpi-card">
                   <div class="kpi-label">Mémoire GPU (VRAM)</div>
@@ -176,6 +178,7 @@
                     <span class="muted small" data-i18n="dash.charts.sub">Historique 2 min · 100 % local (2 s)</span>
                   </div>
                   <div class="header-actions">
+                    <button type="button" id="btn-alerts-config" class="btn btn-sm btn-ghost" data-i18n="dash.alerts.btn" title="Configurer les seuils d'alerte ressources PC">🔔 Alertes</button>
                     <select id="dash-chart-style" class="select select-xs" title="Style des graphiques" aria-label="Style de graphe">
                       <option value="area" data-i18n="dash.charts.area">Courbes</option>
                       <option value="bars" data-i18n="dash.charts.bars">Barres</option>
@@ -184,6 +187,17 @@
                     <button type="button" id="btn-charts-pause" class="btn btn-sm btn-ghost" data-i18n="dash.charts.pause">⏸ Pause</button>
                     <button type="button" id="btn-charts-clear" class="btn btn-sm btn-ghost" data-i18n="dash.charts.clear">↺ Reset</button>
                   </div>
+                </div>
+                <div id="dash-alerts-config" class="dash-alerts-config hidden">
+                  <label class="switch-inline small">
+                    <input type="checkbox" id="alert-enabled" checked />
+                    <span data-i18n="dash.alerts.enabled">Alertes actives</span>
+                  </label>
+                  <label class="alert-field small">VRAM ≥ <input type="number" id="alert-vram" class="input select-xs" min="50" max="100" value="95" />%</label>
+                  <label class="alert-field small">RAM ≥ <input type="number" id="alert-ram" class="input select-xs" min="50" max="100" value="92" />%</label>
+                  <label class="alert-field small">GPU ≥ <input type="number" id="alert-temp" class="input select-xs" min="55" max="105" value="82" />°C</label>
+                  <label class="alert-field small">CPU ≥ <input type="number" id="alert-cpu" class="input select-xs" min="50" max="100" value="95" />%</label>
+                  <button type="button" id="btn-alerts-save" class="btn btn-sm btn-primary" data-i18n="dash.alerts.save">Enregistrer</button>
                 </div>
                 <div class="charts-grid">
                   <div class="chart-card">
@@ -357,9 +371,18 @@
                   <button class="btn btn-sm btn-ghost" id="btn-act-calendar" data-i18n="actions.calendar">Agenda du jour (.ics)</button>
                   <button class="btn btn-sm btn-ghost" id="btn-act-folder" data-i18n="actions.folder">Résumer un dossier</button>
                   <button class="btn btn-sm btn-ghost" id="btn-act-draft" data-i18n="actions.draft">Préparer un brouillon</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-meeting-quick" data-i18n="actions.meeting">🎙 Compte-rendu réunion</button>
                 </div>
                 <div id="actions-output" class="muted small mt8" style="white-space:pre-wrap"></div>
                 <div id="actions-reminders-list" class="knowledge-list mt8"></div>
+              </div>
+              <div class="card" id="routines-card">
+                <div class="settings-row" style="margin-bottom:8px">
+                  <h3 class="card-title" style="margin:0" data-i18n="routines.title">Routines &amp; Scénarios (1 clic / voix)</h3>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-routine-add" data-i18n="routines.add">+ Routine</button>
+                </div>
+                <div id="routines-list" class="routines-grid"></div>
+                <div id="routines-output" class="muted small mt8" style="white-space:pre-wrap"></div>
               </div>
             </div>
           </section>
@@ -754,6 +777,45 @@
             <div id="rag-search-results" class="knowledge-list mt8"></div>
           </div>
         </div>
+
+        <div class="card meeting-card" id="meeting-card">
+          <div class="settings-row" style="margin-bottom:10px">
+            <div>
+              <h3 class="card-title" style="margin:0" data-i18n="meeting.title">Compte-rendu de réunions 100 % local (Audio PC + Micro)</h3>
+              <p class="muted small" data-i18n="meeting.subtitle">Capture locale WASAPI loopback + micro pendant Teams/Zoom/Meet — aucun bot externe, résumé auto-indexé dans le RAG.</p>
+            </div>
+            <span class="badge info" id="meeting-timer">00:00</span>
+          </div>
+          <div class="meeting-controls">
+            <input type="text" id="meeting-title-input" class="input" placeholder="Titre de la réunion (ex. Point produit)" />
+            <select id="meeting-source-select" class="select select-xs" title="Source audio">
+              <option value="both">Audio PC + Micro (Visio)</option>
+              <option value="mic">Micro seul</option>
+            </select>
+            <button type="button" id="btn-meeting-start" class="btn btn-primary btn-sm" data-i18n="meeting.start">⏺ Démarrer la capture</button>
+            <button type="button" id="btn-meeting-stop" class="btn btn-danger btn-sm hidden" data-i18n="meeting.stop">⏹ Terminer &amp; Résumer</button>
+          </div>
+          <div class="chat-av-meter-row mt8">
+            <canvas id="meeting-meter" width="260" height="18" class="mic-meter"></canvas>
+            <span id="meeting-status" class="muted small">Prêt (nécessite Orvion Sense actif pour Whisper CPU).</span>
+          </div>
+          <div class="two-col mt8">
+            <div class="field" style="margin:0">
+              <label data-i18n="meeting.transcript">Transcription en direct (éditable)</label>
+              <textarea id="meeting-transcript" rows="6" placeholder="La transcription locale apparaîtra ici par tranches de 25 s… (ou collez un texte à résumer)"></textarea>
+            </div>
+            <div class="field" style="margin:0">
+              <label data-i18n="meeting.summary">Synthèse structurée (Décisions &amp; Actions)</label>
+              <pre id="meeting-summary" class="code-box" style="min-height:132px;max-height:168px">Aucun compte-rendu généré.</pre>
+              <div class="service-actions mt8">
+                <button type="button" id="btn-meeting-summarize-text" class="btn btn-sm btn-ghost">Résumer ce texte</button>
+                <button type="button" id="btn-meeting-speak" class="btn btn-sm btn-ghost">🔊 Lire synthèse</button>
+              </div>
+            </div>
+          </div>
+          <div class="muted small mt8" data-i18n="meeting.saved">Comptes-rendus enregistrés (indexés dans le RAG local) :</div>
+          <div id="meetings-list" class="knowledge-list mt8"></div>
+        </div>
       </section>
 
       <!-- TAB: AGENT, WEB & FACES -->
@@ -1001,7 +1063,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.10.0</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v3.0.0</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

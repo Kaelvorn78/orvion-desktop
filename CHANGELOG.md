@@ -5,6 +5,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [3.0.0] — 2026-12-30
+
+### Ajouté (Productivité & Usage quotidien)
+- **Dictée universelle Windows (`Ctrl+Alt+D`)** (`src/renderer/dictation.html`, `dictation.js`, `windows_control.py`, System Tray) :
+  - Pilule flottante non intrusive (`focusable: false`, `showInactive()`) qui **ne vole jamais le focus** de votre application active (Word, Outlook, VS Code, Discord, Edge).
+  - Capture 16 kHz mono WAV (`audio_vad.js`) → **Whisper CPU** → injection directe via Win32 `SendInput` Unicode (limite étendue à **1 200 caractères** avec support des sauts de ligne `\n → Entrée`, repli presse-papiers si Sense est arrêté).
+- **Compte-rendu de réunions 100 % local (Audio PC WASAPI loopback + Micro)** (`src/core/meetings.js`, onglet *Mémoire & Documents*) :
+  - Mixage WebAudio temps réel du son système (`setDisplayMediaRequestHandler` `audio: 'loopback'` restreint à `file://`) + microphone, transcription glissante **Whisper CPU** toutes les 25 s, synthèse structurée Markdown (*Résumé exécutif*, *Décisions prises*, *Actions à mener*, *Points ouverts*) enregistrée dans `%LOCALAPPDATA%\Orvion\meetings\` et **auto-indexée dans le RAG local**, sans aucun bot externe.
+- **Routines & Scénarios en 1 clic / à la voix** (`src/core/routines.js`, carte `#routines-card`) :
+  - 4 routines intégrées (*Mode Travail*, *Mode Soirée / Jeu*, *Briefing Matinal*, *Deep Focus*) + création/suppression de routines personnalisées (`routines.json`), déclenchables aussi à la voix (*« Lance la routine Mode Travail »*).
+- **Alertes intelligentes sur les ressources PC** (`src/core/alerts.js`) :
+  - Seuils configurables (`VRAM ≥ 95 %`, `RAM ≥ 92 %`, `GPU ≥ 82 °C`, `CPU ≥ 95 %`) avec anti-spam par cooldown, bandeau inline dans le tableau de bord proposant une action 1 clic (*Mode Jeu*, *Modèles & Matériel*) et notification native Windows.
+
 ## [2.10.0] — 2026-12-30
 
 ### Ajouté (Tableau de bord modulable & Graphes PC temps réel)

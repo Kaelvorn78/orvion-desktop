@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.10.0</title>
+<title>Guide d'utilisation — Orvion v3.0.0</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -122,7 +122,7 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.10.0</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 3.0.0</span></div>
     <h1>Orvion</h1>
     <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram, Orvion Sense (Piper, Whisper, WebRTC), mémoire longue &amp; RAG local hors-ligne.</p>
     <div class="cover-grid">
@@ -158,7 +158,7 @@ $html = @"
 <div class="arch">
   <svg width="620" height="170" viewBox="0 0 620 170" xmlns="http://www.w3.org/2000/svg">
     <rect x="130" y="8" width="360" height="44" rx="10" fill="#0f172a"/>
-    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.10 (Electron 45 + System Tray + FR/EN)</text>
+    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v3.0 (Electron 45 + System Tray + FR/EN)</text>
     <text x="310" y="44" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI" font-size="10">Modes · Catalogue LLM · Voix &amp; Style · Chat · Doctor · Watchdog</text>
 
     <line x1="200" y1="52" x2="100" y2="86" stroke="#0284c7" stroke-width="2"/>
@@ -183,7 +183,7 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-2.10.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-3.0.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
@@ -289,6 +289,7 @@ $html = @"
   <li><strong>Pilotage complet PC &amp; Windows à la voix (v2.8.5)</strong> : état PC (heure, RAM, batterie via Win32), raccourcis système (recherche, paramètres rapides, notifications, capture d'écran, presse-papiers, émojis, bureaux virtuels), édition clavier (<em>copie</em>, <em>colle</em>, <em>annule</em>, <em>enregistre</em>, <em>« Tape au clavier … »</em>), ouverture d'apps/dossiers/paramètres (Paint, Téléchargements, Documents, Son, Affichage, Bluetooth, Wi-Fi, Store), mode <em>AirControl</em>, et confirmation vocale obligatoire (<em>« d'accord » / « ok »</em>) pour <em>veille PC</em>, <em>redémarrer</em>, <em>éteindre</em>, <em>fermer fenêtre</em> et <em>fermer bureau virtuel</em>.</li>
   <li><strong>Interface professionnelle, Streaming 60 fps &amp; Durcissement Electron (v2.9.0)</strong> : refonte visuelle (dégradés subtils, cartes surélevées, icônes latérales, pastille d'état dynamique, recherche dans les discussions, bandeau de modes compact et 4 cartes de démarrage dans Chat IA), rendu streaming throttlé via <code>requestAnimationFrame</code>, gardes <code>will-navigate</code> / <code>setWindowOpenHandler</code> / <code>will-attach-webview</code> sur toutes les fenêtres, permissions de session strictes, et journalisation des plantages avec rotation 5 Mo et masquage des secrets.</li>
   <li><strong>Tableau de bord modulable &amp; Graphes PC temps réel (v2.10.0)</strong> : 5 catégories repliables/filtrables (<em>Modes</em>, <em>Ressources</em>, <em>Services</em>, <em>Outils</em>, <em>Actions</em>), 4 dispositions (<em>Classique</em>, <em>Monitoring PC</em>, <em>2 colonnes</em>, <em>Essentiel</em>), 3 modes d'affichage (<em>Cartes</em>, <em>Compact</em>, <em>Liste</em>) et 4 graphes Canvas locaux en direct (<strong>CPU</strong>, <strong>RAM</strong>, <strong>GPU/VRAM + température</strong>, <strong>Disque &amp; tok/s</strong>) en <em>Courbes</em>, <em>Barres</em> ou <em>Jauges</em>.</li>
+  <li><strong>Productivité quotidienne (v3.0.0)</strong> : <strong>Dictée universelle Windows (<code>Ctrl+Alt+D</code>)</strong> dans n'importe quelle application sans voler le focus (Whisper CPU + <code>SendInput</code> Unicode 1 200 car.), <strong>Compte-rendu de réunions 100 % local</strong> (WASAPI loopback + micro → synthèse structurée → auto-indexation RAG, sans bot externe), <strong>Routines &amp; Scénarios</strong> en 1 clic ou à la voix, et <strong>Alertes intelligentes ressources PC</strong> (VRAM, RAM, température GPU, CPU) avec action corrective 1 clic.</li>
 </ul>
 
 <h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>
@@ -326,7 +327,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.10.0.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-3.0.0.exe</pre>
 
 </body>
 </html>

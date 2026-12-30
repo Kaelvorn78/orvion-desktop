@@ -142,4 +142,19 @@ contextBridge.exposeInMainWorld('iaLocale', {
   chatStreamStart: (payload) => ipcRenderer.invoke('chat-stream-start', payload),
   chatStreamAbort: () => ipcRenderer.invoke('chat-stream-abort'),
   onChatChunk: (cb) => ipcRenderer.on('chat-chunk', (_e, data) => cb(data)),
+
+  toggleDictation: () => ipcRenderer.invoke('toggle-dictation'),
+  dictationHide: () => ipcRenderer.invoke('dictation-hide'),
+  dictationInjectText: (text) => ipcRenderer.invoke('dictation-inject-text', text),
+  onDictationToggle: (cb) => ipcRenderer.on('dictation-toggle', (_e, data) => cb(data)),
+
+  meetingsList: () => ipcRenderer.invoke('meetings-list'),
+  meetingsDelete: (filename) => ipcRenderer.invoke('meetings-delete', filename),
+  meetingsOpen: (filename) => ipcRenderer.invoke('meetings-open', filename),
+  meetingSummarizeSave: (payload) => ipcRenderer.invoke('meeting-summarize-save', payload),
+
+  routinesList: () => ipcRenderer.invoke('routines-list'),
+  routinesRun: (id) => ipcRenderer.invoke('routines-run', id),
+  routinesSave: (routine) => ipcRenderer.invoke('routines-save', routine),
+  routinesDelete: (id) => ipcRenderer.invoke('routines-delete', id),
 });

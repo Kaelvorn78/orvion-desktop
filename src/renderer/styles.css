@@ -686,3 +686,49 @@ html[data-theme="light"] .dash-cat-pill.active {
 }
 html[data-theme="light"] .dash-cat-toggle { background: #f8fafc; }
 html[data-theme="light"] .chart-card { background: #f8fafc; }
+
+/* -------------------------------------------------------------------------
+ * v3.0.0 — Resource Alerts, Routines & Local Meeting Recorder
+ * ------------------------------------------------------------------------- */
+.dash-alerts-banner {
+  display: flex; flex-direction: column; gap: 7px;
+}
+.alert-pill {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 13px; border-radius: 11px; font-size: 12.6px;
+  border: 1px solid rgba(245, 158, 11, 0.48); background: rgba(245, 158, 11, 0.12); color: #fde68a;
+}
+.alert-pill.critical {
+  border-color: rgba(244, 63, 94, 0.55); background: rgba(244, 63, 94, 0.14); color: #fecdd3;
+}
+.dash-alerts-config {
+  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03);
+}
+.alert-field { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.alert-field .input { width: 62px; text-align: center; padding: 4px 6px; }
+
+.routines-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 9px;
+}
+.routine-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.routine-card:hover { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.07); }
+.routine-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.routine-name { font-weight: 650; font-size: 13px; }
+.routine-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; flex: 1; }
+.routine-actions { display: flex; gap: 6px; align-items: center; }
+
+.meeting-card { margin-top: 2px; }
+.meeting-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.meeting-controls .input { flex: 1; min-width: 210px; }
+
+html[data-theme="light"] .alert-pill { color: #92400e; background: rgba(245, 158, 11, 0.12); }
+html[data-theme="light"] .alert-pill.critical { color: #9f1239; background: rgba(244, 63, 94, 0.11); }
+html[data-theme="light"] .dash-alerts-config,
+html[data-theme="light"] .routine-card { background: #f8fafc; }

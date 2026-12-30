@@ -37,8 +37,15 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.10\.0/);
+    await expect(page).toHaveTitle(/Orvion v3\.0\.0/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
+    await expect(page.locator('#btn-dictation')).toBeVisible();
+    await expect(page.locator('#routines-card')).toBeVisible();
+    await expect(page.locator('#btn-alerts-config')).toBeVisible();
+    await page.click('#btn-alerts-config');
+    await expect(page.locator('#dash-alerts-config')).toBeVisible();
+    await page.click('#btn-alerts-config');
+    await expect(page.locator('#dash-alerts-config')).toBeHidden();
     await expect(page.locator('#global-status-dot')).toBeVisible();
     await expect(page.locator('#dash-sections .dash-category')).toHaveCount(5);
     await expect(page.locator('#dash-charts-panel')).toBeVisible();
@@ -130,6 +137,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.click('#btn-chat-av-toggle');
     await page.click('.nav-btn[data-tab="knowledge"]');
     await expect(page.locator('#btn-rag-video')).toBeVisible();
+    await expect(page.locator('#meeting-card')).toBeVisible();
     await expect(page.locator('#chk-rag-embeddings')).toBeVisible();
     await page.click('.nav-btn[data-tab="agent"]');
     await expect(page.locator('#btn-agent-plan')).toBeVisible();
