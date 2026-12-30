@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from . import __license__, __version__
 from .asr import WHISPER_MODELS, AsrEngine, match_wake_word
 from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
+from .knowledge import format_rag_context, knowledge_status, load_memory_context, search_rag
 from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
 from .tts import TtsEngine
@@ -163,6 +164,11 @@ async def get_asr_models() -> dict[str, Any]:
         "wake_word": cfg.wake_word,
         "models": list(WHISPER_MODELS.values()),
     }
+
+
+@app.get("/api/knowledge/status")
+async def api_knowledge_status() -> dict[str, Any]:
+    return {"ok": True, **knowledge_status()}
 
 
 @app.get("/api/voices")
@@ -415,11 +421,25 @@ async def api_interact_stream(
         and (mode == "true" or (mode == "auto" and cfg.web_search_auto and should_trigger_web_search(transcript)))
     )
     llm_user_text = transcript
+    rag_hits: list[dict[str, Any]] = []
+    if transcript:
+        rag_hits = search_rag(transcript, top_k=3)
+    rag_sources = list(dict.fromkeys(h["doc_name"] for h in rag_hits))
+    if rag_hits:
+        llm_user_text = f"{format_rag_context(rag_hits)}\n\n{llm_user_text}"
+
     if want_search:
         sources = await asyncio.to_thread(search_web, transcript, cfg.web_search_max_results)
         if sources:
             web_search_used = True
-            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {transcript}"
+            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {llm_user_text}"
+
+    mem_ctx = load_memory_context()
+    effective_cfg = cfg
+    if mem_ctx:
+        from dataclasses import replace as _dc_replace
+
+        effective_cfg = _dc_replace(cfg, system_prompt=f"{cfg.system_prompt}\n\n{mem_ctx}")
 
     history: list[dict[str, str]] = []
     if history_json:
@@ -436,6 +456,7 @@ async def api_interact_stream(
             {
                 "transcript": transcript,
                 "sources": sources,
+                "rag_sources": rag_sources,
                 "web_search_used": web_search_used,
                 "motion": motion_info,
                 "asr_ms": asr_ms,
@@ -479,7 +500,7 @@ async def api_interact_stream(
 
         try:
             async for item in llm_client.chat_stream(
-                cfg,
+                effective_cfg,
                 user_text=llm_user_text,
                 image_data_url=image_data_url,
                 history=history,
@@ -512,6 +533,7 @@ async def api_interact_stream(
                     "tts_warning": tts_warning,
                     "web_search_used": web_search_used,
                     "sources": sources,
+                    "rag_sources": rag_sources,
                     "latencies_ms": {
                         "asr": asr_ms,
                         "llm": llm_ms,
@@ -574,11 +596,25 @@ async def api_interact(
         and (mode == "true" or (mode == "auto" and cfg.web_search_auto and should_trigger_web_search(transcript)))
     )
     llm_user_text = transcript
+    rag_hits_sync: list[dict[str, Any]] = []
+    if transcript:
+        rag_hits_sync = search_rag(transcript, top_k=3)
+    rag_sources_sync = list(dict.fromkeys(h["doc_name"] for h in rag_hits_sync))
+    if rag_hits_sync:
+        llm_user_text = f"{format_rag_context(rag_hits_sync)}\n\n{llm_user_text}"
+
     if want_search:
         sources = search_web(transcript, max_results=cfg.web_search_max_results)
         if sources:
             web_search_used = True
-            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {transcript}"
+            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {llm_user_text}"
+
+    mem_ctx_sync = load_memory_context()
+    effective_cfg_sync = cfg
+    if mem_ctx_sync:
+        from dataclasses import replace as _dc_replace
+
+        effective_cfg_sync = _dc_replace(cfg, system_prompt=f"{cfg.system_prompt}\n\n{mem_ctx_sync}")
 
     history: list[dict[str, str]] = []
     if history_json:
@@ -591,7 +627,7 @@ async def api_interact(
 
     try:
         llm_res = await llm_client.chat(
-            cfg,
+            effective_cfg_sync,
             user_text=llm_user_text,
             image_data_url=image_data_url,
             history=history,
@@ -625,6 +661,7 @@ async def api_interact(
         "motion": motion_info,
         "web_search_used": web_search_used,
         "sources": sources,
+        "rag_sources": rag_sources_sync,
         "latencies_ms": {
             "asr": asr_ms,
             "llm": llm_res["elapsed_ms"],

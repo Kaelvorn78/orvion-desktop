@@ -13,7 +13,26 @@ const {
   redactSecrets,
   patchSenseConfigToml,
   generateStartOrvionScript,
+  compareSemver,
 } = require('./core/config');
+const {
+  loadMemory,
+  addMemoryItem,
+  deleteMemoryItem,
+  clearMemory,
+  setMemoryEnabled,
+  formatMemoryContext,
+  syncMemoryToHermesSoul,
+} = require('./core/memory');
+const {
+  getRagSummary,
+  collectSupportedFiles,
+  indexFiles,
+  removeDocument,
+  clearRagIndex,
+  searchRagIndex,
+  formatRagContext,
+} = require('./core/rag');
 const { detectHardware } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
@@ -607,7 +626,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.3',
+    title: 'Orvion v2.4',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -639,6 +658,7 @@ function allowedLocalUrls() {
     `http://127.0.0.1:${p.strata || 8080}`,
     `http://127.0.0.1:${p.orvionSense || 8790}`,
     `http://127.0.0.1:${p.ollama || 11434}`,
+    'https://github.com/Kaelvorn78/orvion-desktop/releases/latest',
     'https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata',
     'https://github.com/Niko1221/Strata/releases/latest',
     'https://ollama.com/download',
@@ -921,7 +941,7 @@ ipcMain.handle('start-all', () => applyOperationalMode('ia-max'));
 ipcMain.handle('stop-all', () => applyOperationalMode('off'));
 
 ipcMain.handle('run-doctor', async () => {
-  const hwSpec = await getHardwareSpec(true);
+  const [hwSpec, media] = await Promise.all([getHardwareSpec(true), getMediaDevices(true)]);
   const envStatus = getEnvStatus(PATHS.hermesEnv);
   const sp = getSensePaths();
   return runDoctor({
@@ -930,7 +950,46 @@ ipcMain.handle('run-doctor', async () => {
     hwSpec,
     envStatus,
     senseReady: fs.existsSync(sp.venvPy),
+    media,
   });
+});
+
+ipcMain.handle('open-windows-settings', async (_e, target) => {
+  const uriMap = {
+    webcam: 'ms-settings:privacy-webcam',
+    microphone: 'ms-settings:privacy-microphone',
+  };
+  const uri = uriMap[target];
+  if (!uri) return { ok: false, error: 'Paramètre Windows non autorisé.' };
+  try {
+    await shell.openExternal(uri);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('check-updates', async () => {
+  if (config && config.ui && config.ui.offlineStrict) {
+    return { ok: false, skipped: true, error: 'Mode Hors-Ligne strict actif.' };
+  }
+  const currentVersion = app.getVersion();
+  const res = await fetchJson('https://api.github.com/repos/Kaelvorn78/orvion-desktop/releases/latest', 6000, {
+    'User-Agent': `Orvion/${currentVersion}`,
+    Accept: 'application/vnd.github+json',
+  });
+  if (!res.ok || !res.data || !res.data.tag_name) {
+    return { ok: false, error: 'Impossible de vérifier les mises à jour.' };
+  }
+  const latestVersion = String(res.data.tag_name).replace(/^v/i, '');
+  const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
+  return {
+    ok: true,
+    currentVersion,
+    latestVersion,
+    hasUpdate,
+    url: 'https://github.com/Kaelvorn78/orvion-desktop/releases/latest',
+  };
 });
 
 ipcMain.handle('tighten-env-acl', () => tightenFileAcl(PATHS.hermesEnv));
@@ -1094,20 +1153,55 @@ ipcMain.handle('setup-orvion-sense', async () => {
   }
   const logDir = path.dirname(sp.logFile);
   fs.mkdirSync(logDir, { recursive: true });
-  const res = await execFilePromise(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
-    { cwd: sp.dir, timeout: 600000, maxBuffer: 8 * 1024 * 1024 }
-  );
-  try {
-    fs.writeFileSync(path.join(logDir, 'setup.log'), `${res.stdout}\n${res.stderr}`.trim(), 'utf8');
-  } catch {
-    // non-fatal
-  }
-  if (!res.ok) {
-    return { ok: false, error: (res.stderr || res.stdout || 'Échec de l’installation d’Orvion Sense.').slice(0, 400) };
-  }
-  return { ok: true, message: 'Orvion Sense est installé et prêt !' };
+  const sendProg = (line, pct, done = false) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sense-setup-progress', { line, pct, done });
+    }
+  };
+  return new Promise((resolve) => {
+    const outChunks = [];
+    let pct = 5;
+    const proc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
+      { cwd: sp.dir, windowsHide: true }
+    );
+    const handleChunk = (chunk) => {
+      const txt = chunk.toString('utf8');
+      outChunks.push(txt);
+      const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        if (line.includes('[1/3]')) pct = Math.max(pct, 18);
+        else if (line.includes('[2/3]')) pct = Math.max(pct, 42);
+        else if (line.includes('[3/3]')) pct = Math.max(pct, 68);
+        else if (line.includes('[OK]')) pct = 100;
+        else if (pct < 92) pct = Math.min(92, pct + 1);
+        sendProg(line.slice(0, 140), pct, false);
+      }
+    };
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch { /* ignore */ }
+    }, 600000);
+    proc.stdout.on('data', handleChunk);
+    proc.stderr.on('data', handleChunk);
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      const fullLog = outChunks.join('');
+      try { fs.writeFileSync(path.join(logDir, 'setup.log'), fullLog, 'utf8'); } catch { /* non-fatal */ }
+      if (code === 0) {
+        sendProg('Orvion Sense installé et prêt !', 100, true);
+        resolve({ ok: true, message: 'Orvion Sense est installé et prêt !' });
+      } else {
+        sendProg('Échec de l’installation.', pct, true);
+        resolve({ ok: false, error: (fullLog.slice(-360) || 'Échec de l’installation d’Orvion Sense.').trim() });
+      }
+    });
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      sendProg(err.message, pct, true);
+      resolve({ ok: false, error: err.message });
+    });
+  });
 });
 
 ipcMain.handle('toggle-autostart', async (_e, enable) => {
@@ -1447,13 +1541,13 @@ ipcMain.handle('apply-voice-style', async (_e, payload) => {
   if (sr.ok) synced.push(`Orvion Sense${sr.live ? ' (à chaud)' : ' (enregistré)'}`);
   else warnings.push(`Orvion Sense : ${sr.error}`);
 
-  // 2. Update Hermes SOUL.md
+  // 2. Update Hermes SOUL.md (préserve le bloc de mémoire longue partagée)
   if (fs.existsSync(PATHS.hermesHome)) {
     try {
       const soulPath = path.join(PATHS.hermesHome, 'SOUL.md');
       backupFile(userDataDir(), soulPath);
       const soulText = `Tu es Hermes Agent, créé par Nous Research.\n${buildSystemPrompt(config.style)}\n`;
-      fs.writeFileSync(soulPath, soulText, 'utf8');
+      syncMemoryToHermesSoul(soulPath, loadMemory(PATHS.orvionMemoryFile), soulText);
       synced.push('Hermes Telegram (SOUL.md)');
     } catch (err) {
       warnings.push(`Hermes : ${err.message}`);
@@ -1554,6 +1648,92 @@ ipcMain.handle('preview-voice', async (_e, voiceKey, sampleText, lengthScaleArg)
   return { ok: true, dataUrl: `data:audio/wav;base64,${b64}` };
 });
 
+// ---------------------------------------------------------------------------
+// Long-term local memory (shared: Chat IA + Orvion Sense + Hermes SOUL.md)
+// ---------------------------------------------------------------------------
+function maybeSyncMemorySoul(memoryData) {
+  try {
+    if (fs.existsSync(PATHS.hermesHome)) {
+      const soulPath = path.join(PATHS.hermesHome, 'SOUL.md');
+      syncMemoryToHermesSoul(soulPath, memoryData);
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+ipcMain.handle('memory-get', () => loadMemory(PATHS.orvionMemoryFile));
+ipcMain.handle('memory-add', (_e, payload) => {
+  const res = addMemoryItem(PATHS.orvionMemoryFile, payload || {});
+  if (res.ok) maybeSyncMemorySoul(res.memory);
+  return res;
+});
+ipcMain.handle('memory-delete', (_e, id) => {
+  const res = deleteMemoryItem(PATHS.orvionMemoryFile, id);
+  maybeSyncMemorySoul(res.memory);
+  return res;
+});
+ipcMain.handle('memory-clear', () => {
+  const res = clearMemory(PATHS.orvionMemoryFile);
+  maybeSyncMemorySoul(res.memory);
+  return res;
+});
+ipcMain.handle('memory-toggle', (_e, enabled) => {
+  const res = setMemoryEnabled(PATHS.orvionMemoryFile, enabled);
+  maybeSyncMemorySoul(res.memory);
+  return res;
+});
+
+// ---------------------------------------------------------------------------
+// Local offline RAG index (TXT, MD, DOCX, PDF, code)
+// ---------------------------------------------------------------------------
+async function extractPdfViaSensePython(filePath) {
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.venvPy)) return '';
+  const pyCode = [
+    'import sys',
+    'from pypdf import PdfReader',
+    'r = PdfReader(sys.argv[1])',
+    'sys.stdout.write("\\n".join((p.extract_text() or "") for p in r.pages))',
+  ].join('\n');
+  const r = await execFilePromise(sp.venvPy, ['-c', pyCode, filePath], {
+    env: { ...process.env, PYTHONUTF8: '1' },
+    timeout: 25000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  return r.ok ? r.stdout : '';
+}
+
+ipcMain.handle('rag-status', () => getRagSummary(PATHS.orvionRagIndexFile));
+ipcMain.handle('rag-add-files', (_e, filePaths) =>
+  indexFiles(PATHS.orvionRagIndexFile, filePaths || [], { pdfExtractor: extractPdfViaSensePython })
+);
+ipcMain.handle('rag-add-folder', (_e, folderPath) => {
+  const files = collectSupportedFiles(folderPath, 50);
+  return indexFiles(PATHS.orvionRagIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
+});
+ipcMain.handle('rag-pick-files', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Ajouter des documents locaux (RAG hors-ligne)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Documents', extensions: ['txt', 'md', 'markdown', 'pdf', 'docx', 'csv', 'json', 'js', 'ts', 'py', 'html', 'xml', 'log', 'yaml', 'yml', 'toml'] }],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths.length) return { ok: false, canceled: true };
+  return indexFiles(PATHS.orvionRagIndexFile, res.filePaths, { pdfExtractor: extractPdfViaSensePython });
+});
+ipcMain.handle('rag-pick-folder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Indexer un dossier local (RAG hors-ligne)',
+    properties: ['openDirectory'],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  const files = collectSupportedFiles(res.filePaths[0], 50);
+  return indexFiles(PATHS.orvionRagIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
+});
+ipcMain.handle('rag-remove-doc', (_e, docId) => removeDocument(PATHS.orvionRagIndexFile, docId));
+ipcMain.handle('rag-clear', () => clearRagIndex(PATHS.orvionRagIndexFile));
+ipcMain.handle('rag-search', (_e, query) => searchRagIndex(PATHS.orvionRagIndexFile, query, 6));
+
 // Persistent chats
 ipcMain.handle('list-chats', () => loadChats(userDataDir()));
 ipcMain.handle('save-chat', (_e, chat) => upsertChat(userDataDir(), chat));
@@ -1590,8 +1770,35 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
     return { ok: false, error: `Aucun serveur LLM actif sur ${baseUrl}.` };
   }
 
-  const sysPrompt = buildSystemPrompt(config.style);
-  const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system');
+  const memCtx = formatMemoryContext(loadMemory(PATHS.orvionMemoryFile));
+  const sysPrompt = memCtx ? `${buildSystemPrompt(config.style)}\n\n${memCtx}` : buildSystemPrompt(config.style);
+  const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system').map((m) => ({ ...m }));
+
+  let ragSources = [];
+  if (payload.useRag !== false && userMessages.length) {
+    const lastIdx = userMessages.length - 1;
+    const last = userMessages[lastIdx];
+    if (last && last.role === 'user') {
+      const qText = typeof last.content === 'string'
+        ? last.content
+        : Array.isArray(last.content)
+          ? (last.content.find((p) => p && p.type === 'text')?.text || '')
+          : '';
+      const hits = qText.trim() ? searchRagIndex(PATHS.orvionRagIndexFile, qText, 4) : [];
+      if (hits.length) {
+        ragSources = [...new Set(hits.map((h) => h.docName))];
+        const ragCtx = formatRagContext(hits);
+        if (typeof last.content === 'string') {
+          userMessages[lastIdx] = { ...last, content: `${ragCtx}\n\nQuestion utilisateur : ${last.content}` };
+        } else if (Array.isArray(last.content)) {
+          userMessages[lastIdx] = {
+            ...last,
+            content: last.content.map((p) => (p && p.type === 'text' ? { ...p, text: `${ragCtx}\n\nQuestion utilisateur : ${p.text}` } : p)),
+          };
+        }
+      }
+    }
+  }
   const effort = payload.effort || 'off';
   const body = {
     model: modelId,
@@ -1666,6 +1873,7 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
       ok: true,
       reply: fullText,
       model: modelId,
+      ragSources,
       tokens: tokenCount,
       elapsedSec,
       tokPerSec: tokenCount ? Number((tokenCount / elapsedSec).toFixed(1)) : null,

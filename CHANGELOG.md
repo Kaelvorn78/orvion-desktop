@@ -5,6 +5,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-30
+
+### Ajouté
+- **Mémoire longue locale éditable** (`src/core/memory.js`, onglet *Mémoire & Documents*) : partagée 100 % hors-ligne entre **Chat IA**, **Orvion Sense** (`modules/orvion-sense/orvion_sense/knowledge.py`) et **Hermes Telegram** (bloc délimité dans `SOUL.md`), avec ajout/suppression 1 clic et interrupteur global.
+- **RAG local hors-ligne BM25** (`src/core/rag.js`) : indexation de fichiers ou dossiers (`.txt`, `.md`, `.pdf`, `.docx` via extracteur ZIP pur JS + fallback `pypdf` BSD-3-Clause, code), glisser-déposer, recherche instantanée, badges `Doc : ...` dans **Chat IA** et `rag_sources` dans **Orvion Sense** (`GET /api/knowledge/status`).
+- **Interface bilingue FR / EN (`#5`)** : module `src/renderer/i18n.js` + bouton `FR | EN` dans la barre latérale (préférence persistée dans `config.language`).
+- **Tests E2E Playwright (`#6`)** : `playwright.config.js`, `tests/e2e/app.spec.js` (`npm run test:e2e`) et exécution automatique dans la CI Windows.
+- **Installation Orvion Sense améliorée** : barre de progression en direct (`sense-setup-progress`) et installation automatique d'`uv` via `winget` si absent.
+- **Raccourcis Confidentialité Windows** : boutons directs vers `ms-settings:privacy-webcam` et `ms-settings:privacy-microphone` dans le tableau de bord et **Doctor**.
+- **Notifications de mise à jour opt-in** : vérification légère `/releases/latest` (désactivée par défaut et bloquée en mode hors-ligne strict) + bannière non intrusive.
+- **Packaging WinGet & SignPath** : générateur `scripts/make-winget-manifest.ps1`, guide `docs/RELEASE_SIGNING.md` et étape optionnelle SignPath dans `.github/workflows/build.yml`.
+- **Captures d'écran propres & `README.en.md`** : 4 captures sans PII (`docs/screenshots/*.png`), badge CI GitHub Actions vert et documentation anglaise complète.
+
 ## [2.3.0] — 2026-12-30
 
 ### Modifié (Migration 100 % GPLv3 — Orvion Sense)

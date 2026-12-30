@@ -1,4 +1,4 @@
-# Guide d'utilisation complet — Orvion v2.3
+# Guide d'utilisation complet — Orvion v2.4
 
 > Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** pour installer, adapter à son matériel et piloter **Strata / Ollama**, **Hermes Telegram** et **Orvion Sense** (voix Piper FR, écoute Whisper CPU, miroir WebRTC et recherche web à la demande).
 
@@ -13,7 +13,7 @@
 
 ## 2. Installation et premier lancement
 
-1. Lancez `Orvion-Setup-2.3.0.exe` (installation en français, sans droits administrateur).
+1. Lancez `Orvion-Setup-2.4.0.exe` (installation en français, sans droits administrateur).
 2. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer.
 3. L'**assistant de premier lancement (3 étapes)** s'ouvre automatiquement :
    - **Étape 1** : audit automatique de votre GPU, VRAM, RAM, CPU et disque libre.
@@ -60,8 +60,16 @@
 - **Streaming SSE** en temps réel avec compteur **`tok/s`** et bouton **Stop**.
 - **Markdown complet et sécurisé** : titres, gras/italique, listes, tableaux, citations et blocs de code avec bouton **Copier**.
 - **Vision** : cliquez sur **`+`** ou **glissez-déposez une image** (PNG, JPG, WebP, max 8 Mo) pour l'analyser.
+- **Docs locaux (RAG)** : activez la case *Docs locaux (RAG)* pour enrichir les réponses avec vos documents indexés (badges `Doc : ...`).
 - **Lecture vocale** : bouton **Lire à voix haute** sous chaque réponse (via **Orvion Sense / Piper CPU**, Markdown nettoyé).
 - **Historique persistant** dans la colonne de gauche (créer, rouvrir, supprimer des conversations).
+
+## 6 bis. Mémoire longue locale & Documents RAG (v2.4)
+
+- **Mémoire longue éditable** (`%LOCALAPPDATA%\Orvion\memory.json`) : enregistrez préférences, faits et projets en 1 clic — partagée hors-ligne avec **Chat IA**, **Orvion Sense** et **Hermes Telegram (`SOUL.md`)**.
+- **RAG local hors-ligne** (`%LOCALAPPDATA%\Orvion\rag_index.json`) : glissez-déposez des fichiers ou dossiers (`.txt`, `.md`, `.pdf`, `.docx`, code) et testez votre recherche locale BM25 sans jamais quitter votre PC.
+- **Interface FR / EN** : cliquez sur `FR | en` en bas à gauche pour basculer instantanément de langue.
+- **Raccourcis Confidentialité Windows & Mises à jour opt-in** : boutons directs caméra/micro si absents, et vérification `/releases/latest` désactivée par défaut.
 
 ## 7. Telegram, calendriers `.ics` & briefing matinal
 

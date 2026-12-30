@@ -1,0 +1,17 @@
+# Created with scripts/make-winget-manifest.ps1
+PackageIdentifier: Kaelvorn78.Orvion
+PackageVersion: 2.4.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-12-30
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Kaelvorn78/orvion-desktop/releases/download/v2.4.0/Orvion-Setup-2.4.0.exe
+    InstallerSha256: 9A9D8E08FBEC5F45651C83A14C0DE945C37A8F561414E4D6D61833EF384A9B80
+ManifestType: installer
+ManifestVersion: 1.6.0

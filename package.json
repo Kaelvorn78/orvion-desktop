@@ -1,6 +1,6 @@
 {
   "name": "orvion-desktop",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Application Windows universelle pour installer, adapter à votre matériel et piloter vos IA locales (Strata, Ollama, LM Studio, Telegram, Voix & Vision)",
   "main": "src/main.js",
   "author": "Marceau",
@@ -9,9 +9,11 @@
     "icon": "python scripts/make-icon.py",
     "start": "electron .",
     "test:core": "node scripts/test-core.js",
+    "test:e2e": "playwright test",
     "build": "electron-builder --win nsis"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0"
   },

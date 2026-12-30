@@ -1,0 +1,71 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { test, expect, _electron: electron } = require('@playwright/test');
+
+test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'orvion-e2e-'));
+  const tmpAppData = path.join(tmpRoot, 'AppData', 'Roaming');
+  const tmpLocalAppData = path.join(tmpRoot, 'AppData', 'Local');
+  const userDataDir = path.join(tmpAppData, 'orvion-desktop');
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(tmpLocalAppData, { recursive: true });
+  fs.writeFileSync(
+    path.join(userDataDir, 'config.json'),
+    JSON.stringify({
+      schemaVersion: 3,
+      onboardingDone: true,
+      language: 'fr',
+      ui: { offlineStrict: true, checkUpdates: false, minimizeToTray: false },
+    }),
+    'utf8'
+  );
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.resolve(__dirname, '..', '..')],
+      env: {
+        ...process.env,
+        APPDATA: tmpAppData,
+        LOCALAPPDATA: tmpLocalAppData,
+      },
+    });
+    const page = await app.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+
+    await expect(page).toHaveTitle(/Orvion v2\.4/);
+    await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
+
+    // Bascule FR -> EN -> FR
+    await page.click('#btn-lang-toggle');
+    await expect(page.locator('#tab-dashboard h1')).toHaveText('Dashboard');
+    await page.click('#btn-lang-toggle');
+    await expect(page.locator('#tab-dashboard h1')).toHaveText('Tableau de bord');
+
+    // Navigation sur tous les onglets principaux
+    for (const tab of ['models', 'voice', 'chat', 'knowledge', 'briefing', 'logs']) {
+      await page.click(`.nav-btn[data-tab="${tab}"]`);
+      await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
+    }
+
+    // Mémoire longue locale (ajout + affichage + suppression)
+    await page.click('.nav-btn[data-tab="knowledge"]');
+    await page.fill('#memory-input', 'Test E2E : réponse courte.');
+    await page.click('#btn-memory-add');
+    await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');
+    await page.click('#memory-list .knowledge-item button');
+    await expect(page.locator('#memory-list')).toContainText('Aucun souvenir');
+
+    // Palette Ctrl+K
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('#cmd-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cmd-modal')).toBeHidden();
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

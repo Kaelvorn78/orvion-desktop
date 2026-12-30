@@ -1,4 +1,4 @@
-# FAQ & Dépannage — Orvion v2.3
+# FAQ & Dépannage — Orvion v2.4
 
 ## Général
 
@@ -87,6 +87,7 @@ Le diagnostic **Doctor (« Tout tester »)** signale automatiquement les tâches
 ### Où sont stockés mes réglages, voix, historiques et sauvegardes ?
 - Configuration de l'application, discussions, coffre-fort DPAPI et sauvegardes automatiques : `%APPDATA%\orvion-desktop\` *(migré automatiquement depuis `%APPDATA%\mon-ia-locale\`)*
 - Orvion Sense (`.venv`, `config.toml`, voix Piper, journaux) : `%LOCALAPPDATA%\Orvion\sense\`
+- Mémoire longue & index RAG local : `%LOCALAPPDATA%\Orvion\memory.json` et `rag_index.json`
 - Script de démarrage auto : `%LOCALAPPDATA%\Orvion\start-orvion.ps1`
 - Secrets Hermes (`.env`), `SOUL.md` et script de briefing : `%LOCALAPPDATA%\hermes\`
 - Modèles et moteur Strata : `%LOCALAPPDATA%\Strata\`

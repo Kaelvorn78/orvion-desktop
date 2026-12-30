@@ -7,8 +7,43 @@ const fs = require('fs');
 
 const { detectHardware, classifyHardwareTier } = require('../src/core/hardware');
 const { getRecommendations } = require('../src/core/catalog');
-const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript } = require('../src/core/config');
+const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
 const { PIPER_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
+const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul } = require('../src/core/memory');
+const { indexFiles, searchRagIndex, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
+const zlib = require('zlib');
+
+function buildTinyStoredZip(entryName, contentBuf) {
+  const nameBuf = Buffer.from(entryName, 'utf8');
+  const crc = 0; // non vérifié par notre extracteur minimal
+  const lfh = Buffer.alloc(30);
+  lfh.writeUInt32LE(0x04034b50, 0);
+  lfh.writeUInt16LE(20, 4);
+  lfh.writeUInt32LE(crc, 14);
+  lfh.writeUInt32LE(contentBuf.length, 18);
+  lfh.writeUInt32LE(contentBuf.length, 22);
+  lfh.writeUInt16LE(nameBuf.length, 26);
+
+  const cdOffset = lfh.length + nameBuf.length + contentBuf.length;
+  const cd = Buffer.alloc(46);
+  cd.writeUInt32LE(0x02014b50, 0);
+  cd.writeUInt16LE(20, 4);
+  cd.writeUInt16LE(20, 6);
+  cd.writeUInt32LE(crc, 16);
+  cd.writeUInt32LE(contentBuf.length, 20);
+  cd.writeUInt32LE(contentBuf.length, 24);
+  cd.writeUInt16LE(nameBuf.length, 28);
+  cd.writeUInt32LE(0, 42);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cd.length + nameBuf.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  return Buffer.concat([lfh, nameBuf, contentBuf, cd, nameBuf, eocd]);
+}
 const { getEnvStatus, updateEnvKeys } = require('../src/core/env_store');
 const { upsertChat, loadChats, deleteChat } = require('../src/core/chats');
 
@@ -105,6 +140,47 @@ async function main() {
     const psScript = generateStartOrvionScript(cfg, getDefaultPaths(), 'C:\\Orvion\\sense\\.venv\\Scripts\\python.exe');
     assert.ok(psScript.includes('orvion_sense'), 'Autostart launches orvion_sense');
     assert.ok(!/localive|cornelius/i.test(psScript), 'Autostart must not mention Localive or Cornelius');
+
+    // 7. SemVer comparison
+    assert.strictEqual(compareSemver('v2.4.0', '2.3.0'), 1);
+    assert.strictEqual(compareSemver('2.3.0', '2.4.0'), -1);
+    assert.strictEqual(compareSemver('2.3.0', 'v2.3.0'), 0);
+
+    // 8. Long-term shared memory CRUD + SOUL.md sync
+    const memFile = path.join(tmp, 'memory.json');
+    const addedMem = addMemoryItem(memFile, { category: 'preference', text: 'Réponds toujours de manière concise.' });
+    assert.strictEqual(addedMem.ok, true);
+    assert.strictEqual(loadMemory(memFile).items.length, 1);
+    assert.ok(formatMemoryContext(loadMemory(memFile)).includes('<user_memory>'));
+    const soulFile = path.join(tmp, 'SOUL.md');
+    syncMemoryToHermesSoul(soulFile, loadMemory(memFile), 'Tu es Hermes.');
+    const soulTxt = fs.readFileSync(soulFile, 'utf8');
+    assert.ok(soulTxt.includes('ORVION_MEMORY_START') && soulTxt.includes('concise'));
+    setMemoryEnabled(memFile, false);
+    assert.strictEqual(formatMemoryContext(loadMemory(memFile)), '');
+    setMemoryEnabled(memFile, true);
+    deleteMemoryItem(memFile, addedMem.item.id);
+    assert.strictEqual(loadMemory(memFile).items.length, 0);
+    clearMemory(memFile);
+
+    // 9. Local offline RAG (MD + minimal DOCX ZIP + BM25)
+    const ragIndex = path.join(tmp, 'rag_index.json');
+    const mdFile = path.join(tmp, 'guide_orvion.md');
+    fs.writeFileSync(mdFile, '# Guide\nOrvion Sense écoute sur le port 8790 avec Piper et Whisper CPU.', 'utf8');
+    const docxFile = path.join(tmp, 'contrat.docx');
+    const docxXml = Buffer.from('<w:document><w:body><w:p><w:r><w:t>Renouvellement garanti 24 mois sans frais.</w:t></w:r></w:p></w:body></w:document>', 'utf8');
+    fs.writeFileSync(docxFile, buildTinyStoredZip('word/document.xml', docxXml));
+
+    const idxRes = await indexFiles(ragIndex, [mdFile, docxFile]);
+    assert.strictEqual(idxRes.added, 2);
+    const hitsMd = searchRagIndex(ragIndex, 'quel port utilise orvion sense', 3);
+    assert.ok(hitsMd.length >= 1 && hitsMd[0].docName === 'guide_orvion.md');
+    assert.ok(formatRagContext(hitsMd).includes('<local_documents>'));
+    const hitsDocx = searchRagIndex(ragIndex, 'renouvellement 24 mois', 3);
+    assert.ok(hitsDocx.length >= 1 && hitsDocx[0].docName === 'contrat.docx');
+    removeDocument(ragIndex, hitsDocx[0].docId);
+    assert.strictEqual(searchRagIndex(ragIndex, 'renouvellement 24 mois', 3).length, 0);
+    clearRagIndex(ragIndex);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.3</title>
+  <title>Orvion v2.4</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,26 +14,28 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.3 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.4 · Analyse…</div>
         </div>
       </div>
 
       <nav class="nav">
-        <button class="nav-btn active" data-tab="dashboard">Tableau de bord</button>
-        <button class="nav-btn" data-tab="models">Modèles &amp; Matériel</button>
-        <button class="nav-btn" data-tab="voice">Voix &amp; Style</button>
-        <button class="nav-btn" data-tab="chat">Chat IA</button>
-        <button class="nav-btn" data-tab="briefing">Telegram &amp; Calendriers</button>
-        <button class="nav-btn" data-tab="logs">Journaux &amp; Diagnostic</button>
+        <button class="nav-btn active" data-tab="dashboard" data-i18n="nav.dashboard">Tableau de bord</button>
+        <button class="nav-btn" data-tab="models" data-i18n="nav.models">Modèles &amp; Matériel</button>
+        <button class="nav-btn" data-tab="voice" data-i18n="nav.voice">Voix &amp; Style</button>
+        <button class="nav-btn" data-tab="chat" data-i18n="nav.chat">Chat IA</button>
+        <button class="nav-btn" data-tab="knowledge" data-i18n="nav.knowledge">Mémoire &amp; Documents</button>
+        <button class="nav-btn" data-tab="briefing" data-i18n="nav.briefing">Telegram &amp; Calendriers</button>
+        <button class="nav-btn" data-tab="logs" data-i18n="nav.logs">Journaux &amp; Diagnostic</button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="mini-row">
-          <button id="btn-cmd-palette" class="btn btn-sm btn-ghost" style="width:100%">Commandes (Ctrl+K)</button>
+        <div class="mini-row" style="display:flex;gap:6px">
+          <button id="btn-cmd-palette" class="btn btn-sm btn-ghost" style="flex:1" data-i18n="sidebar.cmd">Commandes (Ctrl+K)</button>
+          <button id="btn-lang-toggle" class="btn btn-sm btn-ghost lang-toggle" title="Français / English">FR | en</button>
         </div>
         <label class="switch-inline small muted" style="margin:8px 0">
           <input type="checkbox" id="toggle-simple-mode" />
-          <span>Mode simple</span>
+          <span data-i18n="sidebar.simple">Mode simple</span>
         </label>
         <div class="mini-status" id="global-status">Vérification…</div>
         <div class="mini-time" id="last-update">—</div>
@@ -42,20 +44,27 @@
 
     <main class="content">
       <div id="toast" class="toast hidden"></div>
+      <div id="update-banner" class="update-banner hidden">
+        <span id="update-banner-text"></span>
+        <div style="display:flex;gap:6px">
+          <button id="btn-update-open" class="btn btn-sm btn-primary" data-i18n="update.open">Voir la Release</button>
+          <button id="btn-update-dismiss" class="btn btn-sm btn-ghost" data-i18n="update.dismiss">Ignorer</button>
+        </div>
+      </div>
 
       <!-- TAB: DASHBOARD -->
       <section id="tab-dashboard" class="tab active">
         <header class="page-header">
           <div>
-            <h1>Tableau de bord</h1>
-            <p class="muted">Pilotez votre LLM local, Telegram, la voix et la vision — adapté automatiquement à votre PC.</p>
+            <h1 data-i18n="dash.title">Tableau de bord</h1>
+            <p class="muted" data-i18n="dash.subtitle">Pilotez votre LLM local, Telegram, la voix et la vision — 100 % GPLv3, adapté à votre PC.</p>
           </div>
           <div class="header-actions">
-            <button id="btn-mode-max" class="btn btn-primary">Mode IA Max</button>
-            <button id="btn-mode-game" class="btn btn-warn">Mode Jeu (Libérer VRAM)</button>
-            <button id="btn-mode-desk" class="btn btn-ghost">Mode Bureau</button>
-            <button id="btn-stop-all" class="btn btn-danger">Tout arrêter</button>
-            <button id="btn-refresh" class="btn btn-ghost">Actualiser</button>
+            <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
+            <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
+            <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
+            <button id="btn-stop-all" class="btn btn-danger" data-i18n="dash.stopAll">Tout arrêter</button>
+            <button id="btn-refresh" class="btn btn-ghost" data-i18n="dash.refresh">Actualiser</button>
           </div>
         </header>
 
@@ -141,25 +150,33 @@
               <span class="badge" id="badge-orvion-sense">—</span>
             </div>
             <div class="service-detail" id="detail-orvion-sense">—</div>
+            <div id="sense-setup-progress-wrap" class="hidden" style="margin-bottom:10px">
+              <div class="progress"><div class="progress-bar" id="sense-setup-bar"></div></div>
+              <div class="muted small mt8" id="sense-setup-line"></div>
+            </div>
             <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop">Arrêter</button>
-              <button class="btn btn-sm btn-ghost hidden" id="btn-setup-sense">Installer Sense</button>
-              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790">Ouvrir Miroir</button>
+              <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start" data-i18n="btn.start">Démarrer</button>
+              <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop" data-i18n="btn.stop">Arrêter</button>
+              <button class="btn btn-sm btn-ghost hidden" id="btn-setup-sense" data-i18n="dash.setupSense">Installer Sense</button>
+              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790" data-i18n="dash.openMirror">Ouvrir Miroir</button>
             </div>
           </div>
         </div>
 
         <div class="two-col">
           <div class="card">
-            <h3 class="card-title">Caméra &amp; Microphone</h3>
+            <h3 class="card-title" data-i18n="dash.hwTitle">Caméra &amp; Microphone</h3>
             <div id="hw-summary" class="hw-list">Vérification…</div>
+            <div id="hw-privacy-actions" class="service-actions mt8 hidden">
+              <button class="btn btn-sm btn-ghost" id="btn-open-privacy-cam" data-i18n="dash.privacyCam">Confidentialité Caméra</button>
+              <button class="btn btn-sm btn-ghost" id="btn-open-privacy-mic" data-i18n="dash.privacyMic">Confidentialité Micro</button>
+            </div>
           </div>
           <div class="card">
-            <h3 class="card-title">Actions rapides</h3>
+            <h3 class="card-title" data-i18n="dash.quickTitle">Actions rapides</h3>
             <div class="quick-apps">
-              <button class="btn btn-ghost" id="btn-run-doctor-dash">Tout tester (Doctor)</button>
-              <button class="btn btn-ghost" id="btn-open-wizard">Assistant d'installation</button>
+              <button class="btn btn-ghost" id="btn-run-doctor-dash" data-i18n="dash.doctor">Tout tester (Doctor)</button>
+              <button class="btn btn-ghost" id="btn-open-wizard" data-i18n="dash.wizard">Assistant d'installation</button>
               <button class="btn btn-ghost" id="btn-open-strata-desktop">Strata Desktop</button>
               <button class="btn btn-ghost" id="btn-open-openwork">OpenWork Cloud</button>
             </div>
@@ -177,12 +194,12 @@
       <section id="tab-models" class="tab">
         <header class="page-header">
           <div>
-            <h1>Modèles &amp; Adaptation matérielle</h1>
-            <p class="muted">Recommandations calculées automatiquement selon votre GPU, VRAM, RAM et disque.</p>
+            <h1 data-i18n="models.title">Modèles &amp; Adaptation matérielle</h1>
+            <p class="muted" data-i18n="models.subtitle">Recommandations calculées automatiquement selon votre GPU, VRAM, RAM et disque.</p>
           </div>
           <div class="header-actions">
-            <button id="btn-install-ollama" class="btn btn-ghost">Installer Ollama</button>
-            <button id="btn-rescan-hw" class="btn btn-primary">Analyser mon PC</button>
+            <button id="btn-install-ollama" class="btn btn-ghost" data-i18n="models.installOllama">Installer Ollama</button>
+            <button id="btn-rescan-hw" class="btn btn-primary" data-i18n="models.rescan">Analyser mon PC</button>
           </div>
         </header>
 
@@ -217,11 +234,11 @@
       <section id="tab-voice" class="tab">
         <header class="page-header">
           <div>
-            <h1>Voix &amp; Style de l'agent</h1>
-            <p class="muted">Choisissez parmi 5 voix françaises Piper 100 % libres (0 jeton HF, 0 Mo VRAM) et définissez la personnalité synchronisée sur Chat IA, Orvion Sense et Hermes Telegram.</p>
+            <h1 data-i18n="voice.title">Voix &amp; Style de l'agent</h1>
+            <p class="muted" data-i18n="voice.subtitle">Choisissez parmi 5 voix françaises Piper 100 % libres (0 jeton HF, 0 Mo VRAM) et définissez la personnalité synchronisée sur Chat IA, Orvion Sense et Hermes Telegram.</p>
           </div>
           <div class="header-actions">
-            <button id="btn-save-voice-style" class="btn btn-primary">Appliquer partout</button>
+            <button id="btn-save-voice-style" class="btn btn-primary" data-i18n="voice.applyAll">Appliquer partout</button>
           </div>
         </header>
 
@@ -331,6 +348,10 @@
                 <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
               </div>
               <div class="header-actions">
+                <label class="switch-inline small muted" style="white-space:nowrap">
+                  <input type="checkbox" id="chat-use-rag" checked />
+                  <span data-i18n="chat.useRag">Docs locaux (RAG)</span>
+                </label>
                 <select id="chat-effort" class="select">
                   <option value="off">Réflexion : Rapide</option>
                   <option value="low">Réflexion : Léger</option>
@@ -346,10 +367,67 @@
             <form id="chat-form" class="chat-input-row">
               <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
               <button type="button" id="btn-chat-image" class="btn btn-ghost" title="Joindre une image (vision)">+</button>
-              <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)"></textarea>
-              <button type="submit" id="btn-chat-send" class="btn btn-primary">Envoyer</button>
-              <button type="button" id="btn-chat-stop" class="btn btn-danger hidden">Stop</button>
+              <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)" data-i18n-placeholder="chat.placeholder"></textarea>
+              <button type="submit" id="btn-chat-send" class="btn btn-primary" data-i18n="chat.send">Envoyer</button>
+              <button type="button" id="btn-chat-stop" class="btn btn-danger hidden" data-i18n="chat.stop">Stop</button>
             </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MEMORY & LOCAL RAG -->
+      <section id="tab-knowledge" class="tab">
+        <header class="page-header">
+          <div>
+            <h1 data-i18n="knowledge.title">Mémoire longue &amp; Documents locaux (RAG)</h1>
+            <p class="muted" data-i18n="knowledge.subtitle">Partagé 100 % hors-ligne entre Chat IA, Orvion Sense et Hermes Telegram (SOUL.md).</p>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="settings-row" style="margin-bottom:10px">
+              <h3 class="card-title" style="margin:0" data-i18n="knowledge.memTitle">Mémoire longue locale (éditable)</h3>
+              <label class="switch-inline small">
+                <input type="checkbox" id="toggle-memory-enabled" checked />
+                <span data-i18n="knowledge.memEnabled">Active dans Chat IA, Sense &amp; Telegram</span>
+              </label>
+            </div>
+            <div class="form-row" style="margin-bottom:10px">
+              <select id="memory-category" class="select">
+                <option value="preference">Préférence</option>
+                <option value="fact">Fait</option>
+                <option value="project">Projet</option>
+                <option value="note">Note</option>
+              </select>
+              <input type="text" id="memory-input" class="input" placeholder="Ex. Je préfère des réponses concises…" data-i18n-placeholder="knowledge.memPlaceholder" />
+              <button id="btn-memory-add" class="btn btn-primary btn-sm" data-i18n="knowledge.memAdd">Ajouter</button>
+            </div>
+            <div id="memory-list" class="knowledge-list"></div>
+            <div class="service-actions mt8">
+              <button id="btn-memory-clear" class="btn btn-danger btn-sm" data-i18n="knowledge.memClear">Tout effacer</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="settings-row" style="margin-bottom:10px">
+              <h3 class="card-title" style="margin:0" data-i18n="knowledge.ragTitle">Documents locaux (RAG hors-ligne)</h3>
+              <span class="badge info" id="rag-summary-badge">0 doc</span>
+            </div>
+            <div id="rag-dropzone" class="rag-dropzone" data-i18n="knowledge.ragDrop">
+              Glissez-déposez des fichiers ici (.txt, .md, .pdf, .docx, code)
+            </div>
+            <div class="service-actions mt8">
+              <button id="btn-rag-add-files" class="btn btn-primary btn-sm" data-i18n="knowledge.ragAddFiles">Ajouter fichiers</button>
+              <button id="btn-rag-add-folder" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragAddFolder">Indexer un dossier</button>
+              <button id="btn-rag-clear" class="btn btn-danger btn-sm" data-i18n="knowledge.ragClear">Vider index</button>
+            </div>
+            <div id="rag-docs-list" class="knowledge-list mt8"></div>
+            <div class="form-row mt8">
+              <input type="text" id="rag-search-input" class="input" placeholder="Tester une recherche dans vos documents…" data-i18n-placeholder="knowledge.ragSearchPlaceholder" />
+              <button id="btn-rag-search" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragSearchBtn">Chercher</button>
+            </div>
+            <div id="rag-search-results" class="knowledge-list mt8"></div>
           </div>
         </div>
       </section>
@@ -503,13 +581,18 @@
         <div class="card settings-row">
           <label class="switch-inline">
             <input type="checkbox" id="toggle-tray" />
-            <span>Réduire dans la zone de notification à la fermeture</span>
+            <span data-i18n="logs.tray">Réduire dans la zone de notification à la fermeture</span>
           </label>
           <label class="switch-inline">
             <input type="checkbox" id="toggle-offline-strict" />
-            <span>Mode Hors-Ligne strict</span>
+            <span data-i18n="logs.offlineStrict">Mode Hors-Ligne strict</span>
           </label>
-          <button id="btn-reset-wizard" class="btn btn-ghost btn-sm">Relancer l'assistant</button>
+          <label class="switch-inline">
+            <input type="checkbox" id="toggle-check-updates" />
+            <span data-i18n="logs.checkUpdatesLabel">Vérifier les mises à jour au démarrage (opt-in)</span>
+          </label>
+          <button id="btn-check-updates" class="btn btn-ghost btn-sm" data-i18n="logs.checkUpdatesBtn">Vérifier maintenant</button>
+          <button id="btn-reset-wizard" class="btn btn-ghost btn-sm" data-i18n="logs.resetWizard">Relancer l'assistant</button>
         </div>
 
         <div class="card log-card">
@@ -522,7 +605,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.3</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.4</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
@@ -565,6 +648,7 @@
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="markdown.js"></script>
   <script src="app.js"></script>
 </body>

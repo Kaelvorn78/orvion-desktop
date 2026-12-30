@@ -1,0 +1,25 @@
+# Created with scripts/make-winget-manifest.ps1
+PackageIdentifier: Kaelvorn78.Orvion
+PackageVersion: 2.4.0
+PackageLocale: en-US
+Publisher: Kaelvorn78
+PublisherUrl: https://github.com/Kaelvorn78
+PublisherSupportUrl: https://github.com/Kaelvorn78/orvion-desktop/issues
+PackageName: Orvion
+PackageUrl: https://github.com/Kaelvorn78/orvion-desktop
+License: GPL-3.0-only
+LicenseUrl: https://github.com/Kaelvorn78/orvion-desktop/blob/main/LICENSE
+ShortDescription: 100% local open-source Windows AI hub (Strata, Ollama, Telegram, offline Whisper/Piper voice, WebRTC vision & local RAG).
+Tags:
+  - ai
+  - llm
+  - local-llm
+  - ollama
+  - whisper
+  - piper-tts
+  - privacy
+  - rag
+  - gplv3
+ReleaseNotesUrl: https://github.com/Kaelvorn78/orvion-desktop/releases/tag/v2.4.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

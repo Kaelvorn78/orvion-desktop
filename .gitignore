@@ -1,6 +1,8 @@
 # Dépendances & builds
 node_modules/
 dist/
+test-results/
+playwright-report/
 *.blockmap
 *.exe
 
@@ -12,6 +14,8 @@ dist/
 vault.json
 chats.json
 config.json
+memory.json
+rag_index.json
 briefing_config.json
 *.sqlite
 *.sqlite-shm

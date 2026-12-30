@@ -170,3 +170,57 @@ def test_whisper_catalog_wake_word_and_sentence_split() -> None:
 
     r_bad = client.post("/api/config", json={"asr_model": "modele-inexistant"})
     assert r_bad.status_code == 400
+
+
+def test_shared_memory_and_rag_knowledge(tmp_path: Path) -> None:
+    import json
+
+    from orvion_sense import server
+    from orvion_sense.knowledge import format_rag_context, load_memory_context, search_rag
+
+    mem_file = tmp_path / "memory.json"
+    mem_file.write_text(
+        json.dumps({
+            "enabled": True,
+            "items": [{"id": "1", "category": "preference", "text": "Réponds toujours brièvement."}],
+        }),
+        encoding="utf-8",
+    )
+    mem_ctx = load_memory_context(tmp_path)
+    assert "<user_memory>" in mem_ctx
+    assert "brièvement" in mem_ctx
+
+    rag_file = tmp_path / "rag_index.json"
+    rag_file.write_text(
+        json.dumps({
+            "version": 1,
+            "docs": [{"id": "d1", "name": "notes.md"}],
+            "chunks": [
+                {
+                    "id": "d1:0",
+                    "docId": "d1",
+                    "docName": "notes.md",
+                    "index": 0,
+                    "text": "La sauvegarde locale d'Orvion utilise le port 8790 pour Orvion Sense.",
+                    "tokens": ["sauvegarde", "locale", "orvion", "utilise", "port", "8790", "sense"],
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+    hits = search_rag("quel port utilise orvion sense", tmp_path, top_k=3)
+    assert len(hits) == 1
+    assert hits[0]["doc_name"] == "notes.md"
+    assert "<local_documents>" in format_rag_context(hits)
+
+    os.environ["ORVION_DATA_DIR"] = str(tmp_path)
+    try:
+        client = TestClient(server.app)
+        st = client.get("/api/knowledge/status")
+        assert st.status_code == 200
+        body = st.json()
+        assert body["memory_items"] == 1
+        assert body["rag_docs"] == 1
+        assert body["rag_chunks"] == 1
+    finally:
+        os.environ.pop("ORVION_DATA_DIR", None)

@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.3</title>
+<title>Guide d'utilisation — Orvion v2.4</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -122,9 +122,9 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.3.0</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 2.4.0</span></div>
     <h1>Orvion</h1>
-    <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram et Orvion Sense (Piper, Whisper, WebRTC &amp; recherche web).</p>
+    <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram, Orvion Sense (Piper, Whisper, WebRTC), mémoire longue &amp; RAG local hors-ligne.</p>
     <div class="cover-grid">
       <div class="cover-kpi"><strong>100 % GPLv3</strong><span>Zéro jeton HF · 127.0.0.1 uniquement</span></div>
       <div class="cover-kpi"><strong>Auto-adaptatif</strong><span>NVIDIA · AMD · Intel · CPU</span></div>
@@ -158,7 +158,7 @@ $html = @"
 <div class="arch">
   <svg width="620" height="170" viewBox="0 0 620 170" xmlns="http://www.w3.org/2000/svg">
     <rect x="130" y="8" width="360" height="44" rx="10" fill="#0f172a"/>
-    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.3 (Electron + System Tray)</text>
+    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v2.4 (Electron + System Tray + FR/EN)</text>
     <text x="310" y="44" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI" font-size="10">Modes · Catalogue LLM · Voix &amp; Style · Chat · Doctor · Watchdog</text>
 
     <line x1="200" y1="52" x2="100" y2="86" stroke="#0284c7" stroke-width="2"/>
@@ -183,7 +183,7 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-2.3.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-2.4.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
@@ -303,7 +303,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.3.0.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.4.0.exe</pre>
 
 </body>
 </html>

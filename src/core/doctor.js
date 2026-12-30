@@ -44,7 +44,7 @@ async function fetchQuickJson(url, timeoutMs = 3000) {
   }
 }
 
-async function runDoctor({ paths, config, hwSpec, envStatus, senseReady }) {
+async function runDoctor({ paths, config, hwSpec, envStatus, senseReady, media }) {
   const checks = [];
   const p = (config && config.ports) || {};
 
@@ -194,6 +194,22 @@ async function runDoctor({ paths, config, hwSpec, envStatus, senseReady }) {
     status: tgOk ? 'ok' : 'warn',
     detail: tgOk ? 'Bot Token valide + verrouillé sur votre ID numérique' : 'Token ou ID autorisé manquant/invalide',
   });
+
+  // 10. Caméra & Microphone (avec raccourcis directs Confidentialité Windows)
+  if (media) {
+    const hasCam = Array.isArray(media.cameras) && media.cameras.length > 0;
+    const hasMic = Array.isArray(media.mics) && media.mics.length > 0;
+    const actions = [];
+    if (!hasCam) actions.push('webcam');
+    if (!hasMic) actions.push('microphone');
+    checks.push({
+      id: 'media',
+      name: 'Caméra & Microphone',
+      status: hasCam && hasMic ? 'ok' : 'warn',
+      detail: `${hasCam ? `Caméra OK (${media.cameras.length})` : 'Caméra absente/bloquée'} · ${hasMic ? `Micro OK (${media.mics.length})` : 'Micro absent/bloqué'}`,
+      ...(actions.length ? { settingsActions: actions } : {}),
+    });
+  }
 
   // 10. End-to-end mini LLM ping (Strata first, else Ollama)
   const pingTarget = strataApi.ok

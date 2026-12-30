@@ -92,6 +92,15 @@ function renderHardwareSummary(media) {
   if (media.knownMissing && media.knownMissing.length) {
     addLine('Connus débranchés', media.knownMissing.slice(0, 3).join(', '), '#94a3b8');
   }
+  const privWrap = document.getElementById('hw-privacy-actions');
+  if (privWrap) {
+    const missingAny = !media.cameras.length || !media.mics.length;
+    privWrap.classList.toggle('hidden', !missingAny);
+    const camBtn = document.getElementById('btn-open-privacy-cam');
+    const micBtn = document.getElementById('btn-open-privacy-mic');
+    if (camBtn) camBtn.classList.toggle('hidden', Boolean(media.cameras.length));
+    if (micBtn) micBtn.classList.toggle('hidden', Boolean(media.mics.length));
+  }
 }
 
 function renderBriefingSummary(cfg) {
@@ -165,8 +174,13 @@ async function refreshStatus(force = false) {
     document.getElementById('toggle-tray').checked = Boolean(uiCfg.minimizeToTray);
     document.getElementById('toggle-watchdog').checked = Boolean(uiCfg.watchdogEnabled);
     document.getElementById('toggle-offline-strict').checked = Boolean(uiCfg.offlineStrict);
+    const updChk = document.getElementById('toggle-check-updates');
+    if (updChk) updChk.checked = Boolean(uiCfg.checkUpdates);
     document.getElementById('toggle-simple-mode').checked = Boolean(uiCfg.simpleMode);
     document.body.classList.toggle('simple-mode', Boolean(uiCfg.simpleMode));
+    if (window.orvionI18n && st.config && st.config.language) {
+      window.orvionI18n.setLang(st.config.language);
+    }
 
     if (st.config && !document.getElementById('custom-url').value) {
       document.getElementById('custom-url').value = st.config.endpointUrl || '';
@@ -575,6 +589,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
     if (btn.dataset.tab === 'models') loadCatalog(false);
     if (btn.dataset.tab === 'voice') loadVoicesStyle();
+    if (btn.dataset.tab === 'knowledge') loadKnowledgeTab();
     if (btn.dataset.tab === 'logs') { loadLog(); loadSecurityPanel(); }
     if (btn.dataset.tab === 'chat') loadChats();
   });
@@ -645,15 +660,63 @@ document.getElementById('btn-open-strata-desktop').addEventListener('click', () 
 document.getElementById('btn-open-openwork').addEventListener('click', () => window.iaLocale.openApp('openwork'));
 document.getElementById('btn-setup-sense').addEventListener('click', async () => {
   const btn = document.getElementById('btn-setup-sense');
+  const wrap = document.getElementById('sense-setup-progress-wrap');
+  const bar = document.getElementById('sense-setup-bar');
+  const line = document.getElementById('sense-setup-line');
   btn.disabled = true;
   btn.textContent = 'Installation…';
+  if (wrap) wrap.classList.remove('hidden');
+  if (bar) bar.style.width = '5%';
+  if (line) line.textContent = 'Initialisation…';
   showToast('Installation d’Orvion Sense (Python + Whisper + Piper)… cela peut prendre 1 à 2 min.');
   const res = await window.iaLocale.setupOrvionSense();
   btn.disabled = false;
-  btn.textContent = 'Installer Sense';
+  btn.textContent = window.orvionI18n ? window.orvionI18n.t('dash.setupSense', 'Installer Sense') : 'Installer Sense';
   showToast(res.ok ? res.message : res.error);
   refreshStatus(true);
 });
+window.iaLocale.onSenseSetupProgress((d) => {
+  const wrap = document.getElementById('sense-setup-progress-wrap');
+  const bar = document.getElementById('sense-setup-bar');
+  const line = document.getElementById('sense-setup-line');
+  if (wrap) wrap.classList.remove('hidden');
+  if (bar && typeof d.pct === 'number') bar.style.width = `${d.pct}%`;
+  if (line && d.line) line.textContent = d.line;
+});
+document.getElementById('btn-open-privacy-cam').addEventListener('click', () => window.iaLocale.openWindowsSettings('webcam'));
+document.getElementById('btn-open-privacy-mic').addEventListener('click', () => window.iaLocale.openWindowsSettings('microphone'));
+document.getElementById('btn-lang-toggle').addEventListener('click', async () => {
+  const next = window.orvionI18n.getLang() === 'fr' ? 'en' : 'fr';
+  window.orvionI18n.setLang(next);
+  currentConfig = await window.iaLocale.saveConfig({ language: next });
+});
+document.getElementById('toggle-check-updates').addEventListener('change', async (e) => {
+  await window.iaLocale.saveConfig({ ui: { checkUpdates: e.target.checked } });
+  showToast(e.target.checked ? 'Vérification des mises à jour activée (opt-in).' : 'Vérification des mises à jour désactivée.');
+});
+document.getElementById('btn-check-updates').addEventListener('click', () => checkForUpdatesUi(true));
+document.getElementById('btn-update-dismiss').addEventListener('click', () => {
+  document.getElementById('update-banner').classList.add('hidden');
+});
+let latestUpdateUrl = 'https://github.com/Kaelvorn78/orvion-desktop/releases/latest';
+document.getElementById('btn-update-open').addEventListener('click', () => window.iaLocale.openUrl(latestUpdateUrl));
+
+async function checkForUpdatesUi(manual = false) {
+  const res = await window.iaLocale.checkUpdates();
+  if (!res.ok) {
+    if (manual) showToast(res.error || 'Vérification impossible.');
+    return;
+  }
+  if (res.hasUpdate) {
+    latestUpdateUrl = res.url;
+    const banner = document.getElementById('update-banner');
+    document.getElementById('update-banner-text').textContent =
+      `Nouvelle version disponible : v${res.latestVersion} (installée : v${res.currentVersion}).`;
+    banner.classList.remove('hidden');
+  } else if (manual) {
+    showToast(`Vous utilisez déjà la dernière version (v${res.currentVersion}).`);
+  }
+}
 document.getElementById('btn-open-wizard').addEventListener('click', openWizard);
 document.getElementById('btn-reset-wizard').addEventListener('click', openWizard);
 
@@ -736,6 +799,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   const res = await window.iaLocale.chatStreamStart({
     messages: currentChat.messages,
     effort: document.getElementById('chat-effort').value,
+    useRag: document.getElementById('chat-use-rag').checked,
   });
 
   document.getElementById('btn-chat-send').disabled = false;
@@ -753,6 +817,17 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   window.renderSafeMarkdown(activeStreamEl, res.reply || streamText || '(Vide)');
   const prev = activeStreamEl;
   const finalTxt = res.reply || streamText;
+  if (Array.isArray(res.ragSources) && res.ragSources.length) {
+    const srcWrap = document.createElement('div');
+    srcWrap.className = 'rag-sources';
+    res.ragSources.forEach((docName) => {
+      const b = document.createElement('span');
+      b.className = 'badge info';
+      b.textContent = `Doc : ${docName}`;
+      srcWrap.appendChild(b);
+    });
+    prev.appendChild(srcWrap);
+  }
   if (finalTxt) {
     const act = document.createElement('div');
     act.className = 'msg-actions';
@@ -1112,10 +1187,24 @@ async function runDoctorUi() {
     row.className = 'doctor-row';
     const left = document.createElement('span');
     left.textContent = `${c.name} — ${c.detail}`;
+    const right = document.createElement('div');
+    right.style.display = 'flex';
+    right.style.gap = '6px';
+    right.style.alignItems = 'center';
+    if (Array.isArray(c.settingsActions)) {
+      for (const act of c.settingsActions) {
+        const sb = document.createElement('button');
+        sb.className = 'btn btn-sm btn-ghost';
+        sb.textContent = act === 'webcam' ? 'Paramètres Caméra' : 'Paramètres Micro';
+        sb.addEventListener('click', () => window.iaLocale.openWindowsSettings(act));
+        right.appendChild(sb);
+      }
+    }
     const b = document.createElement('span');
     b.className = `badge ${c.status === 'ok' ? 'ok' : c.status === 'warn' ? 'warn' : c.status === 'error' ? 'off' : 'info'}`;
     b.textContent = c.status === 'ok' ? 'OK' : c.status === 'warn' ? 'Attention' : c.status === 'error' ? 'Erreur' : 'Info';
-    row.append(left, b);
+    right.appendChild(b);
+    row.append(left, right);
     box.appendChild(row);
   }
 }
@@ -1264,6 +1353,7 @@ const COMMANDS = [
   ['Ouvrir Modèles & Matériel', () => document.querySelector('[data-tab="models"]').click()],
   ['Ouvrir Voix & Style', () => document.querySelector('[data-tab="voice"]').click()],
   ['Ouvrir Chat IA', () => document.querySelector('[data-tab="chat"]').click()],
+  ['Ouvrir Mémoire & Documents (RAG)', () => document.querySelector('[data-tab="knowledge"]').click()],
   ['Ouvrir Telegram & Calendriers', () => document.querySelector('[data-tab="briefing"]').click()],
   ['Lancer Doctor (Tout tester)', () => { document.querySelector('[data-tab="logs"]').click(); runDoctorUi(); }],
   ['Nouvelle discussion', () => { document.querySelector('[data-tab="chat"]').click(); newChat(); }],
@@ -1327,6 +1417,179 @@ window.iaLocale.onWindowVisibility((visible) => {
   if (windowVisible) refreshStatus(false);
 });
 
+// ---------------------------------------------------------------------------
+// Knowledge Tab (Long-term Memory + Local Offline RAG)
+// ---------------------------------------------------------------------------
+async function loadKnowledgeTab() {
+  const [mem, rag] = await Promise.all([window.iaLocale.memoryGet(), window.iaLocale.ragStatus()]);
+  renderMemoryList(mem);
+  renderRagDocs(rag);
+}
+
+function renderMemoryList(mem) {
+  document.getElementById('toggle-memory-enabled').checked = Boolean(mem && mem.enabled !== false);
+  const box = document.getElementById('memory-list');
+  box.textContent = '';
+  const items = (mem && mem.items) || [];
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Aucun souvenir enregistré pour le moment.';
+    box.appendChild(empty);
+    return;
+  }
+  const catNames = { preference: 'Préf.', fact: 'Fait', project: 'Projet', note: 'Note' };
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'knowledge-item';
+    const content = document.createElement('div');
+    const b = document.createElement('span');
+    b.className = 'badge info';
+    b.style.marginRight = '6px';
+    b.textContent = catNames[item.category] || 'Note';
+    const txt = document.createElement('span');
+    txt.textContent = item.text;
+    content.append(b, txt);
+    const del = document.createElement('button');
+    del.className = 'btn btn-sm btn-ghost';
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      const r = await window.iaLocale.memoryDelete(item.id);
+      renderMemoryList(r.memory);
+    });
+    row.append(content, del);
+    box.appendChild(row);
+  }
+}
+
+function renderRagDocs(summary) {
+  const badge = document.getElementById('rag-summary-badge');
+  badge.textContent = `${summary.docCount || 0} doc · ${summary.chunkCount || 0} fragments`;
+  const box = document.getElementById('rag-docs-list');
+  box.textContent = '';
+  const docs = (summary && summary.docs) || [];
+  if (!docs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Aucun document indexé. Ajoutez des fichiers locaux (.txt, .md, .pdf, .docx).';
+    box.appendChild(empty);
+    return;
+  }
+  for (const doc of docs) {
+    const row = document.createElement('div');
+    row.className = 'knowledge-item';
+    const left = document.createElement('div');
+    const nm = document.createElement('strong');
+    nm.textContent = doc.name;
+    const meta = document.createElement('div');
+    meta.className = 'muted small';
+    meta.textContent = `${doc.chunkCount} fragment(s) · ${Math.max(1, Math.round((doc.size || 0) / 1024))} Ko`;
+    left.append(nm, meta);
+    const del = document.createElement('button');
+    del.className = 'btn btn-sm btn-ghost';
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      const r = await window.iaLocale.ragRemoveDoc(doc.id);
+      renderRagDocs(r.summary);
+    });
+    row.append(left, del);
+    box.appendChild(row);
+  }
+}
+
+document.getElementById('toggle-memory-enabled').addEventListener('change', async (e) => {
+  const r = await window.iaLocale.memoryToggle(e.target.checked);
+  renderMemoryList(r.memory);
+  showToast(e.target.checked ? 'Mémoire longue activée.' : 'Mémoire longue mise en pause.');
+});
+document.getElementById('btn-memory-add').addEventListener('click', async () => {
+  const input = document.getElementById('memory-input');
+  const category = document.getElementById('memory-category').value;
+  const text = input.value.trim();
+  if (!text) return;
+  const r = await window.iaLocale.memoryAdd({ category, text });
+  if (r.ok) {
+    input.value = '';
+    renderMemoryList(r.memory);
+    showToast('Souvenir ajouté et synchronisé.');
+  } else showToast(r.error);
+});
+document.getElementById('memory-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    document.getElementById('btn-memory-add').click();
+  }
+});
+document.getElementById('btn-memory-clear').addEventListener('click', async () => {
+  if (!(await askConfirm('Effacer la mémoire longue', 'Supprimer tous les faits enregistrés ?'))) return;
+  const r = await window.iaLocale.memoryClear();
+  renderMemoryList(r.memory);
+});
+document.getElementById('btn-rag-add-files').addEventListener('click', async () => {
+  const r = await window.iaLocale.ragPickFiles();
+  if (r && r.ok) {
+    renderRagDocs(r.summary);
+    showToast(`${r.added} document(s) indexé(s)${r.errors && r.errors.length ? ` (${r.errors.length} erreur(s))` : ''}.`);
+  }
+});
+document.getElementById('btn-rag-add-folder').addEventListener('click', async () => {
+  const r = await window.iaLocale.ragPickFolder();
+  if (r && r.ok) {
+    renderRagDocs(r.summary);
+    showToast(`${r.added} document(s) indexé(s) depuis le dossier.`);
+  }
+});
+document.getElementById('btn-rag-clear').addEventListener('click', async () => {
+  if (!(await askConfirm('Vider l’index RAG', 'Retirer tous les documents de l’index local (vos fichiers originaux ne sont pas supprimés) ?'))) return;
+  const r = await window.iaLocale.ragClear();
+  renderRagDocs(r.summary);
+});
+document.getElementById('btn-rag-search').addEventListener('click', async () => {
+  const q = document.getElementById('rag-search-input').value.trim();
+  const box = document.getElementById('rag-search-results');
+  box.textContent = '';
+  if (!q) return;
+  const hits = await window.iaLocale.ragSearch(q);
+  if (!hits.length) {
+    const empty = document.createElement('div');
+    empty.className = 'muted small';
+    empty.textContent = 'Aucun extrait correspondant.';
+    box.appendChild(empty);
+    return;
+  }
+  for (const h of hits) {
+    const item = document.createElement('div');
+    item.className = 'knowledge-item';
+    const wrap = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${h.docName} #${h.chunkIndex + 1} (score ${h.score})`;
+    const ex = document.createElement('div');
+    ex.className = 'muted small';
+    ex.textContent = h.excerpt.slice(0, 220);
+    wrap.append(title, ex);
+    item.appendChild(wrap);
+    box.appendChild(item);
+  }
+});
+const ragDrop = document.getElementById('rag-dropzone');
+ragDrop.addEventListener('dragover', (e) => { e.preventDefault(); ragDrop.classList.add('drag-over'); });
+ragDrop.addEventListener('dragleave', () => ragDrop.classList.remove('drag-over'));
+ragDrop.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  ragDrop.classList.remove('drag-over');
+  const paths = [...(e.dataTransfer?.files || [])].map((f) => f.path).filter(Boolean);
+  if (!paths.length) return;
+  const r = await window.iaLocale.ragAddFiles(paths);
+  if (r && r.ok) {
+    renderRagDocs(r.summary);
+    showToast(`${r.added} document(s) indexé(s).`);
+  }
+});
+
 newChat();
-refreshStatus(true);
+refreshStatus(true).then(() => {
+  if (currentConfig && currentConfig.ui && currentConfig.ui.checkUpdates && !currentConfig.ui.offlineStrict) {
+    checkForUpdatesUi(false);
+  }
+});
 resetPolling();

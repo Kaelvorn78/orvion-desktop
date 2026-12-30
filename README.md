@@ -1,20 +1,35 @@
 # Orvion
 
-![Version](https://img.shields.io/badge/version-2.3.0-0284c7)
+[![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
+![Version](https://img.shields.io/badge/version-2.4.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
 
-Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettant d'installer, adapter à son matériel et piloter une pile complète d'intelligence artificielle privée : **LLM locaux (Strata, Ollama, LM Studio, API compatible OpenAI)**, **bot Telegram & briefing matinal**, et **Orvion Sense** (**voix Piper FR, écoute Whisper CPU, mot d'activation local, miroir WebRTC et recherche web à la demande** — sans dépendance non commerciale ni jeton Hugging Face).
+**Français** · [English](README.en.md)
 
-> **Documentation complète** : consultez le [Guide d'utilisation PDF](docs/Guide-Utilisation-Orvion.pdf), la [version Markdown](docs/GUIDE.md) et la [FAQ](docs/FAQ.md).
+Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettant d'installer, adapter à son matériel et piloter une pile complète d'intelligence artificielle privée : **LLM locaux (Strata, Ollama, LM Studio, API compatible OpenAI)**, **mémoire longue locale & RAG hors-ligne (TXT/MD/PDF/DOCX)**, **bot Telegram & briefing matinal**, et **Orvion Sense** (**voix Piper FR, écoute Whisper CPU, mot d'activation local, miroir WebRTC et recherche web à la demande** — sans dépendance non commerciale ni jeton Hugging Face).
+
+> **Documentation complète** : consultez le [Guide d'utilisation PDF](docs/Guide-Utilisation-Orvion.pdf), la [version Markdown](docs/GUIDE.md), la [FAQ](docs/FAQ.md) et le guide [Signature & WinGet](docs/RELEASE_SIGNING.md).
+
+## Aperçu
+
+| Tableau de bord (4 services GPLv3) | Modèles & Adaptation matérielle |
+|---|---|
+| ![Tableau de bord Orvion](docs/screenshots/01-dashboard.png) | ![Modèles et matériel](docs/screenshots/02-models.png) |
+| **Voix & Style (Piper + Whisper)** | **Mémoire longue & RAG local hors-ligne** |
+| ![Voix et Style](docs/screenshots/03-voice-style.png) | ![Mémoire et RAG local](docs/screenshots/04-knowledge-rag.png) |
 
 ---
 
 ## Fonctionnalités clés
 
-- **100 % GPLv3, zéro jeton HF** : **Orvion Sense** (`modules/orvion-sense`) remplace intégralement les anciennes briques voix/vision externes non commerciales. Installation de l'environnement Python persistant en 1 clic depuis le tableau de bord (*Installer Sense*).
+- **100 % GPLv3, zéro jeton HF** : **Orvion Sense** (`modules/orvion-sense`) s'installe en **1 clic** depuis le tableau de bord (*Installer Sense*, barre de progression en direct + installation auto d'`uv` si absent + `.venv` persistant dans `%LOCALAPPDATA%\Orvion\sense\.venv`).
+- **Mémoire longue locale & RAG hors-ligne** :
+  - **Mémoire éditable** (`%LOCALAPPDATA%\Orvion\memory.json`) partagée entre **Chat IA**, **Orvion Sense** et **Hermes Telegram (`SOUL.md`)**, activable/supprimable en 1 clic.
+  - **RAG local BM25** (`.txt`, `.md`, `.pdf`, `.docx`, code) : glisser-déposer de fichiers ou dossiers, recherche instantanée sans cloud, citations `Doc : ...` dans le Chat et `rag_sources` dans Orvion Sense.
 - **Adaptation matérielle universelle** : détecte automatiquement GPU/VRAM (**NVIDIA**, **AMD**, **Intel Arc**, ou **CPU seul**), RAM, threads CPU et disque libre, puis note chaque modèle (*Optimal*, *Fluide*, *Limite*, *Incompatible*) avec ses réglages auto-adaptés (`context`, `KV`, `vision`, `asrDevice`).
+- **Interface bilingue FR / EN** : bascule instantanée `FR | EN` dans la barre latérale (préférence persistée).
 - **Modes en 1 clic** (tableau de bord et zone de notification Windows) :
   - **Mode IA Max** : LLM actif (Strata ou Ollama) + Hermes Telegram + Orvion Sense.
   - **Mode Jeu (Libérer VRAM)** : arrête proprement le LLM et Orvion Sense pour rendre la VRAM au GPU.
@@ -24,32 +39,31 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
   - **Ollama** : démarrage/arrêt, téléchargement/suppression en direct et installation officielle via `winget`.
   - **Strata** : téléchargement intégré des packs `Compact` / `Balanced-v3` avec reprise (`.part`) et vérification **SHA-256**.
   - **API personnalisée** : compatible LM Studio, OpenRouter, vLLM, etc.
-- **Voix & Style (Piper FR + Whisper CPU)** : 5 voix françaises libres **Piper** (*Siwis*, *Jessica UPMC*, *Pierre UPMC*, *Tom*, *Gilles* — téléchargement à la demande et aperçu audio hors-ligne intégré), réglage de la vitesse, choix du modèle **Whisper** (`tiny` → `large-v3-turbo`), mot d'activation mains libres (« Orvion ») et 7 styles/personnalités synchronisés entre **Chat IA**, **Orvion Sense** et **Hermes (`SOUL.md`)**.
-- **Chat multimodal en streaming** : réponses mot à mot (SSE), Markdown sécurisé (blocs de code avec bouton *Copier*, tableaux, citations), glisser-déposer d'images, lecture vocale via **Piper CPU** et historique persistant.
+- **Voix & Style (Piper FR + Whisper CPU)** : 5 voix françaises libres **Piper** (*Siwis*, *Jessica UPMC*, *Pierre UPMC*, *Tom*, *Gilles* — téléchargement à la demande et aperçu audio hors-ligne), réglage de vitesse, choix du modèle **Whisper** (`tiny` → `large-v3-turbo`), mot d'activation mains libres (« Orvion ») et 7 styles/personnalités synchronisés partout.
+- **Chat multimodal en streaming** : réponses mot à mot (SSE), Markdown sécurisé (code avec bouton *Copier*, tableaux, citations), glisser-déposer d'images, case **Docs locaux (RAG)**, lecture vocale **Piper CPU** et historique persistant.
 - **Miroir WebRTC & recherche web** : caméra + micro locaux, détection de mouvement en RAM uniquement, streaming vocal phrase par phrase SSE et recherche web à la demande (`ddgs` + Wikipédia FR, bloquée en mode hors-ligne strict).
-- **Telegram, calendriers `.ics` & briefing** : formulaires sans édition manuelle de `.env`, test du bot (`@username`), test des flux `.ics` (Google, iCloud, Outlook, autre), recherche dynamique de ville météo (Open-Meteo) et de gare Île-de-France.
-- **Sécurité & fiabilité** : Watchdog (auto-relance avec backoff), **Doctor (« Tout tester »)**, sauvegardes automatiques + rollback (`config.toml`, `SOUL.md`, `.env`), coffre-fort chiffré Windows **DPAPI**, restriction ACL NTFS sur `.env`, verrouillage optionnel par code **PIN** (`scrypt`), **Mode Hors-Ligne strict**, **Export de diagnostic anonymisé** et **Palette `Ctrl+K`**.
+- **UX zéro friction & sécurité** : raccourcis directs **Confidentialité Caméra / Micro** (`ms-settings:privacy-*`) dans le tableau de bord et **Doctor**, notification de mise à jour GitHub **strictement opt-in**, Watchdog, sauvegardes automatiques + rollback (`config.toml`, `SOUL.md`, `.env`), coffre-fort **DPAPI**, ACL NTFS `.env`, code **PIN** (`scrypt`), **Mode Hors-Ligne strict**, **Export diagnostic anonymisé** et **Palette `Ctrl+K`**.
 
 ## Architecture
 
 ```text
-┌──────────────────────────────────────────────────────────┐
-│                    Orvion (Electron)                     │
-│  Tableau de bord · Modèles · Voix & Style · Chat · Doctor│
-└─────┬─────────────────┬─────────────────┬────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│                     Orvion (Electron)                        │
+│  Dashboard · Models · Voice · Chat · Memory/RAG · Doctor     │
+└─────┬─────────────────┬─────────────────┬────────────────────┘
       │                 │                 │
       ▼                 ▼                 ▼
 Strata / Ollama   Hermes Agent      Orvion Sense (8790)
-(LLM local        (Telegram + Cron) 100 % GPLv3 · 0 Mo VRAM
- 8080 / 11434)                      Whisper + Piper + WebRTC
-                                    + Recherche web à la demande
+(LLM local        (Telegram + Cron  100 % GPLv3 · 0 Mo VRAM
+ 8080 / 11434)     + SOUL.md mem)   Whisper + Piper + WebRTC
+                                    + Web search + Shared RAG
 ```
 
 ## Prérequis
 
 - **Windows 10 / 11 (64 bits)**
 - **Node.js 20+** et **npm** (uniquement pour compiler depuis les sources)
-- **Python 3.10+** (ou `uv`, utilisé automatiquement pour **Orvion Sense**)
+- **Python 3.10+** ou **`uv`** (installé automatiquement via `winget` si absent lors du clic sur *Installer Sense*)
 - Optionnel selon le matériel :
   - **GPU NVIDIA** (recommandé dès 8 Go VRAM ; 16 Go+ idéal pour `Qwen4-35B-A3B Compact` sur Strata)
   - **GPU AMD / Intel Arc / CPU seul** (via **Ollama** avec modèles quantisés légers)
@@ -57,12 +71,12 @@ Strata / Ollama   Hermes Agent      Orvion Sense (8790)
 ## Installation rapide
 
 ### Pour les utilisateurs (installateur `.exe`)
-1. Téléchargez `Orvion-Setup-2.3.0.exe` depuis la page **Releases** du dépôt.
+1. Téléchargez `Orvion-Setup-2.4.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois pour créer l'environnement Python local persistant (`%LOCALAPPDATA%\Orvion\sense\.venv`).
 
-> **Note Windows SmartScreen** : tant que le binaire n'est pas signé par un certificat commercial, Windows peut afficher *« Windows a protégé votre ordinateur »*. Cliquez sur **Informations complémentaires → Exécuter quand même** uniquement si vous avez téléchargé l'installateur depuis une source de confiance (et vérifié sa somme SHA-256).
+> **Note Windows SmartScreen** : tant que la signature gratuite **SignPath Foundation** n'est pas encore activée (voir [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)), Windows peut afficher *« Windows a protégé votre ordinateur »*. Cliquez sur **Informations complémentaires → Exécuter quand même** après avoir vérifié `SHA256SUMS.txt`.
 
 ### Pour les développeurs (depuis les sources)
 
@@ -73,6 +87,7 @@ npm install
 node node_modules/electron/install.js
 npm run icon
 npm run test:core
+npm run test:e2e
 npm start
 ```
 
@@ -80,7 +95,7 @@ Pour générer l'installateur Windows NSIS :
 
 ```powershell
 npm run build
-# Résultat : dist/Orvion-Setup-2.3.0.exe
+# Résultat : dist/Orvion-Setup-2.4.0.exe
 ```
 
 ## Structure du dépôt
@@ -92,23 +107,28 @@ orvion-desktop/
 │   ├── dependabot.yml      # Mises à jour automatiques npm & GitHub Actions
 │   ├── ISSUE_TEMPLATE/     # Modèles de tickets (bug & fonctionnalité)
 │   ├── PULL_REQUEST_TEMPLATE.md
-│   └── workflows/build.yml # CI GitHub Actions (syntaxe, tests JS + pytest, build NSIS, SHA256SUMS)
+│   └── workflows/build.yml # CI Windows (JS + pytest + Playwright E2E + NSIS + SignPath optionnel + SHA256SUMS)
 ├── assets/                 # Icône de l'application (PNG & ICO)
 ├── docs/
+│   ├── screenshots/        # Captures d'écran propres (zéro PII)
 │   ├── FAQ.md              # Foire aux questions et dépannage
 │   ├── GUIDE.md            # Guide complet (source Markdown)
+│   ├── RELEASE_SIGNING.md  # Guide SignPath Foundation & WinGet
 │   └── Guide-Utilisation-Orvion.pdf
 ├── modules/
-│   └── orvion-sense/       # Module voix, vision, WebRTC & recherche web (100 % GPLv3)
+│   └── orvion-sense/       # Module voix, vision, WebRTC, recherche web & RAG/mémoire (100 % GPLv3)
 ├── scripts/
-│   ├── make-icon.py        # Générateur d'icône sans dépendance externe
-│   ├── make-pdf.ps1        # Générateur du guide PDF via Edge headless
-│   └── test-core.js        # Tests unitaires (matériel, catalogue, voix, TOML, sécurité)
+│   ├── capture-screenshots.js
+│   ├── make-icon.py
+│   ├── make-pdf.ps1
+│   ├── make-winget-manifest.ps1
+│   └── test-core.js
 ├── src/
-│   ├── core/               # Logique métier pure (config, hardware, catalog, voices, security, doctor, strata_dl, env_store, chats)
-│   ├── renderer/           # Interface (index.html, styles.css, app.js, markdown.js)
-│   ├── main.js             # Processus principal Electron + Tray + Watchdog + IPC
-│   └── preload.js          # Pont sécurisé contextIsolation
+│   ├── core/               # config, hardware, catalog, voices, memory, rag, security, doctor, strata_dl, env_store, chats
+│   ├── renderer/           # index.html, styles.css, i18n.js, markdown.js, app.js
+│   ├── main.js
+│   └── preload.js
+├── tests/e2e/              # Tests E2E Playwright (Electron)
 ├── CHANGELOG.md
 ├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
@@ -126,8 +146,6 @@ orvion-desktop/
 
 ## Écosystème & projets tiers (non redistribués)
 
-Ce dépôt **ne versionne ni ne redistribue** aucun poids de modèle (`.gguf`, `.strata`, `.safetensors`, `.onnx`, `.bin`, `.pth`, `.pt`), ni aucun binaire d'un projet tiers. **Orvion** s'appuie uniquement sur des briques open-source installées à la demande par l'utilisateur depuis leurs sources officielles :
-
 | Projet / Ressource | Rôle | Source officielle | Licence amont |
 |---|---|---|---|
 | **Strata** | Moteur LLM local haute vitesse | https://github.com/Niko1221/Strata | MIT (voir aussi notices tierces / ggml) |
@@ -137,7 +155,7 @@ Ce dépôt **ne versionne ni ne redistribue** aucun poids de modèle (`.gguf`, `
 | **faster-whisper / Whisper** | Reconnaissance vocale CPU/CUDA (Orvion Sense) | https://github.com/SYSTRAN/faster-whisper | MIT |
 | **Piper TTS** | Synthèse vocale locale (Orvion Sense) | https://github.com/rhasspy/piper | GPL-3.0-or-later |
 | **Voix françaises Piper** | Modèles ONNX téléchargés à la demande | https://huggingface.co/rhasspy/piper-voices | CC BY 4.0 / CC BY-SA 4.0 / AGPLv3 / CC0 |
-| **FastAPI / Pillow / ddgs** | API locale, vision RAM-only & recherche web | https://fastapi.tiangolo.com · https://python-pillow.org | MIT / MIT-CMU |
+| **FastAPI / Pillow / ddgs / pypdf** | API locale, vision RAM-only, recherche web & PDF | https://fastapi.tiangolo.com · https://python-pillow.org | MIT / MIT-CMU / BSD-3-Clause |
 | **Open-Meteo** | Données météo pour le briefing | https://open-meteo.com | Voir conditions Open-Meteo |
 | **enretardchef.fr** | Horaires / trafic Île-de-France | https://enretardchef.fr | Données IDFM (ODbL) |
 

@@ -38,6 +38,8 @@ function getDefaultPaths() {
     hermesGatewayLog: path.join(localAppData, 'hermes', 'logs', 'gateway.log'),
     orvionDataDir: path.join(localAppData, 'Orvion'),
     orvionStartScript: path.join(localAppData, 'Orvion', 'start-orvion.ps1'),
+    orvionMemoryFile: path.join(localAppData, 'Orvion', 'memory.json'),
+    orvionRagIndexFile: path.join(localAppData, 'Orvion', 'rag_index.json'),
     orvionSenseDir: resolveOrvionSenseDir(),
     orvionSenseStart: path.join(resolveOrvionSenseDir(), 'scripts', 'start.ps1'),
     orvionSenseStop: path.join(resolveOrvionSenseDir(), 'scripts', 'stop.ps1'),
@@ -120,6 +122,7 @@ function getDefaultConfig(customPaths = null) {
       simpleMode: false,
       watchdogEnabled: false,
       offlineStrict: false,
+      checkUpdates: false,
       pinHash: '',
     },
     paths: {
@@ -399,6 +402,24 @@ function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
   return lines.join('\r\n');
 }
 
+function compareSemver(a, b) {
+  const parse = (v) => String(v || '')
+    .trim()
+    .replace(/^v/i, '')
+    .split('-')[0]
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i += 1) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
 module.exports = {
   getDefaultPaths,
   getDefaultConfig,
@@ -409,4 +430,5 @@ module.exports = {
   deepMerge,
   patchSenseConfigToml,
   generateStartOrvionScript,
+  compareSemver,
 };
