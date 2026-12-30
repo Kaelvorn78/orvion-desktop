@@ -149,7 +149,7 @@ if (!gotLock) {
 // Electron Hardening & Crash Logging (rotated, secret-redacted)
 // ---------------------------------------------------------------------------
 const CRASH_LOG_FILE = path.join(PATHS.orvionDataDir, 'logs', 'crash.log');
-const ALLOWED_PERMISSIONS = new Set(['media', 'clipboard-sanitized-write']);
+const ALLOWED_PERMISSIONS = new Set(['media', 'audioCapture', 'videoCapture', 'speaker-selection', 'clipboard-sanitized-write', 'clipboard-read']);
 let lastRendererReloadAt = 0;
 
 function rotateLogIfNeeded(filePath, maxBytes = 5 * 1024 * 1024) {
@@ -200,8 +200,10 @@ function configureSessionPermissions() {
     return !requestingOrigin || requestingOrigin === 'null' || isAllowedFileOrigin(requestingOrigin);
   });
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const origin = (details && details.requestingUrl) || (wc && wc.getURL && wc.getURL()) || '';
-    const allowed = ALLOWED_PERMISSIONS.has(permission) && isAllowedFileOrigin(origin);
+    const reqUrl = (details && details.requestingUrl && details.requestingUrl !== 'null')
+      ? details.requestingUrl
+      : ((wc && wc.getURL && wc.getURL()) || '');
+    const allowed = ALLOWED_PERMISSIONS.has(permission) && isAllowedFileOrigin(reqUrl);
     callback(allowed);
   });
 }
@@ -585,13 +587,15 @@ async function getMediaDevices(force = false) {
   const now = Date.now();
   if (!force && now - hwDeviceCache.ts < 20000) return hwDeviceCache.value;
   const script =
-    'Get-PnpDevice -Class Camera,Image,AudioEndpoint -ErrorAction SilentlyContinue | ' +
-    'Select-Object Status,Class,FriendlyName | ConvertTo-Json -Compress';
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ' +
+    '$devs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Class -in @("Camera","Image","AudioEndpoint") } | Select-Object Status,Class,FriendlyName); ' +
+    'if ($devs.Count -eq 0) { "[]" } else { ConvertTo-Json -InputObject $devs -Compress }; exit 0';
   const res = await execFilePromise('powershell.exe', ['-NoProfile', '-Command', script], { timeout: 8000 });
   let list = [];
-  if (res.ok && res.stdout.trim()) {
+  const raw = res.stdout ? res.stdout.trim() : '';
+  if (raw) {
     try {
-      const parsed = JSON.parse(res.stdout.trim());
+      const parsed = JSON.parse(raw);
       list = Array.isArray(parsed) ? parsed : [parsed];
     } catch {
       list = [];
@@ -600,19 +604,28 @@ async function getMediaDevices(force = false) {
   const cameras = [];
   const mics = [];
   const knownMissing = [];
+  const pushUnique = (arr, val) => {
+    if (val && !arr.includes(val)) arr.push(val);
+  };
   for (const d of list) {
-    const name = String(d.FriendlyName || '');
+    const name = String(d.FriendlyName || '').trim();
     const status = String(d.Status || '');
+    if (!name) continue;
     const isCamDevice =
       d.Class === 'Camera' ||
-      (d.Class === 'Image' && /webcam|cam|video|c920|brio|streamcam|facecam|obsbot|elgato/i.test(name));
+      (d.Class === 'Image' && /webcam|cam\b|camera|caméra|video|vidéo|c920|c922|c930|brio|streamcam|facecam|obsbot|elgato|kuro|kiyo|lumina|insta360/i.test(name));
+    const isOutputOnly = /haut-parleur|speaker|output|sortie|nvidia high definition|digital output|hdmi|displayport|monitor/i.test(name);
+    const isMicDevice =
+      d.Class === 'AudioEndpoint' &&
+      !isOutputOnly &&
+      /micro|\bmic\b|input|entrée|entree|casque|headset|hands-free|c920|c922|brio|quantum|yeti|snowball|rode|shure|jabra|hyperx|razer|webcam|array/i.test(name);
     if (isCamDevice) {
-      if (status === 'OK') cameras.push(name);
-      else knownMissing.push(name);
-    } else if (/micro|headset|hands-free|c920|quantum/i.test(name)) {
-      if (status === 'OK') mics.push(name);
-      else if (/c920|quantum|4\.50btnc/i.test(name) && !knownMissing.includes(name)) {
-        knownMissing.push(name);
+      if (status === 'OK') pushUnique(cameras, name);
+      else pushUnique(knownMissing, name);
+    } else if (isMicDevice) {
+      if (status === 'OK') pushUnique(mics, name);
+      else if (/c920|c922|brio|quantum|4\.50btnc|yeti|rode|shure|jabra|hyperx|razer/i.test(name)) {
+        pushUnique(knownMissing, name);
       }
     }
   }

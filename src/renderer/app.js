@@ -76,7 +76,7 @@ function renderEnvBadges(env) {
   }
 }
 
-function renderHardwareSummary(media) {
+function renderHardwareSummary(media, fromWebRtc = false) {
   const box = document.getElementById('hw-summary');
   box.textContent = '';
   const addLine = (label, text, color) => {
@@ -111,6 +111,27 @@ function renderHardwareSummary(media) {
     const micBtn = document.getElementById('btn-open-privacy-mic');
     if (camBtn) camBtn.classList.toggle('hidden', Boolean(media.cameras.length));
     if (micBtn) micBtn.classList.toggle('hidden', Boolean(media.mics.length));
+  }
+
+  // Fallback WebRTC si PnP PowerShell ne détecte rien ou est incomplet
+  if (!fromWebRtc && (!media.cameras.length || !media.mics.length) && navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+    navigator.mediaDevices.enumerateDevices().then((devices) => {
+      const nextCams = [...media.cameras];
+      const nextMics = [...media.mics];
+      let changed = false;
+      for (const d of devices || []) {
+        if (d.kind === 'videoinput' && !nextCams.length) {
+          const lbl = (d.label || '').trim() || 'Webcam détectée (WebRTC)';
+          if (!nextCams.includes(lbl)) { nextCams.push(lbl); changed = true; }
+        } else if (d.kind === 'audioinput' && !nextMics.length) {
+          const lbl = (d.label || '').trim() || 'Microphone détecté (WebRTC)';
+          if (!nextMics.includes(lbl)) { nextMics.push(lbl); changed = true; }
+        }
+      }
+      if (changed) {
+        renderHardwareSummary({ ...media, cameras: nextCams, mics: nextMics }, true);
+      }
+    }).catch(() => {});
   }
 }
 
