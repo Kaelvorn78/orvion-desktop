@@ -338,6 +338,30 @@ async function main() {
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'browser_new_tab' } }).ok, true);
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'edge_open_url', arg: 'https://fr.wikipedia.org' } }).ok, true);
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'edge_open_url', arg: 'http://127.0.0.1:8790' } }).ok, false);
+
+    // 20. Full PC / Windows voice control parity & power guards
+    assert.strictEqual(parseAudioControlCommand('Mets le PC en veille').action, 'sleep_pc');
+    assert.strictEqual(parseAudioControlCommand('Active le mode veille').action, 'standby_on');
+    assert.strictEqual(parseAudioControlCommand("Redémarre l'ordinateur").action, 'restart_pc');
+    assert.strictEqual(parseAudioControlCommand('Éteins le PC').action, 'shutdown_pc');
+    assert.strictEqual(parseAudioControlCommand('Ferme la fenêtre').action, 'window_close');
+    assert.strictEqual(parseAudioControlCommand('État du PC').action, 'pc_status');
+    assert.strictEqual(parseAudioControlCommand('Recherche Windows').action, 'windows_search');
+    assert.strictEqual(parseAudioControlCommand('Paramètres rapides').action, 'quick_settings');
+    assert.strictEqual(parseAudioControlCommand("Capture d'écran").action, 'screenshot_tool');
+    assert.strictEqual(parseAudioControlCommand('Historique presse-papiers').action, 'clipboard_history');
+    assert.strictEqual(parseAudioControlCommand('Nouveau bureau virtuel').action, 'new_desktop');
+    assert.strictEqual(parseAudioControlCommand('Ferme le bureau virtuel').action, 'close_desktop');
+    assert.strictEqual(parseAudioControlCommand('Active Minority Report').action, 'minority_on');
+    assert.strictEqual(parseAudioControlCommand('Copie').action, 'copy');
+    assert.strictEqual(parseAudioControlCommand('Colle').action, 'paste');
+    assert.strictEqual(parseAudioControlCommand('Sauvegarde').action, 'save_file');
+    assert.deepStrictEqual(parseAudioControlCommand('Tape au clavier Bonjour'), { action: 'type_text', arg: 'Bonjour' });
+    assert.deepStrictEqual(parseAudioControlCommand('Ouvre Téléchargements'), { action: 'open_app', arg: 'downloads' });
+    assert.strictEqual(parseAudioControlCommand('Écris-moi un poème'), null);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'pc_status' } }).ok, true);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'type_text', arg: 'Bonjour' } }).ok, true);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'open_app', arg: 'downloads' } }).ok, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

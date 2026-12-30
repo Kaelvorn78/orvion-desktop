@@ -342,6 +342,17 @@ function parseAudioControlCommand(text) {
     .replace(/\s+/g, ' ')
     .trim();
 
+  // --- Alimentation PC (avant standby_on pour éviter toute confusion) ---
+  if (/(?:mets|passe)\s+(?:le\s+pc|l'ordinateur|windows|mon\s+pc)\s+en\s+veille|\bveille\s+windows\b|\bsleep\s+(?:pc|computer|windows)\b/.test(t)) return { action: 'sleep_pc' };
+  if (/\b(?:redemarre|reboot|restart)\s+(?:le\s+pc|l'ordinateur|mon\s+pc|windows|pc|computer)\b/.test(t)) return { action: 'restart_pc' };
+  if (/\b(?:eteins|shut\s*down|arrete)\s+(?:le\s+pc|l'ordinateur|mon\s+pc|pc|computer)\b/.test(t)) return { action: 'shutdown_pc' };
+
+  // --- Frappe clavier explicite (ne capture JAMAIS "écris-moi un poème") ---
+  const mTypeFr = raw.match(/^(?:tape|saisis|ecris|écris)\s+au\s+clavier\s+(.+)$/i);
+  const mTypeEn = raw.match(/^type\s+text\s+(.+)$/i);
+  const mType = mTypeFr || mTypeEn;
+  if (mType && mType[1].trim()) return { action: 'type_text', arg: mType[1].trim().slice(0, 200) };
+
   // --- Commandes Microsoft Edge spécifiques (avant les commandes génériques) ---
   const POPULAR_SITES = {
     youtube: 'https://www.youtube.com',
@@ -395,6 +406,35 @@ function parseAudioControlCommand(text) {
   if (/(?:lis|lecture\s+a?\s*voix\s+haute|read\s+aloud).*(?:page|edge|article)/.test(t)) return { action: 'browser_read_aloud' };
   if (/(?:recherche|trouve)\s+dans\s+la\s+page|find\s+in\s+page/.test(t)) return { action: 'browser_find' };
   if (/^(?:ouvre|lance|demarre|active|open|launch|focus)\s+(?:microsoft\s+)?edge$/.test(t)) return { action: 'edge_open' };
+
+  // --- État du PC & raccourcis Windows ---
+  if (/(?:etat\s+du\s+pc|ressources\s+du\s+pc|quelle\s+heure|heure\s+est[\s-]?il|niveau\s+de\s+batterie|\bbatterie\b|pc\s+status|battery\s+level)/.test(t)) return { action: 'pc_status' };
+  if (/(?:recherche\s+windows|windows\s+search|ouvre\s+la\s+recherche)/.test(t)) return { action: 'windows_search' };
+  if (/(?:parametres\s+rapides|reglages\s+rapides|quick\s+settings)/.test(t)) return { action: 'quick_settings' };
+  if (/(?:notifications\s+windows|centre\s+de\s+notifications|ouvre\s+les\s+notifications|show\s+notifications)/.test(t)) return { action: 'notifications' };
+  if (/(?:capture\s+d'ecran|capture\s+d\s+ecran|outil\s+capture|screenshot|snipping)/.test(t)) return { action: 'screenshot_tool' };
+  if (/(?:historique\s+(?:du\s+)?presse[\s-]?papiers|clipboard\s+history)/.test(t)) return { action: 'clipboard_history' };
+  if (/(?:panneau\s+(?:d')?emojis|emoji\s+panel|ouvre\s+les\s+emojis)/.test(t)) return { action: 'emoji_panel' };
+  if (/(?:nouveau\s+bureau(?:\s+virtuel)?|new\s+desktop)/.test(t)) return { action: 'new_desktop' };
+  if (/(?:ferme\s+(?:le\s+|ce\s+)?bureau(?:\s+virtuel)?|close\s+desktop)/.test(t)) return { action: 'close_desktop' };
+
+  // --- Mode gestuel Minority Report / AirControl ---
+  if (/(?:quitte|ferme|desactive|arrete|close|stop)\s+(?:le\s+mode\s+)?(?:minority\s+report|aircontrol)/.test(t)) return { action: 'minority_off' };
+  if (/(?:active|lance|ouvre|demarre|open|start)\s+(?:le\s+mode\s+)?(?:minority\s+report|aircontrol)/.test(t)) return { action: 'minority_on' };
+
+  // --- Édition & clavier actif ---
+  if (/^(?:copie|copier|copy)(?:\s+ca|\s+le\s+texte)?$/.test(t)) return { action: 'copy' };
+  if (/^(?:colle|coller|paste)(?:\s+ca|\s+le\s+texte)?$/.test(t)) return { action: 'paste' };
+  if (/^(?:coupe\s+le\s+texte|couper|cut\s+text|cut)$/.test(t)) return { action: 'cut' };
+  if (/^(?:annule\s+la\s+derniere\s+action|ctrl\s*z|undo)$/.test(t)) return { action: 'undo' };
+  if (/^(?:retablis|retablir|ctrl\s*y|redo)$/.test(t)) return { action: 'redo' };
+  if (/^(?:selectionne\s+tout|tout\s+selectionner|select\s+all)$/.test(t)) return { action: 'select_all' };
+  if (/^(?:enregistre\s+le\s+fichier|enregistre|sauvegarde|save\s+file|save)$/.test(t)) return { action: 'save_file' };
+  if (/^(?:appuie\s+sur\s+entree|press\s+enter|touche\s+entree)$/.test(t)) return { action: 'press_enter' };
+  if (/^(?:appuie\s+sur\s+echap|press\s+escape|touche\s+echap)$/.test(t)) return { action: 'press_escape' };
+
+  // --- Fenêtre active (après browser_close_tab) ---
+  if (/(?:ferme|close)\s+(?:la\s+|cette\s+|l')?(?:fenetre|application|app|window)/.test(t)) return { action: 'window_close' };
 
   // Rappels / minuteurs locaux
   const rem = parseReminderIntent(raw);
@@ -456,11 +496,22 @@ function parseAudioControlCommand(text) {
   if (openMatch) {
     const target = openMatch[1].trim();
     const appMap = [
+      { re: /^(edge|microsoft edge)$/, arg: 'edge' },
+      { re: /^(paint)$/, arg: 'paint' },
+      { re: /^(outil capture|snipping)$/, arg: 'snipping' },
+      { re: /^(telechargements|downloads)$/, arg: 'downloads' },
+      { re: /^(documents|mes documents|dossier documents)$/, arg: 'documents' },
+      { re: /^(dossier bureau|desktop folder)$/, arg: 'desktop_dir' },
+      { re: /^(parametres son|reglages son|sound settings)$/, arg: 'sound_settings' },
+      { re: /^(parametres affichage|reglages affichage|display settings)$/, arg: 'display_settings' },
+      { re: /^(parametres bluetooth|reglages bluetooth|bluetooth)$/, arg: 'bluetooth_settings' },
+      { re: /^(parametres wi fi|parametres wifi|reglages wifi|wi fi|wifi)$/, arg: 'wifi_settings' },
+      { re: /^(microsoft store|store)$/, arg: 'store' },
       { re: /^(calculatrice|calc|calculator)$/, arg: 'calc' },
       { re: /^(bloc notes|bloc-notes|notepad)$/, arg: 'notepad' },
       { re: /^(explorateur|fichiers|explorer|files)$/, arg: 'explorer' },
       { re: /^(terminal|powershell|console|invite)$/, arg: 'terminal' },
-      { re: /^(navigateur|browser|edge|chrome|web)$/, arg: 'browser' },
+      { re: /^(navigateur|browser|chrome|web)$/, arg: 'browser' },
       { re: /^(parametres|reglages|settings)$/, arg: 'settings' },
     ];
     for (const item of appMap) {

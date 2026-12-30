@@ -677,7 +677,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.4',
+    title: 'Orvion v2.8.5',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2550,6 +2550,8 @@ ipcMain.handle('agent-execute-step', async (_e, rawStep, approved = false) => {
   if (step.tool === 'windows_action') {
     if (step.args.action === 'standby_on') { openStandbyWindow(); return { ok: true, tool: step.tool, output: 'Mode Veille activé.' }; }
     if (step.args.action === 'standby_off') { closeStandbyWindow(); return { ok: true, tool: step.tool, output: 'Mode Veille fermé.' }; }
+    if (step.args.action === 'minority_on') { openMinorityWindow(); return { ok: true, tool: step.tool, output: 'Mode Minority Report activé.' }; }
+    if (step.args.action === 'minority_off') { closeMinorityWindow(); return { ok: true, tool: step.tool, output: 'Mode Minority Report fermé.' }; }
     try {
       const r = await fetch(`http://127.0.0.1:${port}/api/control/execute`, {
         method: 'POST',
@@ -2633,6 +2635,8 @@ ipcMain.handle('capture-primary-screen', async () => {
 ipcMain.handle('windows-control-action', async (_e, action, arg = '', confirmed = false) => {
   if (action === 'standby_on') return openStandbyWindow();
   if (action === 'standby_off') return closeStandbyWindow();
+  if (action === 'minority_on') return openMinorityWindow();
+  if (action === 'minority_off') return closeMinorityWindow();
   const port = (config && config.ports && config.ports.orvionSense) || 8790;
   try {
     const controller = new AbortController();
@@ -2788,6 +2792,14 @@ ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
   if (parsed.action === 'standby_off') {
     closeStandbyWindow();
     return { ok: true, matched: true, action: 'standby_off', message: 'Mode Veille fermé.' };
+  }
+  if (parsed.action === 'minority_on') {
+    openMinorityWindow();
+    return { ok: true, matched: true, action: 'minority_on', message: 'Mode gestuel Minority Report activé.' };
+  }
+  if (parsed.action === 'minority_off') {
+    closeMinorityWindow();
+    return { ok: true, matched: true, action: 'minority_off', message: 'Mode gestuel Minority Report fermé.' };
   }
   if (config && config.ui && config.ui.offlineStrict && (parsed.action === 'edge_search' || parsed.action === 'edge_open_url')) {
     return {

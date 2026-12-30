@@ -945,7 +945,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
         document.getElementById('chat-meta').textContent = 'Commande audio/PC exécutée';
         document.getElementById('btn-chat-send').disabled = false;
         document.getElementById('btn-chat-stop').classList.add('hidden');
-        if (document.getElementById('chat-auto-speak').checked && finalCmd && finalCmd.ok) {
+        if ((chatAv.liveMode || chatAv.wakeMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) && finalCmd && finalCmd.ok) {
           speakChatReply(replyMsg);
         }
         return;
@@ -2209,12 +2209,35 @@ document.querySelectorAll('#chat-audio-ctrl [data-win-act]').forEach((btn) => {
     const act = btn.dataset.winAct;
     const r = await window.iaLocale.windowsControlAction(act, '', false);
     if (r && r.ok) {
-      showChatGestureOsd(r.spoken_reply || r.message || act);
+      const msg = r.spoken_reply || r.message || act;
+      showChatGestureOsd(msg);
+      if (act === 'pc_status') {
+        appendMessageBubble('assistant', msg);
+        if (chatAv.liveMode || chatAv.wakeMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) {
+          speakChatReply(msg);
+        }
+      }
     } else {
       showToast((r && r.error) || 'Démarrez Orvion Sense pour piloter l’audio Windows.');
     }
   });
 });
+const voiceHelpBtn = document.getElementById('btn-chat-voice-help');
+if (voiceHelpBtn) {
+  voiceHelpBtn.addEventListener('click', () => {
+    const helpMd = [
+      '**Commandes vocales & écrites — PC, Windows & Edge**',
+      '- **Système** : *« État du PC »*, *« Recherche Windows »*, *« Paramètres rapides »*, *« Notifications Windows »*, *« Capture d\'écran »*, *« Historique presse-papiers »*, *« Panneau émojis »*',
+      '- **Fenêtres & Bureaux** : *« Vue des tâches »*, *« Nouveau bureau virtuel »*, *« Bureau suivant / précédent »*, *« Fenêtre à gauche / droite »*, *« Agrandis / Réduis la fenêtre »*, *« Affiche le bureau »*, *« Ferme la fenêtre »* *(confirmation)*',
+      '- **Apps & Dossiers** : *« Ouvre Calculatrice / Bloc-notes / Paint / Explorateur / Téléchargements / Documents / Terminal / Gestionnaire des tâches / Paramètres Son / Bluetooth / Wi-Fi / Microsoft Store »*',
+      '- **Édition & Clavier** : *« Copie »*, *« Colle »*, *« Coupe »*, *« Ctrl Z »*, *« Ctrl Y »*, *« Sélectionne tout »*, *« Sauvegarde »*, *« Appuie sur Entrée / Échap »*, *« Tape au clavier <texte> »*',
+      '- **Audio & Modes** : *« Monte / Baisse / Coupe le son »*, *« Pause / Lecture / Suivant / Précédent »*, *« Active le mode veille »*, *« Active Minority Report »*',
+      '- **Microsoft Edge** : *« Ouvre Edge »*, *« Cherche sur Edge <requête> »*, *« Va sur wikipedia / youtube / github »*, *« Nouvel onglet »*, *« Ferme l\'onglet »*, *« Onglet suivant / précédent »*, *« Page précédente / suivante »*, *« Actualise »*, *« Descends / Remonte »*, *« Lis la page dans Edge »*',
+      '- **Alimentation (confirmation obligatoire)** : *« Verrouille le PC »*, *« Mets le PC en veille »*, *« Redémarre le PC »*, *« Éteins le PC »* → répondez *« d\'accord »* / *« ok »* ou *« non »*.',
+    ].join('\n');
+    appendMessageBubble('assistant', helpMd);
+  });
+}
 function interruptLiveConversation() {
   if (activeStreamEl) {
     window.iaLocale.chatStreamAbort();

@@ -31,9 +31,18 @@ const ALLOWED_WINDOWS_ACTIONS = new Set([
   'browser_refresh', 'browser_scroll_down', 'browser_scroll_up',
   'browser_top', 'browser_bottom', 'browser_zoom_reset', 'browser_fullscreen',
   'browser_read_aloud', 'browser_find',
+  'pc_status', 'windows_search', 'quick_settings', 'notifications',
+  'screenshot_tool', 'clipboard_history', 'new_desktop',
+  'copy', 'paste', 'undo', 'redo', 'select_all', 'save_file', 'type_text',
+  'minority_on', 'minority_off',
 ]);
 
-const ALLOWED_AGENT_APPS = new Set(['explorer', 'notepad', 'calc', 'settings', 'browser', 'edge', 'terminal', 'taskmgr']);
+const ALLOWED_AGENT_APPS = new Set([
+  'explorer', 'notepad', 'calc', 'paint', 'snipping',
+  'downloads', 'documents', 'desktop_dir',
+  'settings', 'sound_settings', 'display_settings', 'bluetooth_settings', 'wifi_settings',
+  'store', 'browser', 'edge', 'terminal', 'taskmgr',
+]);
 
 function validateAgentStep(step) {
   if (!step || typeof step !== 'object') return { ok: false, error: 'Étape invalide.' };
@@ -72,6 +81,11 @@ function validateAgentStep(step) {
       const q = rawArg.slice(0, 200);
       if (!q) return { ok: false, error: 'edge_search : requête vide.' };
       return { ok: true, step: { tool, description: desc, risk: 'web', args: { action: act, arg: q } } };
+    }
+    if (act === 'type_text') {
+      const txt = rawArg.slice(0, 200);
+      if (!txt) return { ok: false, error: 'type_text : texte vide.' };
+      return { ok: true, step: { tool, description: desc, risk: 'windows', args: { action: act, arg: txt } } };
     }
     return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { action: act, arg: rawArg.toLowerCase() } } };
   }

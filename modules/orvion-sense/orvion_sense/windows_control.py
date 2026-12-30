@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Pilotage Windows & Microsoft Edge sécurisé par liste blanche (Win32 ctypes pur, aucune commande shell libre).
-Inclut les actions spatiales « Minority Report » (fenêtres, bureaux virtuels, zoom, pointeur/glisser)
-et les raccourcis navigateur Edge avec garde anti-fermeture accidentelle et anti-SSRF.
+Inclut les actions spatiales « Minority Report », les raccourcis navigateur Edge (anti-SSRF + garde de focus)
+et le contrôle complet du PC (système, édition clavier, alimentation avec confirmation obligatoire).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import unicodedata
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus, urlparse
@@ -25,9 +26,11 @@ _VK_VOLUME_UP = 0xAF
 _VK_MEDIA_NEXT = 0xB0
 _VK_MEDIA_PREV = 0xB1
 _VK_MEDIA_PLAY_PAUSE = 0xB3
+_VK_RETURN = 0x0D
 _VK_SHIFT = 0x10
 _VK_CONTROL = 0x11
 _VK_MENU = 0x12  # Alt
+_VK_ESCAPE = 0x1B
 _VK_TAB = 0x09
 _VK_PRIOR = 0x21  # PageUp
 _VK_NEXT = 0x22   # PageDown
@@ -38,18 +41,29 @@ _VK_UP = 0x26
 _VK_RIGHT = 0x27
 _VK_DOWN = 0x28
 _VK_0 = 0x30
+_VK_A = 0x41
+_VK_C = 0x43
 _VK_D = 0x44
 _VK_F = 0x46
 _VK_L = 0x4C
+_VK_N = 0x4E
+_VK_S = 0x53
 _VK_T = 0x54
 _VK_U = 0x55
+_VK_V = 0x56
 _VK_W = 0x57
+_VK_X = 0x58
+_VK_Y = 0x59
+_VK_Z = 0x5A
 _VK_LWIN = 0x5B
+_VK_F4 = 0x73
 _VK_F5 = 0x74
 _VK_F11 = 0x7A
 _VK_OEM_PLUS = 0xBB
 _VK_OEM_MINUS = 0xBD
+_VK_OEM_PERIOD = 0xBE
 _KEYEVENTF_KEYUP = 0x0002
+_KEYEVENTF_UNICODE = 0x0004
 
 # Constantes souris Win32
 _MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -71,6 +85,11 @@ def _find_edge_exe() -> list[str]:
         if p.exists():
             return [str(p)]
     return ["msedge.exe"]
+
+
+def _user_folder(name: str) -> str:
+    profile = os.environ.get("USERPROFILE") or str(Path.home())
+    return str(Path(profile) / name)
 
 
 POPULAR_SITES: dict[str, str] = {
@@ -165,6 +184,112 @@ def _focus_edge_window() -> bool:
     return True
 
 
+def _get_pc_status_summary() -> dict[str, Any]:
+    """Lit heure, RAM (GlobalMemoryStatusEx) et batterie (GetSystemPowerStatus) sans sous-processus."""
+    now = datetime.now()
+    time_str = now.strftime("%Hh%M")
+    parts = [f"Il est {time_str}."]
+    ram_info: dict[str, float] = {}
+    battery_info: dict[str, Any] = {}
+
+    if sys.platform == "win32":
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        class SYSTEM_POWER_STATUS(ctypes.Structure):
+            _fields_ = [
+                ("ACLineStatus", ctypes.c_byte),
+                ("BatteryFlag", ctypes.c_byte),
+                ("BatteryLifePercent", ctypes.c_byte),
+                ("SystemStatusFlag", ctypes.c_byte),
+                ("BatteryLifeTime", ctypes.c_ulong),
+                ("BatteryFullLifeTime", ctypes.c_ulong),
+            ]
+
+        try:
+            ms = MEMORYSTATUSEX()
+            ms.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                total_gb = round(ms.ullTotalPhys / (1024 ** 3), 1)
+                free_gb = round(ms.ullAvailPhys / (1024 ** 3), 1)
+                ram_info = {"total_gb": total_gb, "free_gb": free_gb, "load_pct": int(ms.dwMemoryLoad)}
+                parts.append(f"Mémoire vive : {free_gb} Go libres sur {total_gb} Go.")
+        except Exception:
+            pass
+
+        try:
+            ps = SYSTEM_POWER_STATUS()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(ps)):
+                pct = int(ps.BatteryLifePercent) & 0xFF
+                ac = int(ps.ACLineStatus) & 0xFF
+                bflag = int(ps.BatteryFlag) & 0xFF
+                if bflag == 128 or pct == 255:
+                    battery_info = {"present": False, "ac": ac == 1}
+                    if ac == 1:
+                        parts.append("PC branché sur secteur.")
+                else:
+                    battery_info = {"present": True, "percent": pct, "ac": ac == 1}
+                    state_txt = "en charge sur secteur" if ac == 1 else "sur batterie"
+                    parts.append(f"Batterie à {pct} %, {state_txt}.")
+        except Exception:
+            pass
+
+    spoken = " ".join(parts)
+    return {"spoken_reply": spoken, "time": time_str, "ram": ram_info, "battery": battery_info}
+
+
+def _send_unicode_text(text: str) -> None:
+    """Frappe du texte Unicode via SendInput sans modifier le presse-papiers (max 200 car.)."""
+    clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(text or ""))[:200]
+    if not clean or sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+
+    events: list[INPUT] = []
+    for ch in clean:
+        code = ord(ch)
+        if code > 0xFFFF:
+            continue
+        down = INPUT(type=1, u=_INPUT_UNION(ki=KEYBDINPUT(wVk=0, wScan=code, dwFlags=_KEYEVENTF_UNICODE, time=0, dwExtraInfo=None)))
+        up = INPUT(type=1, u=_INPUT_UNION(ki=KEYBDINPUT(wVk=0, wScan=code, dwFlags=_KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)))
+        events.extend([down, up])
+
+    if not events:
+        return
+    arr = (INPUT * len(events))(*events)
+    user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+
+
 def _spawn_detached(cmd: list[str]) -> None:
     subprocess.Popen(
         cmd,
@@ -182,7 +307,17 @@ ALLOWED_APPS: dict[str, tuple[str, list[str]]] = {
     "explorer": ("Explorateur Windows", ["explorer.exe"]),
     "notepad": ("Bloc-notes", ["notepad.exe"]),
     "calc": ("Calculatrice", ["calc.exe"]),
+    "paint": ("Paint", ["mspaint.exe"]),
+    "snipping": ("Outil Capture d'écran", ["explorer.exe", "ms-screenclip:"]),
+    "downloads": ("Dossier Téléchargements", ["explorer.exe", _user_folder("Downloads")]),
+    "documents": ("Dossier Documents", ["explorer.exe", _user_folder("Documents")]),
+    "desktop_dir": ("Dossier Bureau", ["explorer.exe", _user_folder("Desktop")]),
     "settings": ("Paramètres Windows", ["cmd.exe", "/c", "start", "", "ms-settings:"]),
+    "sound_settings": ("Paramètres Son", ["explorer.exe", "ms-settings:sound"]),
+    "display_settings": ("Paramètres Affichage", ["explorer.exe", "ms-settings:display"]),
+    "bluetooth_settings": ("Paramètres Bluetooth", ["explorer.exe", "ms-settings:bluetooth"]),
+    "wifi_settings": ("Paramètres Wi-Fi", ["explorer.exe", "ms-settings:network-wifi"]),
+    "store": ("Microsoft Store", ["explorer.exe", "ms-windows-store:"]),
     "browser": ("Navigateur par défaut", ["cmd.exe", "/c", "start", "", "https://www.duckduckgo.com"]),
     "edge": ("Microsoft Edge", _find_edge_exe()),
     "terminal": ("Terminal Windows", ["cmd.exe", "/c", "start", "", "wt.exe"]),
@@ -221,12 +356,41 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
     "snap_right": {"label": "Ancrer la fenêtre à droite (Win+→)", "requires_confirmation": False},
     "window_maximize": {"label": "Agrandir la fenêtre (Win+↑)", "requires_confirmation": False},
     "window_minimize": {"label": "Réduire la fenêtre (Win+↓)", "requires_confirmation": False},
+    "window_close": {"label": "Fermer la fenêtre active (Alt+F4)", "requires_confirmation": True},
     "desktop_next": {"label": "Bureau virtuel suivant (Ctrl+Win+→)", "requires_confirmation": False},
     "desktop_prev": {"label": "Bureau virtuel précédent (Ctrl+Win+←)", "requires_confirmation": False},
+    "new_desktop": {"label": "Nouveau bureau virtuel (Ctrl+Win+D)", "requires_confirmation": False},
+    "close_desktop": {"label": "Fermer le bureau virtuel actif (Ctrl+Win+F4)", "requires_confirmation": True},
     "zoom_in": {"label": "Zoom avant (Ctrl++)", "requires_confirmation": False},
     "zoom_out": {"label": "Zoom arrière (Ctrl+-)", "requires_confirmation": False},
     "show_desktop": {"label": "Afficher le bureau (Win+D)", "requires_confirmation": False},
+    # Alimentation & sécurité (confirmation obligatoire)
     "lock_screen": {"label": "Verrouiller l'écran Windows", "requires_confirmation": True},
+    "sleep_pc": {"label": "Mettre le PC en veille Windows", "requires_confirmation": True},
+    "restart_pc": {"label": "Redémarrer l'ordinateur", "requires_confirmation": True},
+    "shutdown_pc": {"label": "Éteindre l'ordinateur", "requires_confirmation": True},
+    # Système & raccourcis Windows
+    "pc_status": {"label": "État du PC (heure, RAM, batterie)", "requires_confirmation": False},
+    "windows_search": {"label": "Recherche Windows (Win+S)", "requires_confirmation": False},
+    "quick_settings": {"label": "Paramètres rapides Windows (Win+A)", "requires_confirmation": False},
+    "notifications": {"label": "Centre de notifications (Win+N)", "requires_confirmation": False},
+    "screenshot_tool": {"label": "Outil Capture d'écran (Win+Shift+S)", "requires_confirmation": False},
+    "clipboard_history": {"label": "Historique du presse-papiers (Win+V)", "requires_confirmation": False},
+    "emoji_panel": {"label": "Panneau d'émojis (Win+.)", "requires_confirmation": False},
+    "minority_on": {"label": "Activer le mode gestuel Minority Report", "requires_confirmation": False},
+    "minority_off": {"label": "Fermer le mode gestuel Minority Report", "requires_confirmation": False},
+    # Édition & clavier actif
+    "copy": {"label": "Copier (Ctrl+C)", "requires_confirmation": False},
+    "paste": {"label": "Coller (Ctrl+V)", "requires_confirmation": False},
+    "cut": {"label": "Couper (Ctrl+X)", "requires_confirmation": False},
+    "undo": {"label": "Annuler (Ctrl+Z)", "requires_confirmation": False},
+    "redo": {"label": "Rétablir (Ctrl+Y)", "requires_confirmation": False},
+    "select_all": {"label": "Tout sélectionner (Ctrl+A)", "requires_confirmation": False},
+    "save_file": {"label": "Enregistrer (Ctrl+S)", "requires_confirmation": False},
+    "press_enter": {"label": "Appuyer sur Entrée", "requires_confirmation": False},
+    "press_escape": {"label": "Appuyer sur Échap", "requires_confirmation": False},
+    "type_text": {"label": "Saisir du texte au clavier", "requires_confirmation": False},
+    # Applications & modes Orvion
     "open_app": {"label": "Ouvrir une application autorisée", "requires_confirmation": False},
     "screen_vision": {"label": "Capturer et analyser l'écran", "requires_confirmation": False},
     "standby_on": {"label": "Activer le mode veille plein écran", "requires_confirmation": False},
@@ -267,11 +431,26 @@ def list_actions() -> list[dict[str, Any]]:
 
 
 def parse_voice_command(text: str) -> dict[str, Any] | None:
-    """Détecte instantanément une commande Edge, Windows ou écran/veille en FR ou EN."""
+    """Détecte instantanément une commande PC, Windows, Edge ou écran/veille en FR ou EN."""
     raw = (text or "").strip()
     t = _normalize(raw)
     if not t:
         return None
+
+    # --- Alimentation PC (PRIORITAIRE avant standby_on pour éviter toute confusion) ---
+    if re.search(r"(mets|passe)\s+(le\s+pc|l'ordinateur|windows|mon\s+pc)\s+en\s+veille|\bveille\s+windows\b|\bsleep\s+(pc|computer|windows)\b", t):
+        return {"action": "sleep_pc", "arg": ""}
+    if re.search(r"\b(redemarre|reboot|restart)\s+(le\s+pc|l'ordinateur|mon\s+pc|windows|pc|computer)\b", t):
+        return {"action": "restart_pc", "arg": ""}
+    if re.search(r"\b(eteins|shut\s*down|arrete)\s+(le\s+pc|l'ordinateur|mon\s+pc|pc|computer)\b", t):
+        return {"action": "shutdown_pc", "arg": ""}
+
+    # --- Frappe clavier explicite (ne capture JAMAIS "écris-moi un poème") ---
+    m_type = re.search(r"^(?:tape|saisis|ecris)\s+au\s+clavier\s+(.+)$", raw, flags=re.IGNORECASE)
+    if not m_type:
+        m_type = re.search(r"^type\s+text\s+(.+)$", raw, flags=re.IGNORECASE)
+    if m_type and m_type.group(1).strip():
+        return {"action": "type_text", "arg": m_type.group(1).strip()[:200]}
 
     # --- Commandes Microsoft Edge spécifiques (avant les commandes génériques) ---
     m_search = re.search(
@@ -338,13 +517,63 @@ def parse_voice_command(text: str) -> dict[str, Any] | None:
     if re.search(r"^(?:ouvre|lance|demarre|active|open|launch|focus)\s+(?:microsoft\s+)?edge$", t):
         return {"action": "edge_open", "arg": ""}
 
+    # --- État du PC & raccourcis Windows ---
+    if re.search(r"(etat\s+du\s+pc|ressources\s+du\s+pc|quelle\s+heure|heure\s+est[\s-]?il|niveau\s+de\s+batterie|batterie|pc\s+status|battery\s+level)", t):
+        return {"action": "pc_status", "arg": ""}
+    if re.search(r"(recherche\s+windows|windows\s+search|ouvre\s+la\s+recherche)", t):
+        return {"action": "windows_search", "arg": ""}
+    if re.search(r"(parametres\s+rapides|reglages\s+rapides|quick\s+settings)", t):
+        return {"action": "quick_settings", "arg": ""}
+    if re.search(r"(notifications\s+windows|centre\s+de\s+notifications|ouvre\s+les\s+notifications|show\s+notifications)", t):
+        return {"action": "notifications", "arg": ""}
+    if re.search(r"(capture\s+d'ecran|outil\s+capture|screenshot|snipping)", t):
+        return {"action": "screenshot_tool", "arg": ""}
+    if re.search(r"(historique\s+(?:du\s+)?presse[\s-]?papiers|clipboard\s+history)", t):
+        return {"action": "clipboard_history", "arg": ""}
+    if re.search(r"(panneau\s+(?:d')?emojis|emoji\s+panel|ouvre\s+les\s+emojis)", t):
+        return {"action": "emoji_panel", "arg": ""}
+    if re.search(r"(nouveau\s+bureau(?:\s+virtuel)?|new\s+desktop)", t):
+        return {"action": "new_desktop", "arg": ""}
+    if re.search(r"(ferme\s+(?:le\s+|ce\s+)?bureau(?:\s+virtuel)?|close\s+desktop)", t):
+        return {"action": "close_desktop", "arg": ""}
+
+    # --- Mode gestuel Minority Report / AirControl ---
+    if re.search(r"(quitte|ferme|desactive|arrete|close|stop)\s+(?:le\s+mode\s+)?(minority\s+report|aircontrol)", t):
+        return {"action": "minority_off", "arg": ""}
+    if re.search(r"(active|lance|ouvre|demarre|open|start)\s+(?:le\s+mode\s+)?(minority\s+report|aircontrol)", t):
+        return {"action": "minority_on", "arg": ""}
+
+    # --- Édition & clavier actif ---
+    if re.search(r"^(copie|copier|copy)(\s+ca|\s+le\s+texte)?$", t):
+        return {"action": "copy", "arg": ""}
+    if re.search(r"^(colle|coller|paste)(\s+ca|\s+le\s+texte)?$", t):
+        return {"action": "paste", "arg": ""}
+    if re.search(r"^(coupe\s+le\s+texte|couper|cut\s+text|cut)$", t):
+        return {"action": "cut", "arg": ""}
+    if re.search(r"^(annule\s+la\s+derniere\s+action|ctrl\s*z|undo)$", t):
+        return {"action": "undo", "arg": ""}
+    if re.search(r"^(retablis|retablir|ctrl\s*y|redo)$", t):
+        return {"action": "redo", "arg": ""}
+    if re.search(r"^(selectionne\s+tout|tout\s+selectionner|select\s+all)$", t):
+        return {"action": "select_all", "arg": ""}
+    if re.search(r"^(enregistre\s+le\s+fichier|enregistre|sauvegarde|save\s+file|save)$", t):
+        return {"action": "save_file", "arg": ""}
+    if re.search(r"^(appuie\s+sur\s+entree|press\s+enter|touche\s+entree)$", t):
+        return {"action": "press_enter", "arg": ""}
+    if re.search(r"^(appuie\s+sur\s+echap|press\s+escape|touche\s+echap)$", t):
+        return {"action": "press_escape", "arg": ""}
+
+    # --- Fenêtre active (après browser_close_tab) ---
+    if re.search(r"(ferme|close)\s+(?:la\s+|cette\s+|l')?(?:fenetre|application|app|window)", t):
+        return {"action": "window_close", "arg": ""}
+
     # Vision d'écran
     if re.search(r"(regarde|analyse|decris|lis|explique).*(mon ecran|l'ecran|ce qu'il y a a l'ecran|my screen|this screen)", t):
         return {"action": "screen_vision", "arg": ""}
     if re.search(r"^(look at|analyze|describe|read)\s+(my\s+)?screen", t):
         return {"action": "screen_vision", "arg": ""}
 
-    # Mode veille
+    # Mode veille plein écran Orvion
     if re.search(r"(quitte|sors|desactive|arrete|ferme).*(veille|standby)", t) or re.search(r"(exit|stop|close|leave)\s+standby", t):
         return {"action": "standby_off", "arg": ""}
     if re.search(r"(active|lance|passe en|mets|ouvre)\s+(le\s+|la\s+)?(mode\s+)?(veille|standby)", t) or re.search(r"^(mode veille|veille ecran|standby mode|enter standby)", t):
@@ -390,9 +619,19 @@ def parse_voice_command(text: str) -> dict[str, Any] | None:
     if re.search(r"(verrouille|lock).*(ecran|pc|ordinateur|session|windows|screen)", t) or t in {"verrouille", "lock screen", "lock pc"}:
         return {"action": "lock_screen", "arg": ""}
 
-    # Ouverture d'applications autorisées
+    # Ouverture d'applications & dossiers autorisés
     app_patterns = [
         ("edge", r"\bedge\b"),
+        ("paint", r"\bpaint\b"),
+        ("snipping", r"(outil\s+capture|snipping)"),
+        ("downloads", r"(telechargements|downloads)"),
+        ("documents", r"(mes\s+documents|dossier\s+documents|\bdocuments\b)"),
+        ("desktop_dir", r"(dossier\s+bureau|desktop\s+folder)"),
+        ("sound_settings", r"(parametres\s+son|reglages\s+son|sound\s+settings)"),
+        ("display_settings", r"(parametres\s+affichage|reglages\s+affichage|display\s+settings)"),
+        ("bluetooth_settings", r"(parametres\s+bluetooth|reglages\s+bluetooth|\bbluetooth\b)"),
+        ("wifi_settings", r"(parametres\s+wi[\s-]?fi|reglages\s+wi[\s-]?fi|\bwi[\s-]?fi\b)"),
+        ("store", r"(microsoft\s+store|\bstore\b)"),
         ("explorer", r"(explorateur|fichiers|explorer|file explorer)"),
         ("notepad", r"(bloc.?notes|notepad)"),
         ("calc", r"(calculatrice|calculette|calculator|calc)"),
@@ -525,12 +764,20 @@ def execute_action(
     confirmed: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Exécute une action Windows ou Microsoft Edge strictement whitelisted."""
+    """Exécute une action PC, Windows ou Microsoft Edge strictement whitelisted."""
     act = str(action or "").strip()
     if act not in ACTION_SPECS:
         raise ValueError(f"Action non autorisée : {act}")
 
     spec = ACTION_SPECS[act]
+    confirm_prompts = {
+        "lock_screen": "Confirme par d'accord ou ok que tu veux bien verrouiller l'écran Windows.",
+        "sleep_pc": "Confirme par d'accord ou ok que tu veux bien mettre le PC en veille Windows.",
+        "restart_pc": "Confirme par d'accord ou ok que tu veux bien redémarrer l'ordinateur.",
+        "shutdown_pc": "Confirme par d'accord ou ok que tu veux bien éteindre l'ordinateur.",
+        "window_close": "Confirme par d'accord ou ok que tu veux bien fermer la fenêtre active.",
+        "close_desktop": "Confirme par d'accord ou ok que tu veux bien fermer le bureau virtuel actif.",
+    }
     if spec["requires_confirmation"] and not confirmed:
         return {
             "ok": False,
@@ -538,8 +785,35 @@ def execute_action(
             "needs_confirmation": True,
             "action": act,
             "arg": arg,
-            "spoken_reply": "Confirme que tu veux bien verrouiller l'écran Windows.",
+            "spoken_reply": confirm_prompts.get(act, f"Confirme {spec['label']}."),
             "message": f"Confirmation requise pour : {spec['label']}.",
+        }
+
+    if act == "pc_status":
+        info = _get_pc_status_summary()
+        return {
+            "ok": True,
+            "executed": True,
+            "action": act,
+            "arg": "",
+            "status": info,
+            "spoken_reply": info["spoken_reply"],
+            "message": info["spoken_reply"],
+        }
+
+    if act == "type_text":
+        txt = str(arg or "").strip()[:200]
+        if not txt:
+            raise ValueError("Texte clavier vide.")
+        if not dry_run and sys.platform == "win32":
+            _send_unicode_text(txt)
+        return {
+            "ok": True,
+            "executed": True,
+            "action": act,
+            "arg": txt,
+            "spoken_reply": "Texte saisi au clavier.",
+            "message": f"Saisi au clavier : {txt[:60]}",
         }
 
     if act == "open_app":
@@ -659,11 +933,13 @@ def execute_action(
             elif act == "browser_find":
                 _combo_vk(_VK_CONTROL, _VK_F)
 
-    if act in {"screen_vision", "standby_on", "standby_off"}:
+    if act in {"screen_vision", "standby_on", "standby_off", "minority_on", "minority_off"}:
         replies = {
             "screen_vision": "J'analyse ton écran.",
             "standby_on": "Passage en mode veille plein écran.",
             "standby_off": "Retour au bureau.",
+            "minority_on": "Mode gestuel Minority Report activé.",
+            "minority_off": "Mode gestuel Minority Report fermé.",
         }
         return {
             "ok": True,
@@ -700,20 +976,64 @@ def execute_action(
             _combo_vk(_VK_LWIN, _VK_UP)
         elif act == "window_minimize":
             _combo_vk(_VK_LWIN, _VK_DOWN)
+        elif act == "window_close":
+            _combo_vk(_VK_MENU, _VK_F4)
         elif act == "desktop_next":
             _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_RIGHT)
         elif act == "desktop_prev":
             _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_LEFT)
+        elif act == "new_desktop":
+            _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_D)
+        elif act == "close_desktop":
+            _combo_vk(_VK_CONTROL, _VK_LWIN, _VK_F4)
         elif act == "zoom_in":
             _combo_vk(_VK_CONTROL, _VK_OEM_PLUS)
         elif act == "zoom_out":
             _combo_vk(_VK_CONTROL, _VK_OEM_MINUS)
         elif act == "show_desktop":
             _combo_vk(_VK_LWIN, _VK_D)
+        elif act == "windows_search":
+            _combo_vk(_VK_LWIN, _VK_S)
+        elif act == "quick_settings":
+            _combo_vk(_VK_LWIN, _VK_A)
+        elif act == "notifications":
+            _combo_vk(_VK_LWIN, _VK_N)
+        elif act == "screenshot_tool":
+            _combo_vk(_VK_LWIN, _VK_SHIFT, _VK_S)
+        elif act == "clipboard_history":
+            _combo_vk(_VK_LWIN, _VK_V)
+        elif act == "emoji_panel":
+            _combo_vk(_VK_LWIN, _VK_OEM_PERIOD)
+        elif act == "copy":
+            _combo_vk(_VK_CONTROL, _VK_C)
+        elif act == "paste":
+            _combo_vk(_VK_CONTROL, _VK_V)
+        elif act == "cut":
+            _combo_vk(_VK_CONTROL, _VK_X)
+        elif act == "undo":
+            _combo_vk(_VK_CONTROL, _VK_Z)
+        elif act == "redo":
+            _combo_vk(_VK_CONTROL, _VK_Y)
+        elif act == "select_all":
+            _combo_vk(_VK_CONTROL, _VK_A)
+        elif act == "save_file":
+            _combo_vk(_VK_CONTROL, _VK_S)
+        elif act == "press_enter":
+            _tap_vk(_VK_RETURN, times=1)
+        elif act == "press_escape":
+            _tap_vk(_VK_ESCAPE, times=1)
         elif act == "lock_screen":
             import ctypes
 
             ctypes.windll.user32.LockWorkStation()
+        elif act == "sleep_pc":
+            import ctypes
+
+            ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+        elif act == "restart_pc":
+            _spawn_detached(["shutdown.exe", "/r", "/t", "5"])
+        elif act == "shutdown_pc":
+            _spawn_detached(["shutdown.exe", "/s", "/t", "5"])
 
     spoken_map = {
         "volume_up": "Volume augmenté.",
@@ -728,12 +1048,33 @@ def execute_action(
         "snap_right": "Fenêtre ancrée à droite.",
         "window_maximize": "Fenêtre agrandie.",
         "window_minimize": "Fenêtre réduite.",
+        "window_close": "Fenêtre fermée.",
         "desktop_next": "Bureau suivant.",
         "desktop_prev": "Bureau précédent.",
+        "new_desktop": "Nouveau bureau virtuel créé.",
+        "close_desktop": "Bureau virtuel fermé.",
         "zoom_in": "Zoom avant.",
         "zoom_out": "Zoom arrière.",
         "show_desktop": "Bureau affiché.",
+        "windows_search": "Recherche Windows ouverte.",
+        "quick_settings": "Paramètres rapides ouverts.",
+        "notifications": "Notifications ouvertes.",
+        "screenshot_tool": "Outil Capture d'écran ouvert.",
+        "clipboard_history": "Historique du presse-papiers ouvert.",
+        "emoji_panel": "Panneau d'émojis ouvert.",
+        "copy": "Copié.",
+        "paste": "Collé.",
+        "cut": "Coupé.",
+        "undo": "Action annulée.",
+        "redo": "Action rétablie.",
+        "select_all": "Tout sélectionné.",
+        "save_file": "Enregistré.",
+        "press_enter": "Entrée.",
+        "press_escape": "Échap.",
         "lock_screen": "Écran verrouillé.",
+        "sleep_pc": "Mise en veille Windows.",
+        "restart_pc": "Redémarrage programmé dans 5 secondes.",
+        "shutdown_pc": "Arrêt programmé dans 5 secondes.",
         "browser_new_tab": "Nouvel onglet ouvert.",
         "browser_close_tab": "Onglet fermé.",
         "browser_reopen_tab": "Onglet rouvert.",

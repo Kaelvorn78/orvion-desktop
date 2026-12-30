@@ -680,3 +680,46 @@ def test_edge_voice_and_gesture_control() -> None:
     ctrl6.update([pl0, pr0], mode="edge", now=6.0)
     r_re = ctrl6.update([pl1, pr1], mode="edge", now=6.12)
     assert any(a["action"] == "browser_reopen_tab" for a in r_re["actions"])
+
+
+def test_pc_windows_voice_control_and_power_guards() -> None:
+    from orvion_sense.windows_control import execute_action, parse_voice_command
+
+    # 1. Distinction stricte sleep_pc vs standby_on + autres commandes PC
+    assert parse_voice_command("Mets le PC en veille")["action"] == "sleep_pc"
+    assert parse_voice_command("Active le mode veille")["action"] == "standby_on"
+    assert parse_voice_command("Redémarre l'ordinateur")["action"] == "restart_pc"
+    assert parse_voice_command("Éteins le PC")["action"] == "shutdown_pc"
+    assert parse_voice_command("Ferme la fenêtre")["action"] == "window_close"
+    assert parse_voice_command("État du PC")["action"] == "pc_status"
+    assert parse_voice_command("Recherche Windows")["action"] == "windows_search"
+    assert parse_voice_command("Paramètres rapides")["action"] == "quick_settings"
+    assert parse_voice_command("Capture d'écran")["action"] == "screenshot_tool"
+    assert parse_voice_command("Historique presse-papiers")["action"] == "clipboard_history"
+    assert parse_voice_command("Nouveau bureau virtuel")["action"] == "new_desktop"
+    assert parse_voice_command("Ferme le bureau virtuel")["action"] == "close_desktop"
+    assert parse_voice_command("Active Minority Report")["action"] == "minority_on"
+    assert parse_voice_command("Copie")["action"] == "copy"
+    assert parse_voice_command("Colle")["action"] == "paste"
+    assert parse_voice_command("Ctrl Z")["action"] == "undo"
+    assert parse_voice_command("Sauvegarde")["action"] == "save_file"
+    tt = parse_voice_command("Tape au clavier bonjour")
+    assert tt["action"] == "type_text" and tt["arg"] == "bonjour"
+    assert parse_voice_command("Ouvre Téléchargements") == {"action": "open_app", "arg": "downloads"}
+    assert parse_voice_command("Ouvre Paint") == {"action": "open_app", "arg": "paint"}
+    assert parse_voice_command("Ouvre paramètres Bluetooth") == {"action": "open_app", "arg": "bluetooth_settings"}
+
+    # Ne doit jamais intercepter une demande LLM normale
+    assert parse_voice_command("Écris-moi un poème") is None
+
+    # 2. Confirmation obligatoire sans confirmed=True pour actions sensibles
+    for act in ["sleep_pc", "restart_pc", "shutdown_pc", "window_close", "close_desktop"]:
+        res = execute_action(act, confirmed=False, dry_run=True)
+        assert res["ok"] is False and res["needs_confirmation"] is True
+        res_ok = execute_action(act, confirmed=True, dry_run=True)
+        assert res_ok["ok"] is True
+
+    # 3. pc_status renvoie un résumé parlé non vide
+    st = execute_action("pc_status", dry_run=True)
+    assert st["ok"] is True and bool(st["spoken_reply"])
+    assert execute_action("type_text", arg="Bonjour Orvion", dry_run=True)["ok"] is True

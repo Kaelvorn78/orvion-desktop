@@ -37,7 +37,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.8\.4/);
+    await expect(page).toHaveTitle(/Orvion v2\.8\.5/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
@@ -84,6 +84,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#chat-av-panel')).toBeVisible();
     await expect(page.locator('#chat-mic-select')).toBeVisible();
     await expect(page.locator('#chat-gesture-target')).toBeVisible();
+    await expect(page.locator('#btn-chat-voice-help')).toBeVisible();
     await expect(page.locator('#chat-audio-ctrl')).toBeVisible();
     await expect(page.locator('#btn-chat-cam')).toBeVisible();
     await expect(page.locator('#btn-chat-face-id')).toBeVisible();

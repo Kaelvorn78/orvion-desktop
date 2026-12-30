@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.8.4</title>
+<title>Guide d'utilisation — Orvion v2.8.5</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -286,6 +286,7 @@ $html = @"
   <li><strong>Reconnaissance vocale haute précision (v2.8.2)</strong> : capture WAV 16 kHz mono sans coupure avec tampon <strong>pre-roll 450 ms</strong> et VAD adaptatif (Chat IA, Direct, <em>Dis « Orvion »</em>, Mode Veille et Mini-barre), <strong>Whisper Small</strong> multithreadé CPU (0 Mo VRAM) préchargé par défaut, <em>beam search</em> réglable, <em>hotwords</em> personnalisés, prétraitement audio (passe-haut + normalisation), filtre anti-hallucinations, détection floue du mot d'activation et sélecteur de microphone.</li>
   <li><strong>Validation vocale « d'accord » / « ok » &amp; Gestes haute précision (v2.8.3)</strong> : répondez ou dites <em>« d'accord »</em>, <em>« ok »</em>, <em>« oui »</em> pour valider une action de l'agent ou une confirmation Web, <em>« ignore »</em> / <em>« non »</em> pour passer/annuler, ou <em>« synthétise »</em> ; moteur gestuel amélioré avec filtre <strong>1€</strong>, hystérésis de pincement, pose <strong>👍 Pouce levé</strong>, réticule &amp; arc de progression HUD, sensibilité réglable, sélecteur caméra, et détection optique adaptative monotone.</li>
   <li><strong>Pilotage Microsoft Edge à la voix et aux gestes (v2.8.4)</strong> : commandes vocales complètes (<em>« Ouvre Edge »</em>, <em>« Cherche sur Edge … »</em>, <em>« Va sur wikipedia »</em>, <em>« Nouvel onglet »</em>, <em>« Ferme l'onglet »</em>, <em>« Page précédente »</em>, <em>« Actualise la page »</em>, <em>« Descends »</em>, <em>« Lis la page dans Edge »</em>), anti-SSRF et garde anti-fermeture accidentelle, plus mode dédié <strong>🌐 Navigateur Edge</strong> dans <em>Orvion AirControl</em> (<code>Ctrl+Shift+M</code>) et cible gestes webcam dans le Chat IA.</li>
+  <li><strong>Pilotage complet PC &amp; Windows à la voix (v2.8.5)</strong> : état PC (heure, RAM, batterie via Win32), raccourcis système (recherche, paramètres rapides, notifications, capture d'écran, presse-papiers, émojis, bureaux virtuels), édition clavier (<em>copie</em>, <em>colle</em>, <em>annule</em>, <em>enregistre</em>, <em>« Tape au clavier … »</em>), ouverture d'apps/dossiers/paramètres (Paint, Téléchargements, Documents, Son, Affichage, Bluetooth, Wi-Fi, Store), mode <em>AirControl</em>, et confirmation vocale obligatoire (<em>« d'accord » / « ok »</em>) pour <em>veille PC</em>, <em>redémarrer</em>, <em>éteindre</em>, <em>fermer fenêtre</em> et <em>fermer bureau virtuel</em>.</li>
 </ul>
 
 <h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>
@@ -323,7 +324,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.8.4.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.8.5.exe</pre>
 
 </body>
 </html>
