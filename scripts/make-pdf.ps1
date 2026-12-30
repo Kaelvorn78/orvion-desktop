@@ -23,7 +23,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v2.8.1</title>
+<title>Guide d'utilisation — Orvion v2.8.2</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -283,6 +283,7 @@ $html = @"
   <li><strong>Mode Minority Report — Orvion AirControl (v2.7.0, <code>Ctrl+Shift+M</code>)</strong> : suivi de main 21 points 3D (MediaPipe Apache-2.0, CPU, 0 Mo VRAM, 2 mains) avec curseur air mouse, pincement clic/glisser, clic droit, défilement 2 doigts, vue des tâches 3 doigts, ancrage fenêtre au poing, bureaux virtuels, zoom 2 mains et arrêt d'urgence <code>Échap</code>.</li>
   <li><strong>Agent supervisé, Lecteur Web autorisé &amp; Reconnaissance faciale (v2.8.0)</strong> : nouvel onglet <em>Agent, Web &amp; Visages</em> — planification d'actions Web/Windows avec validation humaine obligatoire à chaque étape, lecture/résumé/audio de pages web (anti-SSRF + autorisation par domaine) et reconnaissance de visages 478 points 100 % locale sans photo enregistrée.</li>
   <li><strong>Agent, Web &amp; Visages intégrés au Chat IA (v2.8.1)</strong> : commandes <code>/agent &lt;objectif&gt;</code>, <code>/web &lt;url&gt;</code> et bascule <strong>🤖 Mode Agent</strong> directement dans le fil de discussion (cartes d'étapes avec validation explicite et synthèse), plus reconnaissance faciale automatique/à la demande (<em>« Qui suis-je ? »</em>, badge interlocuteur et bascule d'espace).</li>
+  <li><strong>Reconnaissance vocale haute précision (v2.8.2)</strong> : capture WAV 16 kHz mono sans coupure avec tampon <strong>pre-roll 450 ms</strong> et VAD adaptatif (Chat IA, Direct, <em>Dis « Orvion »</em>, Mode Veille et Mini-barre), <strong>Whisper Small</strong> multithreadé CPU (0 Mo VRAM) préchargé par défaut, <em>beam search</em> réglable, <em>hotwords</em> personnalisés, prétraitement audio (passe-haut + normalisation), filtre anti-hallucinations, détection floue du mot d'activation et sélecteur de microphone.</li>
 </ul>
 
 <h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>
@@ -320,7 +321,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-2.8.1.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-2.8.2.exe</pre>
 
 </body>
 </html>

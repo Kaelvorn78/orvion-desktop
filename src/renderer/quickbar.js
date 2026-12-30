@@ -12,6 +12,8 @@
   let lastReply = '';
   let recorder = null;
   let recChunks = [];
+  let manualCapture = null;
+  let activeMicStream = null;
   let busy = false;
 
   async function refreshClipboard() {
@@ -89,46 +91,85 @@
     };
   });
 
+  async function sendAudioForDictation(blob, filename) {
+    statusEl.textContent = 'Transcription locale (Whisper)…';
+    try {
+      const cfg = await api.getConfig();
+      const port = (cfg && cfg.ports && cfg.ports.orvionSense) || 8790;
+      const fd = new FormData();
+      fd.append('file', blob, filename);
+      const resp = await fetch(`http://127.0.0.1:${port}/api/asr`, { method: 'POST', body: fd });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (data.text) {
+        promptEl.value = data.text;
+        await runPrompt(data.text);
+      } else {
+        statusEl.textContent = 'Aucun texte détecté.';
+      }
+    } catch (err) {
+      statusEl.textContent = `Dictée indisponible (démarrez Orvion Sense) : ${err.message}`;
+    }
+  }
+
   micBtn.onclick = async () => {
+    if (manualCapture && manualCapture.isManualRecording()) {
+      const out = manualCapture.stopManual();
+      manualCapture.stop();
+      manualCapture = null;
+      micBtn.textContent = '🎙 Dictée';
+      micBtn.classList.remove('recording');
+      if (activeMicStream) {
+        activeMicStream.getTracks().forEach((t) => t.stop());
+        activeMicStream = null;
+      }
+      if (out && out.blob && out.blob.size > 1000) {
+        await sendAudioForDictation(out.blob, 'dictation.wav');
+      } else {
+        statusEl.textContent = 'Audio trop court.';
+      }
+      return;
+    }
     if (recorder && recorder.state === 'recording') {
       recorder.stop();
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recChunks = [];
-      recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) recChunks.push(ev.data);
-      };
-      recorder.onstop = async () => {
-        micBtn.textContent = '🎙 Dictée';
-        micBtn.classList.remove('recording');
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
-        statusEl.textContent = 'Transcription locale (Whisper)…';
-        try {
-          const cfg = await api.getConfig();
-          const port = (cfg && cfg.ports && cfg.ports.orvionSense) || 8790;
-          const fd = new FormData();
-          fd.append('file', blob, 'dictation.webm');
-          const resp = await fetch(`http://127.0.0.1:${port}/api/asr`, { method: 'POST', body: fd });
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          const data = await resp.json();
-          if (data.text) {
-            promptEl.value = data.text;
-            await runPrompt(data.text);
-          } else {
-            statusEl.textContent = 'Aucun texte détecté.';
-          }
-        } catch (err) {
-          statusEl.textContent = `Dictée indisponible (démarrez Orvion Sense) : ${err.message}`;
-        }
-      };
-      recorder.start();
+      const cfg = await api.getConfig();
+      const micId = (cfg && cfg.voice && cfg.voice.micDeviceId) || '';
+      const vadSens = (cfg && cfg.voice && cfg.voice.vadSensitivity) || 'normal';
+      const stream = window.OrvionAudioCapture
+        ? await window.OrvionAudioCapture.openMicStream(micId)
+        : await navigator.mediaDevices.getUserMedia({ audio: true });
+      activeMicStream = stream;
+      if (window.OrvionAudioCapture) {
+        const cap = window.OrvionAudioCapture.createAdaptiveRecorder({
+          stream,
+          sensitivity: vadSens,
+          preRollMs: 450,
+          autoVad: false,
+        });
+        cap.startManual();
+        manualCapture = cap;
+      } else {
+        recChunks = [];
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) recChunks.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          micBtn.textContent = '🎙 Dictée';
+          micBtn.classList.remove('recording');
+          stream.getTracks().forEach((t) => t.stop());
+          activeMicStream = null;
+          const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
+          await sendAudioForDictation(blob, 'dictation.webm');
+        };
+        recorder.start();
+      }
       micBtn.textContent = '⏹ Stop';
       micBtn.classList.add('recording');
-      statusEl.textContent = 'Écoute en cours…';
+      statusEl.textContent = 'Écoute WAV 16 kHz…';
     } catch (err) {
       statusEl.textContent = `Micro indisponible : ${err.message}`;
     }

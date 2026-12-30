@@ -271,10 +271,14 @@ async function main() {
     assert.strictEqual(parseAudioControlCommand('Quel est mon agenda du jour ?').action, 'calendar_today');
     assert.strictEqual(parseAudioControlCommand('Explique-moi les promesses JavaScript'), null);
 
-    // 14. Wake-word matcher with phonetic variants
+    // 14. Wake-word matcher with phonetic & fuzzy variants
     assert.deepStrictEqual(matchWakeWord('Orvion.'), { triggered: true, command: '' });
     assert.deepStrictEqual(matchWakeWord('Salut Orion, monte le son'), { triggered: true, command: 'monte le son' });
     assert.deepStrictEqual(matchWakeWord('Aurion !'), { triggered: true, command: '' });
+    assert.strictEqual(matchWakeWord('Orvione, quelle heure est-il ?').triggered, true);
+    assert.strictEqual(matchWakeWord('Horion pause').triggered, true);
+    assert.strictEqual(matchWakeWord('Au rayon météo').triggered, true);
+    assert.deepStrictEqual(matchWakeWord('Jarviss ouvre la calculatrice', 'jarvis'), { triggered: true, command: 'ouvre la calculatrice' });
     assert.deepStrictEqual(matchWakeWord('Bonjour tout le monde'), { triggered: false, command: '' });
 
     // 15. Anti-SSRF web reader + HTML extraction

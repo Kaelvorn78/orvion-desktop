@@ -40,10 +40,13 @@ class SenseConfig:
         "Réponds en français de façon claire et concise, adaptée à une lecture vocale "
         "(évite le Markdown lourd, les tableaux et les listes interminables)."
     )
-    asr_model: str = "base"
+    asr_model: str = "small"
     asr_device: str = "cpu"
     asr_compute_type: str = "int8"
     asr_language: str = "fr"
+    asr_beam_size: int = 3
+    asr_hotwords: str = ""
+    asr_vad_threshold: float = 0.42
     wake_word: str = "orvion"
     tts_voice: str = "fr_FR-siwis-medium"
     tts_speaker_id: int | None = None
@@ -114,6 +117,8 @@ def load_config(path: Path | None = None) -> SenseConfig:
         cfg.port = 8790
     cfg.port = int(cfg.port)
     cfg.asr_device = "cuda" if cfg.asr_device == "cuda" else "cpu"
+    cfg.asr_beam_size = max(1, min(5, int(cfg.asr_beam_size or 3)))
+    cfg.asr_vad_threshold = max(0.15, min(0.85, float(cfg.asr_vad_threshold or 0.42)))
     cfg.llm_base_url = cfg.llm_base_url.rstrip("/")
     return cfg
 

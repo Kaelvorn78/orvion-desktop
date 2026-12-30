@@ -479,3 +479,71 @@ def test_face_recognition_embeddings_store_and_api(tmp_path: Path) -> None:
     finally:
         server.cfg.offline_strict = prev_off
         os.environ.pop("ORVION_DATA_DIR", None)
+
+
+def test_asr_preprocessing_hallucination_filter_and_fuzzy_wake(tmp_path: Path) -> None:
+    import numpy as np
+
+    from orvion_sense import server
+    from orvion_sense.asr import (
+        build_hotwords,
+        build_initial_prompt,
+        clean_transcript,
+        match_wake_word,
+        preprocess_audio_16k,
+    )
+
+    # 1. Silence numérique -> rejeté (anti-hallucinations)
+    silent = np.zeros(16000, dtype=np.float32)
+    _, has_speech = preprocess_audio_16k(silent)
+    assert has_speech is False
+
+    # 2. Signal faible avec offset DC -> DC retiré et niveau normalisé vers ~0.09 RMS
+    t = np.linspace(0, 1.0, 16000, endpoint=False, dtype=np.float32)
+    quiet = 0.015 * np.sin(2 * np.pi * 440.0 * t) + 0.02
+    norm_pcm, has_speech2 = preprocess_audio_16k(quiet)
+    assert has_speech2 is True
+    assert abs(float(np.mean(norm_pcm))) < 0.005
+    assert 0.05 < float(np.sqrt(np.mean(norm_pcm * norm_pcm))) < 0.14
+
+    # 3. Filtre anti-hallucinations Whisper
+    assert clean_transcript("Sous-titres réalisés par la communauté d'Amara.org") == ""
+    assert clean_transcript("Merci d'avoir regardé cette vidéo !") == ""
+    assert clean_transcript("[Musique] ...") == ""
+    assert clean_transcript("Bonjour Orvion, quelle heure est-il ?") == "Bonjour Orvion, quelle heure est-il ?"
+
+    # 4. Prompts & hotwords
+    pr = build_initial_prompt("fr", wake_word="orvion", extra_hotwords="Marceau, PyTorch")
+    assert "Orvion" in pr and "Marceau" in pr and "PyTorch" in pr
+    hw = build_hotwords("orvion", "Marceau, PyTorch")
+    assert "Orvion" in hw and "Marceau" in hw
+
+    # 5. Wake-word flou / alias étendus + non-faux-positifs
+    for phrase in ("Orvione", "Horion, monte le son", "Au rayon pause"):
+        ok, _ = match_wake_word(phrase, "orvion")
+        assert ok is True, f"devrait déclencher sur: {phrase}"
+    ok_custom, rem_custom = match_wake_word("Jarviss ouvre la calculatrice", "jarvis")
+    assert ok_custom is True and "calculatrice" in rem_custom
+    ok_no, _ = match_wake_word("Quelle est la météo demain matin ?", "orvion")
+    assert ok_no is False
+
+    # 6. Validation /api/config pour beam_size et hotwords (config isolée dans tmp_path)
+    prev_cfg_env = os.environ.get("ORVION_SENSE_CONFIG")
+    prev_beam = server.cfg.asr_beam_size
+    prev_hw = server.cfg.asr_hotwords
+    os.environ["ORVION_SENSE_CONFIG"] = str(tmp_path / "config.toml")
+    try:
+        client = TestClient(server.app)
+        r_ok = client.post("/api/config", json={"asr_beam_size": 3, "asr_hotwords": "Marceau, Orvion"})
+        assert r_ok.status_code == 200
+        assert r_ok.json()["config"]["asr_beam_size"] == 3
+        assert "Marceau" in r_ok.json()["config"]["asr_hotwords"]
+        r_bad = client.post("/api/config", json={"asr_beam_size": 9})
+        assert r_bad.status_code == 422
+    finally:
+        server.cfg.asr_beam_size = prev_beam
+        server.cfg.asr_hotwords = prev_hw
+        if prev_cfg_env is None:
+            os.environ.pop("ORVION_SENSE_CONFIG", None)
+        else:
+            os.environ["ORVION_SENSE_CONFIG"] = prev_cfg_env

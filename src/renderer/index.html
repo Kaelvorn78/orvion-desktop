@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.8.1</title>
+  <title>Orvion v2.8.2</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.8.1 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.8.2 · Analyse…</div>
         </div>
       </div>
 
@@ -284,15 +284,48 @@
                 <select id="voice-asr-model" class="select">
                   <option value="tiny">Tiny (ultra-rapide · 75 Mo)</option>
                   <option value="base">Base (équilibré · 145 Mo)</option>
-                  <option value="small">Small (précis FR · 465 Mo)</option>
+                  <option value="small">Small (recommandé FR · 465 Mo)</option>
                   <option value="medium">Medium (haute précision)</option>
                   <option value="large-v3-turbo">Large-v3-Turbo (max)</option>
                 </select>
               </div>
             </div>
+            <div class="two-col">
+              <div class="field">
+                <label>Microphone d'entrée</label>
+                <select id="voice-mic-device" class="select">
+                  <option value="">Micro par défaut Windows</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Précision Whisper (beam search)</label>
+                <select id="voice-asr-beam" class="select">
+                  <option value="1">Rapide (beam 1)</option>
+                  <option value="3">Équilibré (recommandé · beam 3)</option>
+                  <option value="5">Haute précision (beam 5)</option>
+                </select>
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="field">
+                <label>Sensibilité micro / VAD adaptatif</label>
+                <select id="voice-vad-sensitivity" class="select">
+                  <option value="high">Haute (voix douce)</option>
+                  <option value="normal">Normale adaptative</option>
+                  <option value="low">Basse (environnement bruyant)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Mot d'activation mains libres</label>
+                <input type="text" id="voice-wake-word" class="input" placeholder="orvion" maxlength="32" />
+              </div>
+            </div>
             <div class="field">
-              <label>Mot d'activation mains libres</label>
-              <input type="text" id="voice-wake-word" class="input" placeholder="orvion" maxlength="32" />
+              <label>Vocabulaire prioritaire / noms propres (hotwords)</label>
+              <div class="form-row">
+                <input type="text" id="voice-asr-hotwords" class="input" placeholder="Ex. Marceau, Orvion, PyTorch, OpenWork…" maxlength="240" />
+                <button type="button" id="btn-preload-asr" class="btn btn-ghost btn-sm">Télécharger / Précharger Whisper</button>
+              </div>
             </div>
             <div class="field">
               <label>Tester la voix sélectionnée (aperçu audio hors-ligne)</label>
@@ -454,6 +487,12 @@
                   <div class="chat-av-meter-row">
                     <canvas id="chat-av-meter" width="240" height="18" class="mic-meter"></canvas>
                     <span id="chat-av-status" class="small muted">Micro/cam prêts</span>
+                  </div>
+                  <div class="form-row" style="align-items:center;gap:6px">
+                    <label for="chat-mic-select" class="small muted" style="white-space:nowrap">Micro :</label>
+                    <select id="chat-mic-select" class="select select-xs" style="flex:1;min-width:140px">
+                      <option value="">Micro par défaut Windows</option>
+                    </select>
                   </div>
                   <div id="chat-audio-ctrl" class="chat-audio-ctrl">
                     <span class="small muted">Audio Windows :</span>
@@ -799,7 +838,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.1</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.2</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
@@ -857,6 +896,7 @@
   <script src="i18n.js"></script>
   <script src="markdown.js"></script>
   <script src="gestures.js"></script>
+  <script src="audio_vad.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

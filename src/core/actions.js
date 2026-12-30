@@ -418,8 +418,29 @@ function parseAudioControlCommand(text) {
 }
 
 const WAKE_WORD_ALIASES = {
-  orvion: ['orvion', 'orion', 'orbion', 'orvian', 'orvillon', 'horvion', 'orvions', 'aurion', 'orvyon', 'orviyon'],
+  orvion: [
+    'orvion', 'orion', 'orbion', 'orvian', 'orvillon',
+    'horvion', 'orvions', 'aurion', 'orvyon', 'orviyon',
+    'orvione', 'orvignon', 'horion', 'orbiyon', 'au rayon',
+    'orvianne',
+  ],
 };
+
+function levenshteinDist(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_v, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const curr = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr.push(Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost));
+    }
+    prev = curr;
+  }
+  return prev[b.length];
+}
 
 function matchWakeWord(transcript, wakeWord = 'orvion') {
   const raw = String(transcript || '').trim();
@@ -435,9 +456,27 @@ function matchWakeWord(transcript, wakeWord = 'orvion') {
   const escaped = variants.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const re = new RegExp(`\\b(?:${escaped.join('|')})\\b[\\s,.:;!?-]*`, 'i');
   const m = norm.match(re);
-  if (!m) return { triggered: false, command: '' };
-  const command = raw.slice(m.index + m[0].length).replace(/^[ ,.:;!?\t\n-]+/, '').trim();
-  return { triggered: true, command };
+  if (m) {
+    const command = raw.slice(m.index + m[0].length).replace(/^[ ,.:;!?\t\n-]+/, '').trim();
+    return { triggered: true, command };
+  }
+  if (target.length >= 5) {
+    const maxDist = target.length === 5 ? 1 : 2;
+    const tokRe = /[A-Za-z0-9]+/g;
+    let tokMatch;
+    let idx = 0;
+    while ((tokMatch = tokRe.exec(norm)) !== null && idx < 4) {
+      idx += 1;
+      const token = tokMatch[0].toLowerCase();
+      if (token.length <= 3 || Math.abs(token.length - target.length) > maxDist) continue;
+      if (levenshteinDist(token, target) <= maxDist) {
+        const endPos = tokMatch.index + tokMatch[0].length;
+        const command = raw.slice(endPos).replace(/^[ ,.:;!?\t\n-]+/, '').trim();
+        return { triggered: true, command };
+      }
+    }
+  }
+  return { triggered: false, command: '' };
 }
 
 module.exports = {

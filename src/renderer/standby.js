@@ -25,6 +25,11 @@ const sbState = {
   wakeSpeechStart: 0,
   wakeLastVoiceAt: 0,
   wakeRaf: null,
+  // Adaptive WAV 16 kHz capture
+  micDeviceId: '',
+  vadSensitivity: 'normal',
+  manualCapture: null,
+  wakeCapture: null,
 };
 
 let osdTimer = null;
@@ -54,6 +59,10 @@ async function refreshStatus() {
     const st = await window.iaLocale.getStatus(false);
     const sensePort = (st.config && st.config.ports && st.config.ports.orvionSense) || 8790;
     sbState.senseBase = `http://127.0.0.1:${sensePort}`;
+    if (st.config && st.config.voice) {
+      sbState.micDeviceId = st.config.voice.micDeviceId || '';
+      sbState.vadSensitivity = st.config.voice.vadSensitivity || 'normal';
+    }
     const llmUp = Boolean((st.strata && st.strata.up) || (st.ollama && st.ollama.up));
     const llmName = st.strata && st.strata.up ? 'Strata' : st.ollama && st.ollama.up ? 'Ollama' : 'Arrêté';
     el('pill-llm').textContent = `LLM : ${llmName}`;
@@ -130,6 +139,7 @@ function playNextAudio() {
 
 function stopMedia() {
   stopWakeLoop();
+  if (sbState.manualCapture) { sbState.manualCapture.stop(); sbState.manualCapture = null; }
   if (sbState.gestureEngine) sbState.gestureEngine.stop();
   if (sbState.audioCtx) { sbState.audioCtx.close().catch(() => {}); sbState.audioCtx = null; }
   if (sbState.stream) { sbState.stream.getTracks().forEach((t) => t.stop()); sbState.stream = null; }
@@ -145,17 +155,26 @@ async function toggleMedia() {
     return;
   }
   let stream = null;
+  const audioOpts = window.OrvionAudioCapture
+    ? window.OrvionAudioCapture.getAudioConstraints(sbState.micDeviceId)
+    : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: audioOpts });
   } catch {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      } catch (err) {
-        el('status-line').textContent = `Caméra/micro indisponibles : ${err.message}`;
-        return;
+        stream = window.OrvionAudioCapture
+          ? await window.OrvionAudioCapture.openMicStream(sbState.micDeviceId)
+          : await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } catch (err) {
+          el('status-line').textContent = `Caméra/micro indisponibles : ${err.message}`;
+          return;
+        }
       }
     }
   }
@@ -178,11 +197,11 @@ async function toggleMedia() {
   el('status-line').textContent = 'Écoute prête · Gestes et veille disponibles.';
 }
 
-async function sendSenseInteraction({ text = '', audioBlob = null, screenCapture = false }) {
+async function sendSenseInteraction({ text = '', audioBlob = null, audioName = 'speech.wav', screenCapture = false }) {
   stopAudioQueue();
   const fd = new FormData();
   if (text) fd.append('text', text);
-  if (audioBlob) fd.append('audio', audioBlob, 'speech.webm');
+  if (audioBlob) fd.append('audio', audioBlob, audioName);
   if (screenCapture) fd.append('screen_capture', 'true');
   fd.append('speak', 'true');
   fd.append('allow_control', 'true');
@@ -263,30 +282,53 @@ async function toggleTalk() {
     await toggleMedia();
     if (!sbState.stream || !sbState.stream.getAudioTracks().length) return;
   }
+  if (sbState.manualCapture && sbState.manualCapture.isManualRecording()) {
+    const out = sbState.manualCapture.stopManual();
+    sbState.manualCapture.stop();
+    sbState.manualCapture = null;
+    el('btn-talk').textContent = 'Parler';
+    el('btn-talk').classList.remove('recording');
+    if (out && out.blob && out.blob.size > 1000) {
+      await sendSenseInteraction({ audioBlob: out.blob, audioName: 'speech.wav' });
+    }
+    return;
+  }
   if (sbState.recorder && sbState.recorder.state === 'recording') {
     sbState.recorder.stop();
     return;
   }
   stopAudioQueue();
-  sbState.recChunks = [];
-  const rec = new MediaRecorder(new MediaStream(sbState.stream.getAudioTracks()));
-  sbState.recorder = rec;
-  rec.ondataavailable = (ev) => { if (ev.data.size > 0) sbState.recChunks.push(ev.data); };
-  rec.onstop = async () => {
-    el('btn-talk').textContent = 'Parler';
-    el('btn-talk').classList.remove('recording');
-    const blob = new Blob(sbState.recChunks, { type: rec.mimeType || 'audio/webm' });
-    await sendSenseInteraction({ audioBlob: blob });
-  };
-  rec.start();
+  if (window.OrvionAudioCapture) {
+    const cap = window.OrvionAudioCapture.createAdaptiveRecorder({
+      stream: sbState.stream,
+      sensitivity: sbState.vadSensitivity || 'normal',
+      preRollMs: 450,
+      autoVad: false,
+    });
+    cap.startManual();
+    sbState.manualCapture = cap;
+  } else {
+    sbState.recChunks = [];
+    const rec = new MediaRecorder(new MediaStream(sbState.stream.getAudioTracks()));
+    sbState.recorder = rec;
+    rec.ondataavailable = (ev) => { if (ev.data.size > 0) sbState.recChunks.push(ev.data); };
+    rec.onstop = async () => {
+      el('btn-talk').textContent = 'Parler';
+      el('btn-talk').classList.remove('recording');
+      const blob = new Blob(sbState.recChunks, { type: rec.mimeType || 'audio/webm' });
+      await sendSenseInteraction({ audioBlob: blob, audioName: 'speech.webm' });
+    };
+    rec.start();
+  }
   el('btn-talk').textContent = 'Stop & envoyer';
   el('btn-talk').classList.add('recording');
-  el('status-line').textContent = 'Je vous écoute…';
+  el('status-line').textContent = 'Je vous écoute (WAV 16 kHz)…';
   setOrb('listening');
 }
 
 function stopWakeLoop() {
   sbState.wakeEnabled = false;
+  if (sbState.wakeCapture) { sbState.wakeCapture.stop(); sbState.wakeCapture = null; }
   if (sbState.wakeRaf) { cancelAnimationFrame(sbState.wakeRaf); sbState.wakeRaf = null; }
   if (sbState.wakeRecorder && sbState.wakeRecorder.state === 'recording') {
     try { sbState.wakeRecorder.stop(); } catch { /* ignore */ }
@@ -295,9 +337,75 @@ function stopWakeLoop() {
 }
 
 function startWakeLoop() {
-  if (!sbState.stream || !sbState.analyser || !sbState.stream.getAudioTracks().length) return;
+  if (!sbState.stream || !sbState.stream.getAudioTracks().length) return;
   stopWakeLoop();
   sbState.wakeEnabled = true;
+
+  if (window.OrvionAudioCapture) {
+    sbState.wakeCapture = window.OrvionAudioCapture.createAdaptiveRecorder({
+      stream: sbState.stream,
+      sensitivity: sbState.vadSensitivity || 'normal',
+      preRollMs: 450,
+      silenceMs: 780,
+      minSpeechMs: 300,
+      maxSpeechMs: 6500,
+      autoVad: true,
+      isPaused: () => Boolean(
+        sbState.playingAudio ||
+        sbState.interacting ||
+        sbState.wakeBusy ||
+        (sbState.manualCapture && sbState.manualCapture.isManualRecording()) ||
+        (sbState.recorder && sbState.recorder.state === 'recording')
+      ),
+      onUtterance: async (wavBlob) => {
+        if (!sbState.wakeEnabled) return;
+        sbState.wakeBusy = true;
+        try {
+          if (sbState.wakeArmed && Date.now() < sbState.wakeArmedUntil) {
+            sbState.wakeArmed = false;
+            await sendSenseInteraction({ audioBlob: wavBlob, audioName: 'speech.wav' });
+            return;
+          }
+          const fd = new FormData();
+          fd.append('audio', wavBlob, 'wake.wav');
+          const r = await fetch(`${sbState.senseBase}/api/wake/check`, { method: 'POST', body: fd });
+          const data = await r.json();
+          if (data.triggered) {
+            document.body.classList.remove('dimmed');
+            showOsd('Orvion activé');
+            if (data.command && data.command.trim()) {
+              await sendSenseInteraction({ text: data.command.trim() });
+            } else {
+              const greet = "Oui, je t'écoute !";
+              sbState.wakeArmed = true;
+              sbState.wakeArmedUntil = Date.now() + 15000;
+              el('status-line').textContent = `${greet} Posez votre question.`;
+              el('reply-box').textContent = greet;
+              try {
+                const tr = await fetch(`${sbState.senseBase}/api/tts`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text: greet }),
+                });
+                if (tr.ok) {
+                  const arr = new Uint8Array(await tr.arrayBuffer());
+                  let bin = '';
+                  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+                  sbState.audioQueue.push(btoa(bin));
+                  playNextAudio();
+                }
+              } catch { /* non-blocking */ }
+            }
+          }
+        } catch { /* ignore */ } finally {
+          sbState.wakeBusy = false;
+        }
+      },
+    });
+    return;
+  }
+
+  if (!sbState.analyser) return;
   const buf = new Float32Array(sbState.analyser.fftSize);
   const tick = () => {
     if (!sbState.wakeEnabled) return;

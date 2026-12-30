@@ -143,6 +143,9 @@ class ConfigUpdateRequest(BaseModel):
     asr_model: str | None = None
     asr_device: str | None = None
     asr_language: str | None = None
+    asr_beam_size: int | None = Field(default=None, ge=1, le=5)
+    asr_hotwords: str | None = Field(default=None, max_length=240)
+    asr_vad_threshold: float | None = Field(default=None, ge=0.15, le=0.85)
     wake_word: str | None = None
     tts_voice: str | None = None
     tts_speaker_id: int | None = None
@@ -194,6 +197,9 @@ async def status() -> dict[str, Any]:
             "device": cfg.asr_device,
             "compute_type": cfg.asr_compute_type,
             "language": cfg.asr_language,
+            "beam_size": cfg.asr_beam_size,
+            "hotwords": cfg.asr_hotwords,
+            "vad_threshold": cfg.asr_vad_threshold,
             "wake_word": cfg.wake_word,
             "loaded": asr_engine.loaded,
             "models": list(WHISPER_MODELS.values()),
@@ -211,9 +217,37 @@ async def get_asr_models() -> dict[str, Any]:
     return {
         "active": cfg.asr_model,
         "language": cfg.asr_language,
+        "beam_size": cfg.asr_beam_size,
+        "hotwords": cfg.asr_hotwords,
+        "vad_threshold": cfg.asr_vad_threshold,
         "wake_word": cfg.wake_word,
         "models": list(WHISPER_MODELS.values()),
     }
+
+
+class AsrPreloadRequest(BaseModel):
+    model: str | None = None
+
+
+@app.post("/api/asr/preload")
+async def api_asr_preload(req: AsrPreloadRequest | None = None) -> dict[str, Any]:
+    target = (req.model if req and req.model else cfg.asr_model) or cfg.asr_model
+    if target not in WHISPER_MODELS:
+        raise HTTPException(status_code=400, detail=f"Modèle Whisper inconnu : {target}")
+    if target != cfg.asr_model:
+        cfg.asr_model = target
+        asr_engine.reconfigure(cfg.asr_model, cfg.asr_device, cfg.asr_compute_type)
+        save_config(cfg)
+    try:
+        info = await asyncio.to_thread(asr_engine.preload, cfg.offline_strict)
+        return {"ok": True, **info}
+    except Exception as exc:
+        if cfg.offline_strict:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Mode hors-ligne strict : modèle « {target} » absent du cache local.",
+            ) from exc
+        raise HTTPException(status_code=500, detail=f"Préchargement Whisper impossible : {exc}") from exc
 
 
 @app.get("/api/knowledge/status")
@@ -382,10 +416,15 @@ async def api_asr(
 ) -> dict[str, Any]:
     audio_bytes = await _read_bounded(file, MAX_AUDIO_BYTES, "Fichier audio")
     try:
-        result = asr_engine.transcribe_bytes(
+        result = await asyncio.to_thread(
+            asr_engine.transcribe_bytes,
             audio_bytes,
-            language=language or cfg.asr_language,
-            local_files_only=cfg.offline_strict,
+            language or cfg.asr_language,
+            cfg.offline_strict,
+            beam_size=cfg.asr_beam_size,
+            wake_word=cfg.wake_word,
+            hotwords=cfg.asr_hotwords,
+            vad_threshold=cfg.asr_vad_threshold,
         )
         return {"ok": True, **result}
     except ValueError as exc:
@@ -401,10 +440,15 @@ async def openai_transcriptions(
 ) -> dict[str, Any]:
     audio_bytes = await _read_bounded(file, MAX_AUDIO_BYTES, "Fichier audio")
     try:
-        result = asr_engine.transcribe_bytes(
+        result = await asyncio.to_thread(
+            asr_engine.transcribe_bytes,
             audio_bytes,
-            language=language or cfg.asr_language,
-            local_files_only=cfg.offline_strict,
+            language or cfg.asr_language,
+            cfg.offline_strict,
+            beam_size=cfg.asr_beam_size,
+            wake_word=cfg.wake_word,
+            hotwords=cfg.asr_hotwords,
+            vad_threshold=cfg.asr_vad_threshold,
         )
         return {"text": result["text"]}
     except ValueError as exc:
@@ -630,6 +674,10 @@ async def api_vision_video_analyze(video: UploadFile = File(...)) -> dict[str, A
                 extracted["audio_wav_bytes"],
                 cfg.asr_language,
                 cfg.offline_strict,
+                beam_size=cfg.asr_beam_size,
+                wake_word=cfg.wake_word,
+                hotwords=cfg.asr_hotwords,
+                vad_threshold=cfg.asr_vad_threshold,
             )
             transcript = asr_res.get("text", "").strip()
         except Exception:
@@ -701,6 +749,11 @@ async def api_wake_check(
             audio_bytes,
             cfg.asr_language,
             cfg.offline_strict,
+            beam_size=1,
+            wake_word=cfg.wake_word,
+            hotwords=cfg.asr_hotwords,
+            vad_threshold=cfg.asr_vad_threshold,
+            fast_mode=True,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Erreur détection mot d'activation : {exc}") from exc
@@ -744,6 +797,10 @@ async def api_interact_stream(
                 audio_bytes,
                 cfg.asr_language,
                 cfg.offline_strict,
+                beam_size=cfg.asr_beam_size,
+                wake_word=cfg.wake_word,
+                hotwords=cfg.asr_hotwords,
+                vad_threshold=cfg.asr_vad_threshold,
             )
             transcript = asr_res["text"]
             asr_ms = asr_res["elapsed_ms"]

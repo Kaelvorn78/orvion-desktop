@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('iaLocale', {
   capturePrimaryScreen: () => ipcRenderer.invoke('capture-primary-screen'),
   windowsControlAction: (action, arg, confirmed) => ipcRenderer.invoke('windows-control-action', action, arg, confirmed),
   senseTranscribeAudio: (audioBase64, mimeType) => ipcRenderer.invoke('sense-transcribe-audio', audioBase64, mimeType),
+  sensePreloadAsr: (modelName) => ipcRenderer.invoke('sense-preload-asr', modelName),
   senseWakeCheck: (audioBase64, mimeType, wakeWord) => ipcRenderer.invoke('sense-wake-check', audioBase64, mimeType, wakeWord),
   chatAudioCommand: (text, confirmed) => ipcRenderer.invoke('chat-audio-command', text, Boolean(confirmed)),
   getStandbyWeather: () => ipcRenderer.invoke('get-standby-weather'),

@@ -111,7 +111,11 @@ function getDefaultConfig(customPaths = null) {
       activeVoice: 'fr_FR-siwis-medium',
       lengthScale: 1.0,
       wakeWord: 'orvion',
-      asrModel: 'base',
+      asrModel: 'small',
+      asrBeamSize: 3,
+      vadSensitivity: 'normal',
+      asrHotwords: '',
+      micDeviceId: '',
     },
     style: {
       presetId: 'warm',

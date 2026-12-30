@@ -1092,6 +1092,11 @@ const chatAv = {
   faceTimer: null,
   faceInitTimer: null,
   faceBusy: false,
+  // Capture WAV 16 kHz adaptative + pre-roll
+  camVadCapture: null,
+  micManualCapture: null,
+  liveCapture: null,
+  wakeCapture: null,
 };
 
 function getWakeReplyGreeting() {
@@ -1305,11 +1310,69 @@ function blobToBase64(blob) {
   });
 }
 
+function getSelectedMicDeviceId() {
+  const chatSel = document.getElementById('chat-mic-select');
+  if (chatSel && chatSel.value) return chatSel.value;
+  return (currentConfig && currentConfig.voice && currentConfig.voice.micDeviceId) || '';
+}
+
+function getSelectedVadSensitivity() {
+  const el = document.getElementById('voice-vad-sensitivity');
+  if (el && el.value) return el.value;
+  return (currentConfig && currentConfig.voice && currentConfig.voice.vadSensitivity) || 'normal';
+}
+
+function drawChatRmsMeter(rms) {
+  const canvas = document.getElementById('chat-av-meter');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const pct = Math.min(1, Number(rms || 0) * 5.2);
+  ctx.fillStyle = pct > 0.25 ? '#22c55e' : '#38bdf8';
+  ctx.fillRect(0, 0, Math.round(canvas.width * pct), canvas.height);
+}
+
+async function populateMicSelectors(selectedId = '') {
+  const ids = ['voice-mic-device', 'chat-mic-select'];
+  const targetVal = selectedId !== undefined && selectedId !== null
+    ? String(selectedId)
+    : ((currentConfig && currentConfig.voice && currentConfig.voice.micDeviceId) || '');
+  let audioInputs = [];
+  try {
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      audioInputs = devices.filter((d) => d.kind === 'audioinput');
+    }
+  } catch { /* non-fatal */ }
+
+  for (const elId of ids) {
+    const sel = document.getElementById(elId);
+    if (!sel) continue;
+    sel.textContent = '';
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = 'Micro par défaut Windows';
+    sel.appendChild(defOpt);
+    audioInputs.forEach((dev, i) => {
+      const opt = document.createElement('option');
+      opt.value = dev.deviceId;
+      opt.textContent = dev.label || `Microphone ${i + 1}`;
+      sel.appendChild(opt);
+    });
+    if (targetVal && audioInputs.some((d) => d.deviceId === targetVal)) {
+      sel.value = targetVal;
+    } else {
+      sel.value = '';
+    }
+  }
+}
+
 async function transcribeAndSubmitChatBlob(blob, mimeType) {
   const statusEl = document.getElementById('chat-av-status');
   if (statusEl) statusEl.textContent = 'Transcription Whisper CPU…';
   const b64 = await blobToBase64(blob);
-  const res = await window.iaLocale.senseTranscribeAudio(b64, mimeType || 'audio/webm');
+  const res = await window.iaLocale.senseTranscribeAudio(b64, mimeType || 'audio/wav');
   if (!res || !res.ok) {
     if (statusEl) statusEl.textContent = (res && res.error) || 'Erreur ASR';
     showToast((res && res.error) || 'Orvion Sense requis pour la dictée vocale.');
@@ -1319,7 +1382,8 @@ async function transcribeAndSubmitChatBlob(blob, mimeType) {
     if (statusEl) statusEl.textContent = 'Aucune parole détectée.';
     return;
   }
-  if (statusEl) statusEl.textContent = `Transcrit (${res.elapsedMs || 0} ms) : « ${res.text.slice(0, 42)} »`;
+  const modelTag = res.model ? ` · Whisper ${res.model}` : '';
+  if (statusEl) statusEl.textContent = `Transcrit en ${res.elapsedMs || 0} ms${modelTag} : « ${res.text.slice(0, 42)} »`;
   const input = document.getElementById('chat-input');
   input.value = res.text;
   document.getElementById('chat-form').requestSubmit();
@@ -1327,6 +1391,21 @@ async function transcribeAndSubmitChatBlob(blob, mimeType) {
 
 async function toggleChatMic() {
   const btn = document.getElementById('btn-chat-mic');
+  if (chatAv.micManualCapture && chatAv.micManualCapture.isManualRecording()) {
+    const out = chatAv.micManualCapture.stopManual();
+    chatAv.micManualCapture.stop();
+    chatAv.micManualCapture = null;
+    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
+    btn.classList.remove('recording');
+    if (chatAv.micStream) {
+      chatAv.micStream.getTracks().forEach((t) => t.stop());
+      chatAv.micStream = null;
+    }
+    if (out && out.blob && out.blob.size > 1000) {
+      await transcribeAndSubmitChatBlob(out.blob, 'audio/wav');
+    }
+    return;
+  }
   if (chatAv.micRecorder && chatAv.micRecorder.state === 'recording') {
     chatAv.micRecorder.stop();
     return;
@@ -1337,36 +1416,53 @@ async function toggleChatMic() {
     let ownsStream = false;
     if (chatAv.stream && chatAv.stream.getAudioTracks().length) {
       stream = new MediaStream(chatAv.stream.getAudioTracks());
+    } else if (window.OrvionAudioCapture) {
+      stream = await window.OrvionAudioCapture.openMicStream(getSelectedMicDeviceId());
+      ownsStream = true;
     } else {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       ownsStream = true;
     }
     chatAv.micStream = ownsStream ? stream : null;
-    chatAv.micChunks = [];
-    const rec = new MediaRecorder(stream);
-    chatAv.micRecorder = rec;
-    rec.ondataavailable = (ev) => {
-      if (ev.data.size > 0) chatAv.micChunks.push(ev.data);
-    };
-    rec.onstop = async () => {
-      btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
-      btn.classList.remove('recording');
-      if (chatAv.micStream) {
-        chatAv.micStream.getTracks().forEach((t) => t.stop());
-        chatAv.micStream = null;
-      }
-      const mime = rec.mimeType || 'audio/webm';
-      const blob = new Blob(chatAv.micChunks, { type: mime });
-      chatAv.micRecorder = null;
-      await transcribeAndSubmitChatBlob(blob, mime);
-    };
-    rec.start();
+
+    if (window.OrvionAudioCapture) {
+      const cap = window.OrvionAudioCapture.createAdaptiveRecorder({
+        stream,
+        sensitivity: getSelectedVadSensitivity(),
+        preRollMs: 450,
+        autoVad: false,
+        onLevel: (rms) => drawChatRmsMeter(rms),
+      });
+      cap.startManual();
+      chatAv.micManualCapture = cap;
+    } else {
+      chatAv.micChunks = [];
+      const rec = new MediaRecorder(stream);
+      chatAv.micRecorder = rec;
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chatAv.micChunks.push(ev.data);
+      };
+      rec.onstop = async () => {
+        btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
+        btn.classList.remove('recording');
+        if (chatAv.micStream) {
+          chatAv.micStream.getTracks().forEach((t) => t.stop());
+          chatAv.micStream = null;
+        }
+        const mime = rec.mimeType || 'audio/webm';
+        const blob = new Blob(chatAv.micChunks, { type: mime });
+        chatAv.micRecorder = null;
+        await transcribeAndSubmitChatBlob(blob, mime);
+      };
+      rec.start();
+    }
     btn.textContent = '⏹ Stop';
     btn.classList.add('recording');
     const panel = document.getElementById('chat-av-panel');
     if (panel) panel.classList.remove('hidden');
+    populateMicSelectors(getSelectedMicDeviceId());
     const st = document.getElementById('chat-av-status');
-    if (st) st.textContent = 'Écoute en cours… cliquez à nouveau pour envoyer.';
+    if (st) st.textContent = 'Écoute WAV 16 kHz… cliquez à nouveau pour envoyer.';
   } catch (err) {
     showToast(`Micro indisponible : ${err.message}`);
   }
@@ -1442,6 +1538,7 @@ function stopChatCamera() {
   if (chatAv.meterRaf) { cancelAnimationFrame(chatAv.meterRaf); chatAv.meterRaf = null; }
   if (chatAv.faceInitTimer) { clearTimeout(chatAv.faceInitTimer); chatAv.faceInitTimer = null; }
   if (chatAv.faceTimer) { clearInterval(chatAv.faceTimer); chatAv.faceTimer = null; }
+  if (chatAv.camVadCapture) { chatAv.camVadCapture.stop(); chatAv.camVadCapture = null; }
   if (chatAv.vadRecorder && chatAv.vadRecorder.state === 'recording') chatAv.vadRecorder.stop();
   chatAv.vadRecorder = null;
   if (chatAv.gestureEngine) chatAv.gestureEngine.stop();
@@ -1476,7 +1573,19 @@ async function toggleChatCamera() {
     return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: true });
+    const micId = getSelectedMicDeviceId();
+    const audioOpts = window.OrvionAudioCapture
+      ? window.OrvionAudioCapture.getAudioConstraints(micId)
+      : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: audioOpts });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 360 },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    }
     chatAv.stream = stream;
     const video = document.getElementById('chat-cam-video');
     video.srcObject = stream;
@@ -1489,13 +1598,35 @@ async function toggleChatCamera() {
     const faceEnrollBtn = document.getElementById('btn-chat-face-enroll');
     if (faceEnrollBtn) faceEnrollBtn.disabled = false;
     document.getElementById('chat-av-status').textContent = 'Caméra & micro actifs (100 % local)';
+    populateMicSelectors(micId);
 
-    chatAv.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = chatAv.audioCtx.createMediaStreamSource(stream);
-    chatAv.analyser = chatAv.audioCtx.createAnalyser();
-    chatAv.analyser.fftSize = 512;
-    src.connect(chatAv.analyser);
-    drawChatMeterLoop();
+    if (window.OrvionAudioCapture && stream.getAudioTracks().length) {
+      chatAv.camVadCapture = window.OrvionAudioCapture.createAdaptiveRecorder({
+        stream,
+        sensitivity: getSelectedVadSensitivity(),
+        preRollMs: 450,
+        silenceMs: 900,
+        minSpeechMs: 420,
+        autoVad: true,
+        isPaused: () => Boolean(!chatAv.vadEnabled || chatAv.playingTts || chatAv.vadBusy || activeStreamEl || chatAv.micManualCapture || chatAv.micRecorder),
+        onLevel: (rms) => drawChatRmsMeter(rms),
+        onSpeechStart: () => {
+          const st = document.getElementById('chat-av-status');
+          if (st) st.textContent = 'Mains libres : parole détectée…';
+        },
+        onUtterance: async (wavBlob, mime) => {
+          chatAv.vadBusy = true;
+          try { await transcribeAndSubmitChatBlob(wavBlob, mime); } finally { chatAv.vadBusy = false; }
+        },
+      });
+    } else {
+      chatAv.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = chatAv.audioCtx.createMediaStreamSource(stream);
+      chatAv.analyser = chatAv.audioCtx.createAnalyser();
+      chatAv.analyser.fftSize = 512;
+      src.connect(chatAv.analyser);
+      drawChatMeterLoop();
+    }
 
     if (document.getElementById('chat-face-auto') && document.getElementById('chat-face-auto').checked) {
       if (chatAv.faceInitTimer) clearTimeout(chatAv.faceInitTimer);
@@ -1856,7 +1987,18 @@ async function runInlineChatAgent(userText, goal) {
 }
 
 document.getElementById('btn-chat-av-toggle').addEventListener('click', () => {
-  document.getElementById('chat-av-panel').classList.toggle('hidden');
+  const panel = document.getElementById('chat-av-panel');
+  panel.classList.toggle('hidden');
+  if (!panel.classList.contains('hidden')) populateMicSelectors(getSelectedMicDeviceId());
+});
+document.getElementById('chat-mic-select').addEventListener('change', async (e) => {
+  const micDeviceId = e.target.value || '';
+  const voiceSel = document.getElementById('voice-mic-device');
+  if (voiceSel) voiceSel.value = micDeviceId;
+  if (!currentConfig.voice) currentConfig.voice = {};
+  currentConfig.voice.micDeviceId = micDeviceId;
+  await window.iaLocale.saveConfig({ voice: { ...currentConfig.voice, micDeviceId } });
+  showToast('Microphone mémorisé pour la dictée, le Direct et la veille.');
 });
 document.getElementById('btn-chat-audio-stop').addEventListener('click', stopChatAudio);
 document.getElementById('btn-chat-mic').addEventListener('click', toggleChatMic);
@@ -2003,6 +2145,7 @@ function liveLoop() {
 function stopLiveConversation() {
   chatAv.liveMode = false;
   if (chatAv.liveRaf) { cancelAnimationFrame(chatAv.liveRaf); chatAv.liveRaf = null; }
+  if (chatAv.liveCapture) { chatAv.liveCapture.stop(); chatAv.liveCapture = null; }
   if (chatAv.liveRecorder && chatAv.liveRecorder.state === 'recording') chatAv.liveRecorder.stop();
   chatAv.liveRecorder = null;
   if (chatAv.liveAudioStream) {
@@ -2038,15 +2181,10 @@ async function startLiveConversation() {
       showToast('Démarrage d’Orvion Sense pour le mode Direct…');
       await window.iaLocale.serviceAction('orvionSense', 'start');
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    const stream = window.OrvionAudioCapture
+      ? await window.OrvionAudioCapture.openMicStream(getSelectedMicDeviceId())
+      : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     chatAv.liveAudioStream = stream;
-    chatAv.liveAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = chatAv.liveAudioCtx.createMediaStreamSource(stream);
-    chatAv.liveAnalyser = chatAv.liveAudioCtx.createAnalyser();
-    chatAv.liveAnalyser.fftSize = 512;
-    src.connect(chatAv.liveAnalyser);
     chatAv.liveMode = true;
     chatAv.liveCooldownUntil = Date.now() + 250;
     chatAv.bargeInSince = 0;
@@ -2060,7 +2198,48 @@ async function startLiveConversation() {
       btn.textContent = '⏹ Direct';
     }
     setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
-    liveLoop();
+
+    if (window.OrvionAudioCapture) {
+      chatAv.liveCapture = window.OrvionAudioCapture.createAdaptiveRecorder({
+        stream,
+        sensitivity: getSelectedVadSensitivity(),
+        preRollMs: 450,
+        silenceMs: 800,
+        minSpeechMs: 360,
+        maxSpeechMs: 18000,
+        autoVad: true,
+        isPaused: () => Boolean(chatAv.playingTts || activeStreamEl || chatAv.vadBusy || chatAv.micManualCapture || chatAv.micRecorder || Date.now() < chatAv.liveCooldownUntil),
+        onBargeIn: () => {
+          if (chatAv.playingTts || activeStreamEl) interruptLiveConversation();
+        },
+        onLevel: (rms) => {
+          if (!chatAv.camVadCapture) drawChatRmsMeter(rms);
+        },
+        onSpeechStart: () => {
+          setLiveHud('hearing', 'En direct — Vous parlez…', 'Silence pour envoyer');
+        },
+        onUtterance: async (wavBlob, mime) => {
+          if (!chatAv.liveMode) return;
+          chatAv.vadBusy = true;
+          setLiveHud('thinking', 'En direct — Transcription & réflexion…', 'Parlez pour interrompre');
+          try {
+            await transcribeAndSubmitChatBlob(wavBlob, mime);
+          } finally {
+            chatAv.vadBusy = false;
+            if (chatAv.liveMode && !chatAv.playingTts && !activeStreamEl) {
+              setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+            }
+          }
+        },
+      });
+    } else {
+      chatAv.liveAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = chatAv.liveAudioCtx.createMediaStreamSource(stream);
+      chatAv.liveAnalyser = chatAv.liveAudioCtx.createAnalyser();
+      chatAv.liveAnalyser.fftSize = 512;
+      src.connect(chatAv.liveAnalyser);
+      liveLoop();
+    }
   } catch (err) {
     stopLiveConversation();
     showToast(`Mode Direct impossible : ${err.message}`);
@@ -2071,6 +2250,7 @@ function stopChatWakeMode() {
   chatAv.wakeMode = false;
   chatAv.wakeArmed = false;
   if (chatAv.wakeRaf) { cancelAnimationFrame(chatAv.wakeRaf); chatAv.wakeRaf = null; }
+  if (chatAv.wakeCapture) { chatAv.wakeCapture.stop(); chatAv.wakeCapture = null; }
   if (chatAv.wakeRecorder && chatAv.wakeRecorder.state === 'recording') chatAv.wakeRecorder.stop();
   chatAv.wakeRecorder = null;
   if (chatAv.wakeAudioStream) {
@@ -2179,15 +2359,10 @@ async function startChatWakeMode() {
       showToast('Démarrage d’Orvion Sense pour « Dis Orvion »…');
       await window.iaLocale.serviceAction('orvionSense', 'start');
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    const stream = window.OrvionAudioCapture
+      ? await window.OrvionAudioCapture.openMicStream(getSelectedMicDeviceId())
+      : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     chatAv.wakeAudioStream = stream;
-    chatAv.wakeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = chatAv.wakeAudioCtx.createMediaStreamSource(stream);
-    chatAv.wakeAnalyser = chatAv.wakeAudioCtx.createAnalyser();
-    chatAv.wakeAnalyser.fftSize = 512;
-    src.connect(chatAv.wakeAnalyser);
     chatAv.wakeMode = true;
     chatAv.wakeArmed = false;
     chatAv.liveCooldownUntil = Date.now() + 250;
@@ -2202,7 +2377,66 @@ async function startChatWakeMode() {
       btn.textContent = `👂 Veille « ${wakeLabel} »`;
     }
     setLiveHud('listening', `Veille « ${wakeLabel} » active`, `Dites « ${wakeLabel} » pour qu’il vous réponde`);
-    wakeLoop();
+
+    if (window.OrvionAudioCapture) {
+      chatAv.wakeCapture = window.OrvionAudioCapture.createAdaptiveRecorder({
+        stream,
+        sensitivity: getSelectedVadSensitivity(),
+        preRollMs: 450,
+        silenceMs: 750,
+        minSpeechMs: 300,
+        maxSpeechMs: 7000,
+        autoVad: true,
+        isPaused: () => {
+          const curWake = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
+          if (chatAv.wakeArmed && Date.now() > chatAv.wakeArmedUntil) {
+            chatAv.wakeArmed = false;
+            setLiveHud('listening', `Veille « ${curWake} » active`, `Dites « ${curWake} » pour me parler`);
+          }
+          return Boolean(chatAv.playingTts || activeStreamEl || chatAv.vadBusy || chatAv.micManualCapture || chatAv.micRecorder || Date.now() < chatAv.liveCooldownUntil);
+        },
+        onUtterance: async (wavBlob, mime) => {
+          if (!chatAv.wakeMode) return;
+          const curWake = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
+          chatAv.vadBusy = true;
+          try {
+            if (chatAv.wakeArmed && Date.now() < chatAv.wakeArmedUntil) {
+              chatAv.wakeArmed = false;
+              setLiveHud('thinking', 'Traitement de votre demande…', '');
+              await transcribeAndSubmitChatBlob(wavBlob, mime);
+              return;
+            }
+            const b64 = await blobToBase64(wavBlob);
+            const res = await window.iaLocale.senseWakeCheck(b64, mime, curWake);
+            if (res && res.ok && res.triggered) {
+              playWakeChime();
+              if (res.command && res.command.trim()) {
+                setLiveHud('thinking', `« ${curWake} » — Réflexion…`, res.command.trim().slice(0, 48));
+                const inp = document.getElementById('chat-input');
+                inp.value = res.command.trim();
+                document.getElementById('chat-form').requestSubmit();
+              } else {
+                const greet = getWakeReplyGreeting();
+                chatAv.wakeArmed = true;
+                chatAv.wakeArmedUntil = Date.now() + 18000;
+                appendMessageBubble('assistant', greet);
+                setLiveHud('hearing', greet, 'Posez votre question maintenant…');
+                speakChatReply(greet);
+              }
+            }
+          } finally {
+            chatAv.vadBusy = false;
+          }
+        },
+      });
+    } else {
+      chatAv.wakeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = chatAv.wakeAudioCtx.createMediaStreamSource(stream);
+      chatAv.wakeAnalyser = chatAv.wakeAudioCtx.createAnalyser();
+      chatAv.wakeAnalyser.fftSize = 512;
+      src.connect(chatAv.wakeAnalyser);
+      wakeLoop();
+    }
   } catch (err) {
     stopChatWakeMode();
     showToast(`Veille vocale impossible : ${err.message}`);
@@ -2330,11 +2564,15 @@ async function loadVoicesStyle() {
   const speedEl = document.getElementById('voice-speed');
   const ls = Number(v.lengthScale || 1.0);
   speedEl.value = ls <= 0.92 ? '0.85' : ls >= 1.08 ? '1.15' : '1';
-  document.getElementById('voice-asr-model').value = v.asrModel || 'base';
+  document.getElementById('voice-asr-model').value = v.asrModel || 'small';
+  document.getElementById('voice-asr-beam').value = String(v.asrBeamSize || 3);
+  document.getElementById('voice-vad-sensitivity').value = v.vadSensitivity || 'normal';
+  document.getElementById('voice-asr-hotwords').value = v.asrHotwords || '';
   document.getElementById('voice-wake-word').value = v.wakeWord || 'orvion';
   document.getElementById('style-language').value = s.language || 'fr';
   document.getElementById('style-address').value = s.addressForm || 'tu';
   document.getElementById('style-custom-prompt').value = s.customPrompt || '';
+  await populateMicSelectors(v.micDeviceId || '');
 
   renderStyleGrid();
   renderVoicesGrid();
@@ -2484,13 +2722,30 @@ document.getElementById('btn-preview-voice').addEventListener('click', async () 
   await runVoicePreview(target);
 });
 
+document.getElementById('btn-preload-asr').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-preload-asr');
+  const model = document.getElementById('voice-asr-model').value || 'small';
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Préchargement…';
+  showToast(`Chargement local de Whisper « ${model} »…`);
+  const r = await window.iaLocale.sensePreloadAsr(model);
+  btn.disabled = false;
+  btn.textContent = orig;
+  showToast(r && r.ok ? r.message : ((r && r.error) || 'Préchargement impossible.'));
+});
+
 document.getElementById('btn-save-voice-style').addEventListener('click', async () => {
   const payload = {
     voice: {
       activeVoice: (voiceState.voice && voiceState.voice.activeVoice) || 'fr_FR-siwis-medium',
       lengthScale: Number(document.getElementById('voice-speed').value || 1.0),
       wakeWord: document.getElementById('voice-wake-word').value.trim() || 'orvion',
-      asrModel: document.getElementById('voice-asr-model').value || 'base',
+      asrModel: document.getElementById('voice-asr-model').value || 'small',
+      asrBeamSize: Number(document.getElementById('voice-asr-beam').value || 3),
+      vadSensitivity: document.getElementById('voice-vad-sensitivity').value || 'normal',
+      asrHotwords: document.getElementById('voice-asr-hotwords').value.trim(),
+      micDeviceId: document.getElementById('voice-mic-device').value || '',
     },
     style: {
       presetId: (voiceState.style && voiceState.style.presetId) || 'warm',
@@ -2502,6 +2757,11 @@ document.getElementById('btn-save-voice-style').addEventListener('click', async 
   const res = await window.iaLocale.applyVoiceStyle(payload);
   if (res.ok) {
     currentConfig = res.config;
+    if (chatAv.camVadCapture) chatAv.camVadCapture.setSensitivity(payload.voice.vadSensitivity);
+    if (chatAv.liveCapture) chatAv.liveCapture.setSensitivity(payload.voice.vadSensitivity);
+    if (chatAv.wakeCapture) chatAv.wakeCapture.setSensitivity(payload.voice.vadSensitivity);
+    const chatMic = document.getElementById('chat-mic-select');
+    if (chatMic) chatMic.value = payload.voice.micDeviceId;
     const msg = `Appliqué sur : ${res.synced.join(', ')}${res.warnings.length ? ` (⚠ ${res.warnings.join(' ; ')})` : ''}`;
     showToast(msg);
   }

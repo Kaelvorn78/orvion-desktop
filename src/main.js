@@ -676,7 +676,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.1',
+    title: 'Orvion v2.8.2',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -1527,7 +1527,11 @@ ipcMain.handle('get-voices-style', async () => {
       activeVoice: resolved.id,
       lengthScale: Number((config.voice && config.voice.lengthScale) || 1.0),
       wakeWord: (config.voice && config.voice.wakeWord) || 'orvion',
-      asrModel: (config.voice && config.voice.asrModel) || 'base',
+      asrModel: (config.voice && config.voice.asrModel) || 'small',
+      asrBeamSize: Math.max(1, Math.min(5, Number((config.voice && config.voice.asrBeamSize) || 3))),
+      vadSensitivity: (config.voice && config.voice.vadSensitivity) || 'normal',
+      asrHotwords: String((config.voice && config.voice.asrHotwords) || ''),
+      micDeviceId: String((config.voice && config.voice.micDeviceId) || ''),
     },
     style: config.style,
     senseReady: fs.existsSync(sp.venvPy),
@@ -1586,13 +1590,22 @@ ipcMain.handle('apply-voice-style', async (_e, payload) => {
   const lengthScale = Math.max(0.5, Math.min(2.0, Number(incomingVoice.lengthScale || 1.0)));
   const wakeWord = String(incomingVoice.wakeWord || 'orvion').trim().toLowerCase().slice(0, 32) || 'orvion';
   const allowedAsr = ['tiny', 'base', 'small', 'medium', 'large-v3-turbo'];
-  const asrModel = allowedAsr.includes(incomingVoice.asrModel) ? incomingVoice.asrModel : 'base';
+  const asrModel = allowedAsr.includes(incomingVoice.asrModel) ? incomingVoice.asrModel : 'small';
+  const asrBeamSize = Math.max(1, Math.min(5, Number(incomingVoice.asrBeamSize || 3) || 3));
+  const allowedVad = ['high', 'normal', 'low'];
+  const vadSensitivity = allowedVad.includes(incomingVoice.vadSensitivity) ? incomingVoice.vadSensitivity : 'normal';
+  const asrHotwords = String(incomingVoice.asrHotwords || '').trim().slice(0, 240);
+  const micDeviceId = String(incomingVoice.micDeviceId || '').trim().slice(0, 200);
 
   config.voice = {
     activeVoice: resolved.id,
     lengthScale,
     wakeWord,
     asrModel,
+    asrBeamSize,
+    vadSensitivity,
+    asrHotwords,
+    micDeviceId,
   };
   config.style = { ...config.style, ...(payload.style || {}) };
   saveConfig(userDataDir(), config);
@@ -1607,6 +1620,8 @@ ipcMain.handle('apply-voice-style', async (_e, payload) => {
     tts_length_scale: lengthScale,
     wake_word: wakeWord,
     asr_model: asrModel,
+    asr_beam_size: asrBeamSize,
+    asr_hotwords: asrHotwords,
     asr_language: config.style.language === 'en' ? 'en' : 'fr',
     system_prompt: buildSenseSystemPrompt(config.style),
     llm_base_url: getEngineEndpoint(config),
@@ -2657,10 +2672,67 @@ ipcMain.handle('sense-transcribe-audio', async (_e, audioBase64, mimeType = 'aud
       return { ok: false, error: `ASR indisponible (HTTP ${resp.status}) : ${errTxt.slice(0, 140)}` };
     }
     const data = await resp.json();
-    return { ok: true, text: String(data.text || '').trim(), elapsedMs: data.elapsed_ms || 0 };
+    return {
+      ok: true,
+      text: String(data.text || '').trim(),
+      elapsedMs: data.elapsed_ms || 0,
+      model: data.model || '',
+    };
   } catch {
     return { ok: false, error: 'Orvion Sense arrêté : démarrez-le pour activer le micro et la dictée.' };
   }
+});
+
+ipcMain.handle('sense-preload-asr', async (_e, modelName = '') => {
+  const allowedAsr = ['tiny', 'base', 'small', 'medium', 'large-v3-turbo'];
+  const target = allowedAsr.includes(modelName)
+    ? modelName
+    : ((config.voice && config.voice.asrModel) || 'small');
+  const offline = Boolean(config.ui && config.ui.offlineStrict);
+
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    const resp = await fetch(`http://127.0.0.1:${port}/api/asr/preload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: target }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      return { ok: true, model: data.model || target, elapsedMs: data.elapsed_ms || 0, message: `Whisper « ${target} » prêt (${data.elapsed_ms || 0} ms).` };
+    }
+    if (resp.status === 403 || resp.status === 400) {
+      return { ok: false, error: data.detail || `HTTP ${resp.status}` };
+    }
+  } catch {
+    // Fallback direct Python si Orvion Sense n'est pas encore démarré
+  }
+
+  const sp = getSensePaths();
+  if (!fs.existsSync(sp.venvPy)) {
+    return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
+  }
+  const pyCode = [
+    'import sys',
+    'from pathlib import Path',
+    'from orvion_sense.asr import AsrEngine',
+    'model_name, models_dir, offline_flag = sys.argv[1:4]',
+    'eng = AsrEngine(model_name, "cpu", "int8", Path(models_dir))',
+    'print(eng.preload(local_files_only=(offline_flag == "1")))',
+  ].join('\n');
+  const r = await execFilePromise(sp.venvPy, ['-c', pyCode, target, sp.modelsDir, offline ? '1' : '0'], {
+    cwd: sp.dir,
+    env: { ...process.env, PYTHONPATH: sp.dir, PYTHONUTF8: '1' },
+    timeout: 240000,
+  });
+  if (!r.ok) {
+    return { ok: false, error: offline ? `Mode hors-ligne strict : modèle « ${target} » absent.` : ((r.stderr || '').slice(0, 220) || 'Préchargement Whisper impossible.') };
+  }
+  return { ok: true, model: target, message: `Whisper « ${target} » téléchargé et prêt !` };
 });
 
 ipcMain.handle('sense-wake-check', async (_e, audioBase64, mimeType = 'audio/webm', wakeWord = '') => {
