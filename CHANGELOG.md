@@ -5,6 +5,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.6.2] — 2026-12-30
+
+### Ajouté
+- **Mode Direct (conversation vocale en temps réel dans le Chat IA)** :
+  - Bouton 1 clic **🎙 Direct** (`#btn-chat-live`) + barre d'état animée (`#chat-live-bar` : écoute / vous parlez / réflexion / Orvion parle) avec boutons **Interrompre** et **Quitter le direct**.
+  - **Streaming vocal phrase par phrase avec pré-synthèse (prefetch)** pendant que le LLM génère encore ses tokens (`onChatChunk` → file TTS FIFO).
+  - **Tour de parole VAD continu avec annulation d'écho matérielle** (`echoCancellation`, `noiseSuppression`, `autoGainControl`) et **barge-in naturel** (parler coupe immédiatement la réponse en cours et reprend l'écoute).
+  - **Prompt oral concis** (`oralMode: true` → `buildSenseSystemPrompt`, `max_tokens: 550`) et démarrage automatique d'**Orvion Sense** s'il est arrêté.
+
 ## [2.6.1] — 2026-12-30
 
 ### Ajouté

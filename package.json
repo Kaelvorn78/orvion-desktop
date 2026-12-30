@@ -1,6 +1,6 @@
 {
   "name": "orvion-desktop",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "description": "Application Windows universelle pour installer, adapter à votre matériel et piloter vos IA locales (Strata, Ollama, LM Studio, Telegram, Voix & Vision)",
   "main": "src/main.js",
   "author": "Marceau",

@@ -775,6 +775,15 @@ window.iaLocale.onChatChunk((d) => {
   const box = document.getElementById('chat-messages');
   box.scrollTop = box.scrollHeight;
   document.getElementById('chat-meta').textContent = `Génération… ${d.tokens} tokens (${d.tokPerSec} tok/s)`;
+  const autoSpeak = document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked;
+  if (chatAv.liveMode || autoSpeak) {
+    chatAv.streamSpeechBuf += d.delta;
+    const { sentences, rest } = popReadySentences(chatAv.streamSpeechBuf);
+    chatAv.streamSpeechBuf = rest;
+    for (const s of sentences) {
+      enqueueChatTtsSentence(s);
+    }
+  }
 });
 
 document.getElementById('btn-chat-new').addEventListener('click', newChat);
@@ -854,13 +863,17 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   currentChat.messages.push({ role: 'user', content: apiContent });
 
   streamText = '';
+  chatAv.streamSpeechBuf = '';
+  chatAv.streamSpokenCount = 0;
   activeStreamEl = appendMessageBubble('assistant', '…');
   document.getElementById('chat-meta').textContent = 'Connexion au LLM…';
+  if (chatAv.liveMode) setLiveHud('thinking', 'En direct — Réflexion…', 'Parlez pour interrompre');
 
   const res = await window.iaLocale.chatStreamStart({
     messages: currentChat.messages,
     effort: document.getElementById('chat-effort').value,
     useRag: document.getElementById('chat-use-rag').checked,
+    oralMode: Boolean(chatAv.liveMode),
   });
 
   document.getElementById('btn-chat-send').disabled = false;
@@ -923,8 +936,18 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
   currentChat.id = saved.id;
   loadChats();
-  if (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked && !res.aborted && finalTxt) {
-    speakChatReply(finalTxt);
+  const autoSpeak = document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked;
+  if ((chatAv.liveMode || autoSpeak) && !res.aborted) {
+    if (chatAv.streamSpokenCount > 0) {
+      const tail = cleanSentenceForTts(chatAv.streamSpeechBuf);
+      chatAv.streamSpeechBuf = '';
+      if (tail) enqueueChatTtsSentence(tail);
+    } else if (finalTxt) {
+      speakChatReply(finalTxt);
+    }
+  } else if (chatAv.liveMode && !chatAv.playingTts && !chatAv.ttsQueue.length) {
+    chatAv.liveCooldownUntil = Date.now() + 300;
+    setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
   }
 });
 
@@ -950,7 +973,59 @@ const chatAv = {
   vadSpeechStart: 0,
   vadLastVoiceAt: 0,
   vadBusy: false,
+  // Mode Direct (conversation vocale temps réel + streaming TTS + barge-in)
+  liveMode: false,
+  liveAudioStream: null,
+  liveAudioCtx: null,
+  liveAnalyser: null,
+  liveRaf: null,
+  liveRecorder: null,
+  liveChunks: [],
+  liveSpeechStart: 0,
+  liveLastVoiceAt: 0,
+  liveCooldownUntil: 0,
+  bargeInSince: 0,
+  streamSpeechBuf: '',
+  streamSpokenCount: 0,
+  ttsPrefetch: null,
+  ttsGenId: 0,
 };
+
+function setLiveHud(mode, label, hint) {
+  const orb = document.getElementById('live-orb');
+  const lbl = document.getElementById('live-state-label');
+  const h = document.getElementById('live-hint');
+  if (orb) orb.className = `live-orb ${mode || 'listening'}`;
+  if (lbl && label) lbl.textContent = label;
+  if (h && hint) h.textContent = hint;
+}
+
+function cleanSentenceForTts(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' (bloc de code omis) ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_>~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function popReadySentences(buffer) {
+  const src = String(buffer || '');
+  const sentences = [];
+  let rest = src;
+  const re = /^([\s\S]*?[.!?…])(?:\s+|$)/;
+  while (true) {
+    const m = rest.match(re);
+    if (!m) break;
+    const candidate = cleanSentenceForTts(m[1]);
+    // Éviter de découper des abréviations trop courtes
+    if (candidate.length < 18 && rest.length < 120) break;
+    if (candidate) sentences.push(candidate.slice(0, 360));
+    rest = rest.slice(m[0].length);
+  }
+  return { sentences, rest };
+}
 
 function showChatGestureOsd(label) {
   const osd = document.getElementById('chat-gesture-osd');
@@ -962,7 +1037,9 @@ function showChatGestureOsd(label) {
 }
 
 function stopChatAudio() {
+  chatAv.ttsGenId += 1;
   chatAv.ttsQueue = [];
+  chatAv.ttsPrefetch = null;
   chatAv.playingTts = false;
   if (chatAv.ttsAudio) {
     chatAv.ttsAudio.pause();
@@ -997,31 +1074,73 @@ function splitForTts(text, maxChunk = 340, maxChunks = 4) {
   return chunks;
 }
 
+function startTtsPrefetch() {
+  if (chatAv.ttsPrefetch || !chatAv.ttsQueue.length) return;
+  const nextText = chatAv.ttsQueue[0];
+  const genId = chatAv.ttsGenId;
+  const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
+  const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
+  chatAv.ttsPrefetch = {
+    genId,
+    text: nextText,
+    promise: window.iaLocale.previewVoice(vKey, nextText, ls),
+  };
+}
+
+function enqueueChatTtsSentence(sentence) {
+  const clean = cleanSentenceForTts(sentence).slice(0, 360);
+  if (!clean) return;
+  chatAv.streamSpokenCount += 1;
+  chatAv.ttsQueue.push(clean);
+  if (!chatAv.playingTts) playNextChatTts();
+  else startTtsPrefetch();
+}
+
 async function playNextChatTts() {
   if (chatAv.playingTts) return;
   const next = chatAv.ttsQueue.shift();
   const stopBtn = document.getElementById('btn-chat-audio-stop');
   if (!next) {
     if (stopBtn) stopBtn.classList.add('hidden');
+    if (chatAv.liveMode && !activeStreamEl) {
+      chatAv.liveCooldownUntil = Date.now() + 380;
+      setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+    }
     return;
   }
+  const genId = chatAv.ttsGenId;
   chatAv.playingTts = true;
   if (stopBtn) stopBtn.classList.remove('hidden');
-  const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
-  const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
-  const vr = await window.iaLocale.previewVoice(vKey, next, ls);
-  if (!chatAv.playingTts) return;
+  if (chatAv.liveMode) setLiveHud('speaking', 'En direct — Orvion parle…', 'Parlez pour interrompre');
+
+  let vrPromise;
+  if (chatAv.ttsPrefetch && chatAv.ttsPrefetch.genId === genId && chatAv.ttsPrefetch.text === next) {
+    vrPromise = chatAv.ttsPrefetch.promise;
+    chatAv.ttsPrefetch = null;
+  } else {
+    const vKey = (currentConfig && currentConfig.voice && currentConfig.voice.activeVoice) || 'fr_FR-siwis-medium';
+    const ls = Number((currentConfig && currentConfig.voice && currentConfig.voice.lengthScale) || 1.0);
+    vrPromise = window.iaLocale.previewVoice(vKey, next, ls);
+  }
+  // Pré-synthétiser la phrase suivante pendant que celle-ci se charge/joue
+  startTtsPrefetch();
+
+  const vr = await vrPromise;
+  if (!chatAv.playingTts || genId !== chatAv.ttsGenId) return;
   if (!vr || !vr.ok) {
     chatAv.playingTts = false;
     chatAv.ttsQueue = [];
+    chatAv.ttsPrefetch = null;
     if (stopBtn) stopBtn.classList.add('hidden');
     if (vr && vr.error) showToast(vr.error);
+    if (chatAv.liveMode) setLiveHud('listening', 'En direct — À l’écoute…', 'Démarrez Orvion Sense pour la voix');
     return;
   }
   const audio = new Audio(vr.dataUrl);
   chatAv.ttsAudio = audio;
   const finish = () => {
     if (chatAv.ttsAudio === audio) chatAv.ttsAudio = null;
+    if (genId !== chatAv.ttsGenId) return;
     chatAv.playingTts = false;
     playNextChatTts();
   };
@@ -1292,7 +1411,168 @@ document.querySelectorAll('#chat-audio-ctrl [data-win-act]').forEach((btn) => {
     }
   });
 });
+function interruptLiveConversation() {
+  if (activeStreamEl) {
+    window.iaLocale.chatStreamAbort();
+  }
+  stopChatAudio();
+  chatAv.streamSpeechBuf = '';
+  chatAv.bargeInSince = 0;
+  chatAv.liveCooldownUntil = 0;
+  if (chatAv.liveMode) {
+    setLiveHud('listening', 'En direct — Interrompu, à l’écoute…', 'Parlez naturellement');
+  }
+}
+
+function liveLoop() {
+  if (!chatAv.liveMode || !chatAv.liveAnalyser) return;
+  const data = new Uint8Array(chatAv.liveAnalyser.fftSize);
+  chatAv.liveAnalyser.getByteTimeDomainData(data);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const v = (data[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / data.length);
+  const canvas = document.getElementById('chat-av-meter');
+  if (canvas && !chatAv.analyser) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const pct = Math.min(1, rms * 5.2);
+    ctx.fillStyle = pct > 0.25 ? '#22c55e' : '#38bdf8';
+    ctx.fillRect(0, 0, Math.round(canvas.width * pct), canvas.height);
+  }
+
+  const now = Date.now();
+  const isBusySpeaking = Boolean(chatAv.playingTts || activeStreamEl);
+
+  // Interruption naturelle (barge-in) : voix soutenue >= 220 ms pendant qu'Orvion parle/génère
+  if (isBusySpeaking && !chatAv.liveRecorder) {
+    if (rms >= 0.095) {
+      if (!chatAv.bargeInSince) chatAv.bargeInSince = now;
+      else if (now - chatAv.bargeInSince >= 220) {
+        interruptLiveConversation();
+      }
+    } else {
+      chatAv.bargeInSince = 0;
+    }
+    chatAv.liveRaf = requestAnimationFrame(liveLoop);
+    return;
+  }
+
+  // Tour de parole VAD continu avec annulation d'écho
+  if (!chatAv.vadBusy && !activeStreamEl && !chatAv.playingTts && !chatAv.micRecorder && now >= chatAv.liveCooldownUntil) {
+    if (rms >= 0.042) {
+      chatAv.liveLastVoiceAt = now;
+      if (!chatAv.liveRecorder && chatAv.liveAudioStream) {
+        chatAv.liveChunks = [];
+        const rec = new MediaRecorder(chatAv.liveAudioStream);
+        chatAv.liveRecorder = rec;
+        chatAv.liveSpeechStart = now;
+        rec.ondataavailable = (ev) => { if (ev.data.size > 0) chatAv.liveChunks.push(ev.data); };
+        rec.onstop = async () => {
+          const dur = Date.now() - chatAv.liveSpeechStart;
+          const mime = rec.mimeType || 'audio/webm';
+          const blob = new Blob(chatAv.liveChunks, { type: mime });
+          chatAv.liveRecorder = null;
+          if (!chatAv.liveMode) return;
+          if (dur >= 450 && blob.size > 1400) {
+            chatAv.vadBusy = true;
+            setLiveHud('thinking', 'En direct — Transcription & réflexion…', 'Parlez pour interrompre');
+            try {
+              await transcribeAndSubmitChatBlob(blob, mime);
+            } finally {
+              chatAv.vadBusy = false;
+              if (chatAv.liveMode && !chatAv.playingTts && !activeStreamEl) {
+                setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+              }
+            }
+          } else if (chatAv.liveMode) {
+            setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+          }
+        };
+        rec.start();
+        setLiveHud('hearing', 'En direct — Vous parlez…', 'Relâchez / silence pour envoyer');
+      }
+    } else if (chatAv.liveRecorder && (now - chatAv.liveLastVoiceAt > 950 || now - chatAv.liveSpeechStart > 18000)) {
+      chatAv.liveRecorder.stop();
+    }
+  }
+
+  chatAv.liveRaf = requestAnimationFrame(liveLoop);
+}
+
+function stopLiveConversation() {
+  chatAv.liveMode = false;
+  if (chatAv.liveRaf) { cancelAnimationFrame(chatAv.liveRaf); chatAv.liveRaf = null; }
+  if (chatAv.liveRecorder && chatAv.liveRecorder.state === 'recording') chatAv.liveRecorder.stop();
+  chatAv.liveRecorder = null;
+  if (chatAv.liveAudioStream) {
+    chatAv.liveAudioStream.getTracks().forEach((t) => t.stop());
+    chatAv.liveAudioStream = null;
+  }
+  if (chatAv.liveAudioCtx) {
+    chatAv.liveAudioCtx.close().catch(() => {});
+    chatAv.liveAudioCtx = null;
+    chatAv.liveAnalyser = null;
+  }
+  stopChatAudio();
+  const bar = document.getElementById('chat-live-bar');
+  if (bar) bar.classList.add('hidden');
+  const btn = document.getElementById('btn-chat-live');
+  if (btn) {
+    btn.classList.remove('recording');
+    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.live', '🎙 Direct') : '🎙 Direct';
+  }
+}
+
+async function startLiveConversation() {
+  if (chatAv.liveMode) {
+    stopLiveConversation();
+    return;
+  }
+  try {
+    // Vérifier / démarrer Orvion Sense automatiquement si arrêté
+    const st = await window.iaLocale.getStatus(false);
+    const senseUp = Boolean(st && st.services && st.services.orvionSense && st.services.orvionSense.up);
+    if (!senseUp) {
+      showToast('Démarrage d’Orvion Sense pour le mode Direct…');
+      await window.iaLocale.serviceAction('orvionSense', 'start');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    chatAv.liveAudioStream = stream;
+    chatAv.liveAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = chatAv.liveAudioCtx.createMediaStreamSource(stream);
+    chatAv.liveAnalyser = chatAv.liveAudioCtx.createAnalyser();
+    chatAv.liveAnalyser.fftSize = 512;
+    src.connect(chatAv.liveAnalyser);
+    chatAv.liveMode = true;
+    chatAv.liveCooldownUntil = Date.now() + 250;
+    chatAv.bargeInSince = 0;
+
+    const autoChk = document.getElementById('chat-auto-speak');
+    if (autoChk) autoChk.checked = true;
+    document.getElementById('chat-live-bar').classList.remove('hidden');
+    const btn = document.getElementById('btn-chat-live');
+    if (btn) {
+      btn.classList.add('recording');
+      btn.textContent = '⏹ Direct';
+    }
+    setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+    liveLoop();
+  } catch (err) {
+    stopLiveConversation();
+    showToast(`Mode Direct impossible : ${err.message}`);
+  }
+}
+
+document.getElementById('btn-chat-live').addEventListener('click', startLiveConversation);
+document.getElementById('btn-live-interrupt').addEventListener('click', interruptLiveConversation);
+document.getElementById('btn-live-stop').addEventListener('click', stopLiveConversation);
 window.addEventListener('beforeunload', () => {
+  stopLiveConversation();
   stopChatAudio();
   stopChatCamera();
 });

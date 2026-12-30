@@ -660,7 +660,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.6.1',
+    title: 'Orvion v2.6.2',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2424,7 +2424,8 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
   }
 
   const memCtx = formatMemoryContext(loadMemory(activeWs().wsPaths.memoryFile));
-  const sysPrompt = memCtx ? `${buildSystemPrompt(config.style)}\n\n${memCtx}` : buildSystemPrompt(config.style);
+  const basePrompt = payload.oralMode ? buildSenseSystemPrompt(config.style) : buildSystemPrompt(config.style);
+  const sysPrompt = memCtx ? `${basePrompt}\n\n${memCtx}` : basePrompt;
   const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system').map((m) => ({ ...m }));
 
   let ragSources = [];
@@ -2464,8 +2465,8 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
   const body = {
     model: modelId,
     messages: [{ role: 'system', content: sysPrompt }, ...userMessages],
-    temperature: 0.3,
-    max_tokens: 2048,
+    temperature: payload.oralMode ? 0.4 : 0.3,
+    max_tokens: payload.oralMode ? 550 : 2048,
     stream: true,
     stream_options: { include_usage: true },
   };
