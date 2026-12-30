@@ -31,6 +31,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
         ...process.env,
         APPDATA: tmpAppData,
         LOCALAPPDATA: tmpLocalAppData,
+        ORVION_USER_DATA_DIR: userDataDir,
       },
     });
     const page = await app.firstWindow();

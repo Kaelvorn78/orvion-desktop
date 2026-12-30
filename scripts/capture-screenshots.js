@@ -65,7 +65,12 @@ async function main() {
   try {
     app = await electron.launch({
       args: [repoRoot],
-      env: { ...process.env, APPDATA: tmpAppData, LOCALAPPDATA: tmpLocalAppData },
+      env: {
+        ...process.env,
+        APPDATA: tmpAppData,
+        LOCALAPPDATA: tmpLocalAppData,
+        ORVION_USER_DATA_DIR: userDataDir,
+      },
     });
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1280, height: 820 });

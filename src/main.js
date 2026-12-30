@@ -83,6 +83,10 @@ let hwSpecCache = { ts: 0, value: null };
 let ollamaModelsCache = { ts: 0, value: [] };
 let lastTrayLabel = '';
 
+if (process.env.ORVION_USER_DATA_DIR) {
+  app.setPath('userData', process.env.ORVION_USER_DATA_DIR);
+}
+
 // Single-instance lock so shortcuts focus the running window
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
