@@ -37,12 +37,15 @@ Pour arrêter :
 - `GET /` — Interface Miroir WebRTC locale (caméra, micro, vu-mètre, détection mouvement, voix Piper).
 - `GET /health` & `GET /api/status` — État de santé, LLM local (`127.0.0.1:8080/v1`), ASR et voix installées.
 - `GET /api/voices` & `POST /api/voices/{voice_id}/download` — Catalogue et téléchargement résumable (`.part`).
+- `GET /api/asr/models` — Catalogue des modèles Whisper MIT (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) et mot d'activation.
 - `POST /api/config` — Met à jour `config.toml` dans `%LOCALAPPDATA%\Orvion\sense\config.toml`.
 - `POST /api/tts` & **`POST /v1/audio/speech`** — Synthèse vocale WAV (compatible OpenAI).
 - `POST /api/asr` & **`POST /v1/audio/transcriptions`** — Reconnaissance vocale (compatible OpenAI).
+- `POST /api/wake/check` — Détection locale du mot d'activation (« Orvion » + variantes phonétiques).
 - `POST /api/vision/motion` — Score de mouvement et luminosité entre deux images.
 - `POST /api/search` — Recherche web à la demande (`ddgs` + repli Wikipedia FR), bloquée si `offline_strict = true`.
-- `POST /api/interact` — Pipeline complet en 1 appel : Audio + Image caméra + recherche web optionnelle (`web_search=auto|true|false`) → Whisper → LLM local → Piper WAV + sources.
+- `POST /api/interact/stream` — Pipeline temps réel en **streaming SSE** (texte token par token + synthèse Piper phrase par phrase en file audio FIFO).
+- `POST /api/interact` — Pipeline complet en 1 appel JSON : Audio + Image caméra + recherche web optionnelle (`web_search=auto|true|false`) → Whisper → LLM local → Piper WAV + sources.
 
 ## Sécurité
 

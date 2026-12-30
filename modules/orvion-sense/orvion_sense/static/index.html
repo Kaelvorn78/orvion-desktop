@@ -20,6 +20,7 @@
         <span class="pill" id="pill-llm">LLM : …</span>
         <span class="pill" id="pill-asr">ASR : CPU</span>
         <span class="pill" id="pill-tts">TTS : …</span>
+        <span class="pill" id="pill-wake">Veille : off</span>
         <span class="pill" id="pill-motion">Présence : off</span>
       </div>
     </header>
@@ -44,6 +45,11 @@
           <button id="btn-media" class="btn btn-primary">Activer caméra &amp; micro</button>
           <button id="btn-talk" class="btn btn-accent" disabled>Parler</button>
           <button id="btn-look" class="btn btn-ghost" disabled>Regarder &amp; décrire</button>
+          <button id="btn-stop-audio" class="btn btn-tiny btn-ghost hidden">Stop audio</button>
+          <label class="toggle" title="Écoute mains libres locale (VAD micro + mot d'activation)">
+            <input type="checkbox" id="chk-wake" />
+            <span>Dis « Orvion »</span>
+          </label>
           <label class="toggle">
             <input type="checkbox" id="chk-send-cam" checked />
             <span>Joindre vue caméra</span>
@@ -96,6 +102,30 @@
           <div class="row-gap mt8">
             <button id="btn-test-voice" class="btn btn-ghost">Tester la voix active</button>
           </div>
+        </section>
+
+        <section class="card asr-card">
+          <h2>Écoute Whisper &amp; Mot d'activation</h2>
+          <div class="asr-form">
+            <label class="asr-field">
+              <span class="small muted">Modèle Whisper (CPU int8)</span>
+              <select id="sel-whisper" class="select-sm"></select>
+            </label>
+            <label class="asr-field">
+              <span class="small muted">Langue d'écoute</span>
+              <select id="sel-lang" class="select-sm">
+                <option value="fr">Français (fr)</option>
+                <option value="en">English (en)</option>
+                <option value="">Automatique</option>
+              </select>
+            </label>
+            <label class="asr-field">
+              <span class="small muted">Mot d'activation</span>
+              <input id="inp-wake" type="text" class="input-sm" maxlength="32" value="orvion" placeholder="orvion" />
+            </label>
+            <button id="btn-save-asr" class="btn btn-primary btn-tiny">Appliquer</button>
+          </div>
+          <div class="small muted mt8" id="asr-save-msg"></div>
         </section>
       </aside>
     </main>

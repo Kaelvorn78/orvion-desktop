@@ -3,6 +3,14 @@
 Toutes les modifications notables d'**Orvion** *(anciennement Mon IA Locale)* sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Ajouté
+- **Orvion Sense — Enrichissement voix & mains libres** :
+  - **Streaming vocal SSE (`POST /api/interact/stream`)** : affichage token par token + synthèse vocale Piper phrase par phrase avec file audio FIFO et bouton *Stop audio*.
+  - **Mot d'activation local (« Orvion »)** : écoute mains libres par VAD WebAudio (0 % CPU en silence), endpoint `POST /api/wake/check` avec variantes phonétiques (*Orvion / Orion*), bip discret et pause automatique pendant la réponse.
+  - **Sélecteur Whisper & Langue dans l'UI** (`GET /api/asr/models`) : choix direct entre `tiny`, `base`, `small`, `medium` et `large-v3-turbo` (MIT), langue (`fr` / `en` / `auto`) et mot d'activation personnalisable.
+
 ## [2.2.1] — 2026-12-30
 
 ### Sécurité

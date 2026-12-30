@@ -3,20 +3,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __license__, __version__
-from .asr import AsrEngine
+from .asr import WHISPER_MODELS, AsrEngine, match_wake_word
 from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
-from .llm import LocalLlmClient
+from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
 from .tts import TtsEngine
 from .vision import MotionDetector, prepare_vision_data_url
@@ -99,6 +101,7 @@ class ConfigUpdateRequest(BaseModel):
     asr_model: str | None = None
     asr_device: str | None = None
     asr_language: str | None = None
+    wake_word: str | None = None
     tts_voice: str | None = None
     tts_speaker_id: int | None = None
     tts_length_scale: float | None = Field(default=None, ge=0.5, le=2.0)
@@ -139,13 +142,26 @@ async def status() -> dict[str, Any]:
             "model": cfg.asr_model,
             "device": cfg.asr_device,
             "compute_type": cfg.asr_compute_type,
+            "language": cfg.asr_language,
+            "wake_word": cfg.wake_word,
             "loaded": asr_engine.loaded,
+            "models": list(WHISPER_MODELS.values()),
         },
         "tts": {
             "voice": cfg.tts_voice,
             "loaded_voice_id": tts_engine.loaded_voice_id,
             "installed_voices": sum(1 for v in voices if v["installed"]),
         },
+    }
+
+
+@app.get("/api/asr/models")
+async def get_asr_models() -> dict[str, Any]:
+    return {
+        "active": cfg.asr_model,
+        "language": cfg.asr_language,
+        "wake_word": cfg.wake_word,
+        "models": list(WHISPER_MODELS.values()),
     }
 
 
@@ -178,6 +194,11 @@ async def update_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
     updates = payload.model_dump(exclude_none=True)
     if "asr_device" in updates:
         updates["asr_device"] = "cuda" if updates["asr_device"] == "cuda" else "cpu"
+    if "asr_model" in updates and updates["asr_model"] not in WHISPER_MODELS:
+        raise HTTPException(status_code=400, detail=f"Modèle Whisper inconnu : {updates['asr_model']}")
+    if "wake_word" in updates:
+        clean_wake = str(updates["wake_word"]).strip().lower()[:32]
+        updates["wake_word"] = clean_wake or "orvion"
     if "tts_voice" in updates and updates["tts_voice"] not in FRENCH_PIPER_VOICES:
         raise HTTPException(status_code=400, detail=f"Voix inconnue : {updates['tts_voice']}")
     if "llm_base_url" in updates:
@@ -311,6 +332,201 @@ async def api_search(req: SearchRequest) -> dict[str, Any]:
         )
     results = search_web(req.query, max_results=req.max_results)
     return {"ok": True, "query": req.query, "results": results}
+
+
+@app.post("/api/wake/check")
+async def api_wake_check(
+    audio: UploadFile = File(...),
+    wake_word: str | None = Form(default=None),
+) -> dict[str, Any]:
+    """Vérifie si un court extrait audio contient le mot d'activation (100 % local CPU)."""
+    audio_bytes = await _read_bounded(audio, MAX_AUDIO_BYTES, "Fichier audio")
+    if not audio_bytes:
+        return {"ok": True, "triggered": False, "transcript": "", "command": ""}
+    try:
+        res = await asyncio.to_thread(
+            asr_engine.transcribe_bytes,
+            audio_bytes,
+            cfg.asr_language,
+            cfg.offline_strict,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur détection mot d'activation : {exc}") from exc
+
+    target_wake = (wake_word or cfg.wake_word or "orvion").strip()
+    triggered, command = match_wake_word(res["text"], target_wake)
+    return {
+        "ok": True,
+        "triggered": triggered,
+        "wake_word": target_wake,
+        "transcript": res["text"],
+        "command": command,
+        "elapsed_ms": res["elapsed_ms"],
+    }
+
+
+def _sse_event(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@app.post("/api/interact/stream")
+async def api_interact_stream(
+    text: str | None = Form(default=None),
+    audio: UploadFile | None = File(default=None),
+    image: UploadFile | None = File(default=None),
+    history_json: str | None = Form(default=None),
+    speak: bool = Form(default=True),
+    web_search: str = Form(default="auto"),
+) -> StreamingResponse:
+    """Pipeline en streaming SSE : ASR + Vision + Web -> tokens LLM + TTS phrase par phrase."""
+    transcript = (text or "").strip()
+    asr_ms = 0.0
+
+    if audio is not None and not transcript:
+        audio_bytes = await _read_bounded(audio, MAX_AUDIO_BYTES, "Fichier audio")
+        if audio_bytes:
+            asr_res = await asyncio.to_thread(
+                asr_engine.transcribe_bytes,
+                audio_bytes,
+                cfg.asr_language,
+                cfg.offline_strict,
+            )
+            transcript = asr_res["text"]
+            asr_ms = asr_res["elapsed_ms"]
+
+    image_data_url: str | None = None
+    motion_info: dict[str, Any] | None = None
+    if image is not None:
+        image_bytes = await _read_bounded(image, MAX_IMAGE_BYTES, "Image")
+        if image_bytes:
+            motion_info = motion_detector.analyze(image_bytes)
+            image_data_url = prepare_vision_data_url(image_bytes)
+
+    if not transcript and not image_data_url:
+        raise HTTPException(status_code=400, detail="Fournissez du texte, de l'audio ou une image.")
+
+    sources: list[dict[str, str]] = []
+    web_search_used = False
+    mode = str(web_search or "auto").strip().lower()
+    want_search = (
+        not cfg.offline_strict
+        and cfg.web_search_enabled
+        and bool(transcript)
+        and (mode == "true" or (mode == "auto" and cfg.web_search_auto and should_trigger_web_search(transcript)))
+    )
+    llm_user_text = transcript
+    if want_search:
+        sources = await asyncio.to_thread(search_web, transcript, cfg.web_search_max_results)
+        if sources:
+            web_search_used = True
+            llm_user_text = f"{format_search_context(transcript, sources)}\n\nQuestion utilisateur : {transcript}"
+
+    history: list[dict[str, str]] = []
+    if history_json:
+        try:
+            parsed = json.loads(history_json)
+            if isinstance(parsed, list):
+                history = [x for x in parsed if isinstance(x, dict)]
+        except json.JSONDecodeError:
+            history = []
+
+    async def event_gen() -> AsyncIterator[str]:
+        yield _sse_event(
+            "meta",
+            {
+                "transcript": transcript,
+                "sources": sources,
+                "web_search_used": web_search_used,
+                "motion": motion_info,
+                "asr_ms": asr_ms,
+            },
+        )
+        full_reply = ""
+        sentence_buf = ""
+        audio_idx = 0
+        total_tts_ms = 0.0
+        llm_ms = 0.0
+        model_id = ""
+        tts_warning: str | None = None
+
+        async def _emit_sentence(sentence: str) -> str | None:
+            nonlocal audio_idx, total_tts_ms, tts_warning
+            if not speak or not sentence.strip():
+                return None
+            try:
+                wav_bytes, tts_ms = await asyncio.to_thread(
+                    tts_engine.synthesize_wav,
+                    sentence.strip(),
+                    cfg.tts_voice,
+                    cfg.tts_speaker_id,
+                    cfg.tts_length_scale,
+                )
+                total_tts_ms += tts_ms
+                idx = audio_idx
+                audio_idx += 1
+                return _sse_event(
+                    "audio",
+                    {
+                        "index": idx,
+                        "text": sentence.strip(),
+                        "wav_b64": base64.b64encode(wav_bytes).decode("ascii"),
+                        "tts_ms": tts_ms,
+                    },
+                )
+            except FileNotFoundError as exc:
+                tts_warning = str(exc)
+                return None
+
+        try:
+            async for item in llm_client.chat_stream(
+                cfg,
+                user_text=llm_user_text,
+                image_data_url=image_data_url,
+                history=history,
+            ):
+                if item["type"] == "token":
+                    delta = item["delta"]
+                    model_id = item["model"]
+                    full_reply += delta
+                    sentence_buf += delta
+                    yield _sse_event("token", {"delta": delta})
+                    ready, sentence_buf = pop_complete_sentences(sentence_buf)
+                    for sentence in ready:
+                        ev = await _emit_sentence(sentence)
+                        if ev:
+                            yield ev
+                elif item["type"] == "done":
+                    model_id = item["model"]
+                    llm_ms = item["elapsed_ms"]
+
+            if sentence_buf.strip():
+                ev = await _emit_sentence(sentence_buf.strip())
+                if ev:
+                    yield ev
+
+            yield _sse_event(
+                "done",
+                {
+                    "reply": full_reply.strip(),
+                    "model": model_id,
+                    "tts_warning": tts_warning,
+                    "web_search_used": web_search_used,
+                    "sources": sources,
+                    "latencies_ms": {
+                        "asr": asr_ms,
+                        "llm": llm_ms,
+                        "tts": round(total_tts_ms, 1),
+                    },
+                },
+            )
+        except Exception as exc:
+            yield _sse_event("error", {"detail": f"LLM local inaccessible : {exc}"})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/interact")

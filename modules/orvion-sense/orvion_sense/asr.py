@@ -4,12 +4,52 @@
 from __future__ import annotations
 
 import io
+import re
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+WHISPER_MODELS: dict[str, dict[str, Any]] = {
+    "tiny": {"id": "tiny", "label": "Whisper Tiny (ultra-rapide)", "size_mb": 75, "license": "MIT"},
+    "base": {"id": "base", "label": "Whisper Base (équilibré)", "size_mb": 145, "license": "MIT"},
+    "small": {"id": "small", "label": "Whisper Small (précis FR)", "size_mb": 465, "license": "MIT"},
+    "medium": {"id": "medium", "label": "Whisper Medium (haute précision)", "size_mb": 1500, "license": "MIT"},
+    "large-v3-turbo": {"id": "large-v3-turbo", "label": "Whisper Large-v3-Turbo (max)", "size_mb": 1600, "license": "MIT"},
+}
+
+_DEFAULT_WAKE_ALIASES: dict[str, tuple[str, ...]] = {
+    "orvion": ("orvion", "orion", "orbion", "orvian", "orvillon", "horvion"),
+}
+
+
+def _strip_accents(text: str) -> str:
+    norm = unicodedata.normalize("NFD", text or "")
+    return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
+
+
+def match_wake_word(transcript: str, wake_word: str = "orvion") -> tuple[bool, str]:
+    """Détecte le mot d'activation (avec variantes phonétiques) et renvoie (trouvé, commande_restante)."""
+    raw = (transcript or "").strip()
+    if not raw:
+        return False, ""
+    target = _strip_accents(wake_word).lower().strip() or "orvion"
+    variants = list(_DEFAULT_WAKE_ALIASES.get(target, (target,)))
+    if target not in variants:
+        variants.insert(0, target)
+
+    norm_raw = _strip_accents(raw)
+    pattern = r"\b(?:" + "|".join(re.escape(v) for v in variants) + r")\b[\s,.:;!?-]*"
+    m = re.search(pattern, norm_raw, flags=re.IGNORECASE)
+    if not m:
+        return False, ""
+
+    # Conserve la commande après le mot d'activation dans le texte original (avec accents)
+    remainder = raw[m.end():].lstrip(" ,.:;!?-\t\n").strip()
+    return True, remainder
 
 
 def decode_audio_16k_mono(audio_bytes: bytes) -> np.ndarray:

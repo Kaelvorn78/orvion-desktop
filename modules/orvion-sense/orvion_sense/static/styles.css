@@ -83,6 +83,12 @@ body {
   background: #020617; color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 5px 8px; font-size: 12px; max-width: 240px;
 }
+.input-sm {
+  background: #020617; color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 5px 8px; font-size: 12px; width: 130px;
+}
+.asr-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.asr-field { display: flex; flex-direction: column; gap: 4px; }
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .source-link {
   font-size: 11px; color: #7dd3fc; text-decoration: none;

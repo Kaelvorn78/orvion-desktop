@@ -132,3 +132,41 @@ def test_web_search_trigger_and_offline_guard() -> None:
         assert resp.status_code == 403
     finally:
         server.cfg.offline_strict = prev
+
+
+def test_whisper_catalog_wake_word_and_sentence_split() -> None:
+    from orvion_sense import server
+    from orvion_sense.asr import WHISPER_MODELS, match_wake_word
+    from orvion_sense.llm import pop_complete_sentences
+
+    assert {"tiny", "base", "small", "medium", "large-v3-turbo"} <= set(WHISPER_MODELS.keys())
+
+    ok, cmd = match_wake_word("Orvion, quelle heure est-il ?", "orvion")
+    assert ok is True
+    assert cmd == "quelle heure est-il ?"
+
+    ok_alias, cmd_alias = match_wake_word("Salut Orion donne moi la météo", "orvion")
+    assert ok_alias is True
+    assert "météo" in cmd_alias
+
+    ok_alone, cmd_alone = match_wake_word("Orvion.", "orvion")
+    assert ok_alone is True
+    assert cmd_alone == ""
+
+    nope, _ = match_wake_word("Bonjour tout le monde", "orvion")
+    assert nope is False
+
+    ready, tail = pop_complete_sentences(
+        "Bonjour, je suis Orvion Sense. Voici une deuxième phrase complète ! En cours"
+    )
+    assert len(ready) == 2
+    assert ready[0].startswith("Bonjour")
+    assert tail == "En cours"
+
+    client = TestClient(server.app)
+    r_models = client.get("/api/asr/models")
+    assert r_models.status_code == 200
+    assert len(r_models.json()["models"]) >= 5
+
+    r_bad = client.post("/api/config", json={"asr_model": "modele-inexistant"})
+    assert r_bad.status_code == 400

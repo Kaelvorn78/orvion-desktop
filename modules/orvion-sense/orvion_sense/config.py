@@ -44,6 +44,7 @@ class SenseConfig:
     asr_device: str = "cpu"
     asr_compute_type: str = "int8"
     asr_language: str = "fr"
+    wake_word: str = "orvion"
     tts_voice: str = "fr_FR-siwis-medium"
     tts_speaker_id: int | None = None
     tts_length_scale: float = 1.0
