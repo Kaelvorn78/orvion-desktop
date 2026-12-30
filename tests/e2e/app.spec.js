@@ -174,6 +174,36 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.keyboard.press('Escape');
     await expect(page.locator('#cmd-modal')).toBeHidden();
     await expect(page.locator('#confirm-voice-hint')).toBeAttached();
+
+    // Assistant 3/3 : choix Interface Essentielle vs Interface Complète (Expert)
+    await page.click('.nav-btn[data-tab="dashboard"]');
+    await page.click('#btn-open-wizard');
+    await expect(page.locator('#wizard-modal')).toBeVisible();
+    await expect(page.locator('#wizard-title')).toContainText('1/3');
+    await page.click('#wizard-next');
+    await expect(page.locator('#wizard-title')).toContainText('2/3');
+    await page.click('#wizard-next');
+    await expect(page.locator('#wizard-title')).toContainText('3/3');
+    await expect(page.locator('[data-wizard-ui="essential"]')).toBeVisible();
+    await expect(page.locator('[data-wizard-ui="expert"]')).toBeVisible();
+    await page.click('[data-wizard-ui="essential"]');
+    await page.click('#wizard-next');
+    await expect(page.locator('#wizard-modal')).toBeHidden();
+    await expect(page.locator('body')).toHaveClass(/simple-mode/);
+    await expect(page.locator('#tab-dashboard')).toHaveAttribute('data-dash-layout', 'focus');
+
+    // En disposition Essentiel, la catégorie Outils (où se trouve l'assistant) est masquée jusqu'à filtre
+    await page.click('.dash-cat-pill[data-cat-filter="peripherals"]');
+    await page.click('#btn-open-wizard');
+    await expect(page.locator('#wizard-title')).toContainText('1/3');
+    await page.click('#wizard-next');
+    await expect(page.locator('#wizard-title')).toContainText('2/3');
+    await page.click('#wizard-next');
+    await page.click('[data-wizard-ui="expert"]');
+    await page.click('#wizard-next');
+    await expect(page.locator('#wizard-modal')).toBeHidden();
+    await expect(page.locator('body')).not.toHaveClass(/simple-mode/);
+    await expect(page.locator('#tab-dashboard')).toHaveAttribute('data-dash-layout', 'standard');
   } finally {
     if (app) await app.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });

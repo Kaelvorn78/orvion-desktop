@@ -34,6 +34,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 - **Réorganisation Drag & Drop + Préréglages nommés** (`config.ui.dashboardOrder`, `dashboardPresets`) : glissez-déposez librement les 5 catégories du tableau de bord (`⠿`) et basculez entre les profils intégrés (**💻 Dev**, **🎙 Streaming**, **📊 Monitoring**) ou vos profils personnalisés (`💾`).
 - **Bibliothèque de prompts & commandes slash par espace + Export Markdown / PDF** (`src/core/prompts.js`, `#prompts-modal`) : commandes `/resume`, `/mail`, `/trad`, `/code-review` + commandes personnalisées par espace (`Perso`, `Travail`, `Code`) et export direct de toute discussion en **Markdown (`.md`)** ou **PDF (`.pdf`)**.
 - **Gestion multi-écrans & Mini-widget bureau** (`src/renderer/widget.html`, `widget.js`, `#dash-display-select`) : choix de l'écran cible pour *Mode Veille*, *AirControl* et *Mini-widget*, plus widget flottant discret (horloge, jauges CPU/VRAM, dictée `🎙`, ouverture rapide et fermeture).
+- **Assistant de premier lancement anti-surcharge** : choix à l'étape 3/3 entre **✨ Interface Essentielle (recommandé)** (disposition *Essentiel* + *Mode simple*, graphes masqués au démarrage) et **⚙ Interface Complète (Expert)** (tableau de bord complet avec graphes PC, alertes, Drag & Drop, MCP, Arena et réglages avancés).
 
 ## [2.10.0] — 2026-12-30
 

@@ -651,8 +651,13 @@ function attachImageFile(file) {
 // ---------------------------------------------------------------------------
 // Onboarding Wizard
 // ---------------------------------------------------------------------------
+let wizardUiMode = 'essential';
+
 function openWizard() {
   wizardStep = 0;
+  wizardUiMode = (currentConfig && currentConfig.onboardingDone && currentConfig.ui && !currentConfig.ui.simpleMode)
+    ? 'expert'
+    : 'essential';
   document.getElementById('wizard-modal').classList.remove('hidden');
   renderWizardStep();
 }
@@ -707,12 +712,44 @@ async function renderWizardStep() {
     body.appendChild(wrap);
     nextBtn.textContent = 'Suivant';
   } else {
-    title.textContent = '3/3 · Tout est prêt !';
+    title.textContent = '3/3 · Niveau d’interface & finalisation';
     const p = document.createElement('div');
     p.className = 'wizard-step';
-    p.textContent =
-      'Votre profil matériel est enregistré. Dans l’onglet « Modèles & Matériel », vous pouvez télécharger ou changer de LLM à tout moment : les réglages de contexte, KV et voix s’adaptent automatiquement à votre PC.';
+    p.textContent = 'Choisissez votre confort au démarrage (modifiable à tout moment via « Mode simple » dans la barre latérale) :';
     body.appendChild(p);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'wizard-options';
+    const uiOpts = [
+      [
+        'essential',
+        '✨ Interface Essentielle (recommandé)',
+        'Vue épurée pour démarrer en 1 minute : Modes essentiels, Services locaux, Chat IA et Actions rapides (disposition Essentiel + Mode simple).',
+      ],
+      [
+        'expert',
+        '⚙ Interface Complète (Expert)',
+        'Tableau de bord complet avec graphes PC temps réel, alertes ressources, profils Drag & Drop, MCP, Arena et réglages avancés.',
+      ],
+    ];
+    for (const [val, heading, desc] of uiOpts) {
+      const card = document.createElement('div');
+      card.className = `wizard-opt ${wizardUiMode === val ? 'selected' : ''}`;
+      card.dataset.wizardUi = val;
+      const st = document.createElement('strong');
+      st.textContent = heading;
+      const d = document.createElement('div');
+      d.className = 'muted small';
+      d.textContent = desc;
+      card.append(st, d);
+      card.addEventListener('click', () => {
+        wrap.querySelectorAll('.wizard-opt').forEach((x) => x.classList.remove('selected'));
+        card.classList.add('selected');
+        wizardUiMode = val;
+      });
+      wrap.appendChild(card);
+    }
+    body.appendChild(wrap);
     nextBtn.textContent = 'Terminer';
   }
 }
@@ -3161,11 +3198,20 @@ document.getElementById('wizard-next').addEventListener('click', async () => {
     renderWizardStep();
   } else {
     document.getElementById('wizard-modal').classList.add('hidden');
-    await window.iaLocale.saveConfig({
+    const isEssential = wizardUiMode === 'essential';
+    const uiPatch = isEssential
+      ? { simpleMode: true, dashboardLayout: 'focus', dashboardShowCharts: false, dashboardCategoryFilter: 'all' }
+      : { simpleMode: false, dashboardLayout: 'standard', dashboardShowCharts: true, dashboardCategoryFilter: 'all' };
+    currentConfig = await window.iaLocale.saveConfig({
       onboardingDone: true,
       profile: (currentConfig && currentConfig.profile) || 'full',
+      ui: uiPatch,
     });
-    showToast('Configuration initiale enregistrée !');
+    document.body.classList.toggle('simple-mode', uiPatch.simpleMode);
+    if (typeof applyDashboardPrefs === 'function') {
+      applyDashboardPrefs(uiPatch, false);
+    }
+    showToast(isEssential ? 'Interface Essentielle activée (modifiable via Mode simple).' : 'Interface Complète (Expert) activée.');
     refreshStatus(true);
   }
 });
