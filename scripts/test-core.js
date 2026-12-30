@@ -15,6 +15,7 @@ const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSy
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul, extractMemorySuggestions } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext, IMAGE_EXTENSIONS } = require('../src/core/rag');
 const { MCP_PRESETS, loadMcpServers, saveMcpServer, deleteMcpServer, discoverMcpTools, invokeMcpTool } = require('../src/core/mcp');
+const { BUILTIN_PROMPTS, loadPrompts, savePrompt, deletePrompt, expandSlashPrompt, formatChatAsMarkdown, formatChatAsPrintableHtml } = require('../src/core/prompts');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
@@ -490,6 +491,28 @@ async function main() {
     assert.strictEqual(suggTmp[0].suggestedTtlDays, 7);
     const suggDup = extractMemorySuggestions('Je préfère des exemples en Python.', [{ text: 'Je préfère des exemples en Python.' }]);
     assert.strictEqual(suggDup.length, 0);
+
+    // 24. v3.0.0 Category 3: Per-workspace slash prompts & chat MD/PDF export
+    assert.strictEqual(BUILTIN_PROMPTS.length, 4);
+    assert.ok(getWorkspacePaths(tmp, 'code').promptsFile.endsWith('prompts.json'));
+    const pFile = path.join(tmp, 'prompts.json');
+    const savedPr = savePrompt(pFile, { slug: 'client', title: 'Synthèse client', template: 'Synthétise pour un client :\n{{input}}' });
+    assert.strictEqual(savedPr.ok, true);
+    assert.strictEqual(loadPrompts(pFile).length, 5);
+    assert.strictEqual(expandSlashPrompt('/agent ouvre calc', loadPrompts(pFile)).expanded, false);
+    assert.strictEqual(expandSlashPrompt('/web https://example.com', loadPrompts(pFile)).expanded, false);
+    const expRes = expandSlashPrompt('/client Nouveau module prêt', loadPrompts(pFile));
+    assert.strictEqual(expRes.expanded, true);
+    assert.ok(expRes.text.includes('Nouveau module prêt'));
+    const expResDef = expandSlashPrompt('/resume Texte court', loadPrompts(pFile));
+    assert.strictEqual(expResDef.expanded, true);
+    assert.ok(expResDef.text.includes('Texte court'));
+    assert.strictEqual(deletePrompt(pFile, 'client').ok, true);
+
+    const sampleChat = { title: 'Test <Export>', messages: [{ role: 'user', content: 'Salut' }, { role: 'assistant', content: 'Bonjour !' }] };
+    assert.ok(formatChatAsMarkdown(sampleChat).includes('### 🤖 Orvion'));
+    const pHtml = formatChatAsPrintableHtml(sampleChat);
+    assert.ok(pHtml.includes('&lt;Export&gt;') && pHtml.includes('Bonjour !'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -62,6 +62,7 @@ function getWorkspacePaths(orvionDataDir, workspaceId) {
       dir: orvionDataDir,
       memoryFile: path.join(orvionDataDir, 'memory.json'),
       ragIndexFile: path.join(orvionDataDir, 'rag_index.json'),
+      promptsFile: path.join(orvionDataDir, 'prompts.json'),
     };
   }
   const wsDir = path.join(orvionDataDir, 'workspaces', id);
@@ -70,6 +71,7 @@ function getWorkspacePaths(orvionDataDir, workspaceId) {
     dir: wsDir,
     memoryFile: path.join(wsDir, 'memory.json'),
     ragIndexFile: path.join(wsDir, 'rag_index.json'),
+    promptsFile: path.join(wsDir, 'prompts.json'),
   };
 }
 

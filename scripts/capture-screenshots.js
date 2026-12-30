@@ -29,6 +29,8 @@ async function main() {
       schemaVersion: 3,
       onboardingDone: true,
       language: 'fr',
+      ports: { orvionSense: 18790 },
+      rag: { watchEnabled: false, watchFolder: 'C:\\demo\\Orvion-RAG', ocrEnabled: true },
       ui: { offlineStrict: true, checkUpdates: false, minimizeToTray: false },
     }),
     'utf8'

@@ -84,6 +84,13 @@
             <button type="button" class="dash-cat-pill" data-cat-filter="actions" data-i18n="dash.cat.actions">Actions</button>
           </div>
           <div class="dash-toolbar-right">
+            <select id="dash-preset-select" class="select select-xs" title="Préréglage du tableau de bord" aria-label="Préréglage">
+              <option value="">Profil : Personnalisé</option>
+              <option value="dev">💻 Profil : Dev</option>
+              <option value="streaming">🎙 Profil : Streaming</option>
+              <option value="monitoring">📊 Profil : Monitoring</option>
+            </select>
+            <button type="button" id="btn-dash-preset-save" class="btn btn-sm btn-ghost" title="Sauvegarder la disposition actuelle comme profil">💾</button>
             <select id="dash-layout-select" class="select select-xs" title="Disposition du tableau de bord" aria-label="Disposition">
               <option value="standard" data-i18n="dash.layout.standard">Disposition : Classique</option>
               <option value="monitoring" data-i18n="dash.layout.monitoring">Disposition : Monitoring PC</option>
@@ -101,9 +108,10 @@
 
         <div class="dash-grid" id="dash-sections">
           <!-- CATÉGORIE : MODES & INTERFACES -->
-          <section class="dash-category" data-cat="modes">
+          <section class="dash-category" data-cat="modes" draggable="true">
             <div class="dash-cat-header">
               <div class="dash-cat-title-wrap">
+                <span class="dash-drag-handle" title="Glisser-déposer pour réordonner" aria-hidden="true">⠿</span>
                 <h2 class="section-title" data-i18n="dash.group.modes">🎛 Modes &amp; Interfaces rapides</h2>
                 <span class="badge info" data-i18n="dash.group.modesBadge">1 clic</span>
               </div>
@@ -125,8 +133,12 @@
                   <div class="header-actions">
                     <button id="btn-dictation" class="btn btn-ghost" data-i18n="dash.dictation" title="Ctrl+Alt+D">🎙 Dictée (Ctrl+Alt+D)</button>
                     <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
+                    <button id="btn-mini-widget" class="btn btn-ghost" data-i18n="dash.miniWidget" title="Widget bureau discret (horloge, micro, CPU/VRAM)">🧩 Mini-widget</button>
                     <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
                     <button id="btn-mode-minority" class="btn btn-ghost" data-i18n="dash.modeMinority" title="Ctrl+Shift+M">🖐 Minority Report</button>
+                    <select id="dash-display-select" class="select select-xs" title="Écran cible pour Mode Veille, AirControl et Mini-widget" aria-label="Écran cible">
+                      <option value="">🖥 Écran principal</option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -134,9 +146,10 @@
           </section>
 
           <!-- CATÉGORIE : RESSOURCES PC & GRAPHES -->
-          <section class="dash-category" data-cat="resources">
+          <section class="dash-category" data-cat="resources" draggable="true">
             <div class="dash-cat-header">
               <div class="dash-cat-title-wrap">
+                <span class="dash-drag-handle" title="Glisser-déposer pour réordonner" aria-hidden="true">⠿</span>
                 <h2 class="section-title" data-i18n="dash.group.resources">📊 Ressources PC &amp; Performances</h2>
                 <span class="badge info" id="dash-cat-resources-badge">—</span>
               </div>
@@ -234,9 +247,10 @@
           </section>
 
           <!-- CATÉGORIE : SERVICES LOCAUX -->
-          <section class="dash-category" data-cat="services">
+          <section class="dash-category" data-cat="services" draggable="true">
             <div class="dash-cat-header">
               <div class="dash-cat-title-wrap">
+                <span class="dash-drag-handle" title="Glisser-déposer pour réordonner" aria-hidden="true">⠿</span>
                 <h2 class="section-title" data-i18n="dash.services">⚙ Services locaux</h2>
                 <span class="badge" id="dash-cat-services-badge">— / 4</span>
               </div>
@@ -315,9 +329,10 @@
           </section>
 
           <!-- CATÉGORIE : PÉRIPHÉRIQUES, OUTILS & SÉCURITÉ -->
-          <section class="dash-category" data-cat="peripherals">
+          <section class="dash-category" data-cat="peripherals" draggable="true">
             <div class="dash-cat-header">
               <div class="dash-cat-title-wrap">
+                <span class="dash-drag-handle" title="Glisser-déposer pour réordonner" aria-hidden="true">⠿</span>
                 <h2 class="section-title" data-i18n="dash.group.peripherals">🎥 Périphériques, Outils &amp; Sécurité</h2>
               </div>
               <button type="button" class="dash-cat-toggle" data-cat-toggle="peripherals" title="Réduire / Développer" aria-label="Réduire Outils">▾</button>
@@ -352,9 +367,10 @@
           </section>
 
           <!-- CATÉGORIE : ACTIONS LOCALES ENCADRÉES -->
-          <section class="dash-category" data-cat="actions">
+          <section class="dash-category" data-cat="actions" draggable="true">
             <div class="dash-cat-header">
               <div class="dash-cat-title-wrap">
+                <span class="dash-drag-handle" title="Glisser-déposer pour réordonner" aria-hidden="true">⠿</span>
                 <h2 class="section-title" data-i18n="dash.group.actions">⚡ Actions locales encadrées</h2>
                 <span class="badge info" data-i18n="actions.badge">Validation 1 clic</span>
               </div>
@@ -620,6 +636,9 @@
                   <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
                 </div>
                 <div class="header-actions">
+                  <button type="button" id="btn-chat-prompts" class="btn btn-sm btn-ghost" title="Bibliothèque de prompts / commandes slash" data-i18n="chat.prompts">⚡ Prompts</button>
+                  <button type="button" id="btn-chat-export-md" class="btn btn-sm btn-ghost" title="Exporter la discussion en Markdown">⬇ MD</button>
+                  <button type="button" id="btn-chat-export-pdf" class="btn btn-sm btn-ghost" title="Exporter la discussion en PDF">⬇ PDF</button>
                   <button type="button" id="btn-chat-wake" class="btn btn-sm btn-ghost" title="Dites « Orvion » pour qu’il vous réponde à la voix" data-i18n="chat.wake">👂 Dis « Orvion »</button>
                   <button type="button" id="btn-chat-live" class="btn btn-sm btn-primary" title="Conversation vocale en direct avec interruption naturelle (barge-in)" data-i18n="chat.live">🎙 Direct</button>
                   <button type="button" id="btn-chat-audio-stop" class="btn btn-sm btn-danger hidden">⏹ Audio</button>
@@ -1170,6 +1189,26 @@
       <div class="modal-actions">
         <button id="confirm-cancel" class="btn btn-ghost">Annuler</button>
         <button id="confirm-ok" class="btn btn-primary">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="prompts-modal" class="modal hidden">
+    <div class="modal-card" style="max-width:640px">
+      <h2>Bibliothèque de prompts &amp; commandes slash</h2>
+      <p class="muted small">Éditable par espace actif. Cliquez sur une commande pour l’insérer (ex. <code>/resume</code>, <code>/mail</code>, <code>/trad</code>, <code>/code-review</code>).</p>
+      <div id="prompts-list" class="prompts-list mt8"></div>
+      <div class="field mt8">
+        <label>Créer / modifier une commande slash (utilisez <code>{{input}}</code> pour le texte saisi après la commande)</label>
+        <div class="form-row">
+          <input type="text" id="prompt-slug-input" class="input" placeholder="slug (ex. synth)" style="max-width:160px" />
+          <input type="text" id="prompt-title-input" class="input" placeholder="Titre (ex. Synthèse client)" />
+        </div>
+        <textarea id="prompt-template-input" rows="3" placeholder="Rédige une synthèse claire et orientée action pour :\n\n{{input}}"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-prompt-save" class="btn btn-primary">Enregistrer</button>
+        <button id="prompts-close" class="btn btn-ghost">Fermer</button>
       </div>
     </div>
   </div>

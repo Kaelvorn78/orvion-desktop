@@ -96,6 +96,13 @@ const {
   discoverMcpTools,
   invokeMcpTool,
 } = require('./core/mcp');
+const {
+  loadPrompts,
+  savePrompt,
+  deletePrompt,
+  formatChatAsMarkdown,
+  formatChatAsPrintableHtml,
+} = require('./core/prompts');
 const { detectHardware, collectLiveMetrics, getDiskSpaceGB } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
@@ -130,6 +137,7 @@ let standbyWindow = null;
 let minorityWindow = null;
 let quickBarWindow = null;
 let dictationWindow = null;
+let miniWidgetWindow = null;
 let quickBarAbort = null;
 const alertCooldownMap = {};
 let reminderTimer = null;
@@ -810,6 +818,7 @@ function updateTray(upCount = 0, total = 4) {
     { type: 'separator' },
     { label: 'Mode IA Max (tout démarrer)', click: () => applyOperationalMode('ia-max') },
     { label: 'Dictée universelle (Ctrl+Alt+D)', click: () => toggleDictation() },
+    { label: 'Mini-widget bureau', click: () => toggleMiniWidget() },
     { label: 'Mini-barre rapide (Alt+Espace)', click: () => toggleQuickBar() },
     { label: 'Mode Veille (Écran principal)', click: () => toggleStandbyWindow() },
     { label: 'Mode Minority Report (Ctrl+Shift+M)', click: () => toggleMinorityWindow() },
@@ -2456,13 +2465,25 @@ ipcMain.handle('quickbar-ask', async (_e, promptText) => {
 // ---------------------------------------------------------------------------
 // Standby Mode (Full-screen on primary display) + Screen/Video Vision + Win Control
 // ---------------------------------------------------------------------------
+function resolveTargetDisplay() {
+  try {
+    const displays = screen.getAllDisplays();
+    const wantId = config && config.ui && config.ui.targetDisplayId ? String(config.ui.targetDisplayId) : '';
+    if (wantId) {
+      const match = displays.find((d) => String(d.id) === wantId);
+      if (match) return match;
+    }
+  } catch { /* fallback primary */ }
+  return screen.getPrimaryDisplay();
+}
+
 function openStandbyWindow() {
   if (standbyWindow && !standbyWindow.isDestroyed()) {
     standbyWindow.show();
     standbyWindow.focus();
     return { ok: true };
   }
-  const bounds = screen.getPrimaryDisplay().bounds;
+  const bounds = resolveTargetDisplay().bounds;
   standbyWindow = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -2515,7 +2536,7 @@ function openMinorityWindow() {
     minorityWindow.focus();
     return { ok: true };
   }
-  const primary = screen.getPrimaryDisplay().workArea;
+  const primary = resolveTargetDisplay().workArea;
   const width = 520;
   const height = 470;
   minorityWindow = new BrowserWindow({
@@ -3976,6 +3997,119 @@ ipcMain.handle('arena-run-compare', async (_e, payload = {}) => {
     return { ok: true, mode: parallel ? 'parallel' : 'sequential', a: resA, b: resB };
   } finally {
     arenaAbort = null;
+  }
+});
+
+ipcMain.handle('list-displays', () => {
+  const primaryId = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, idx) => ({
+    id: String(d.id),
+    label: `Écran ${idx + 1} (${d.size.width}×${d.size.height}${d.id === primaryId ? ' · Principal' : ''})`,
+    primary: d.id === primaryId,
+    width: d.size.width,
+    height: d.size.height,
+  }));
+});
+
+function openMiniWidget() {
+  if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+    miniWidgetWindow.show();
+    miniWidgetWindow.focus();
+    return { ok: true };
+  }
+  const area = resolveTargetDisplay().workArea;
+  const width = 304;
+  const height = 74;
+  miniWidgetWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(area.x + area.width - width - 20),
+    y: Math.round(area.y + area.height - height - 20),
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    backgroundColor: '#0b1222',
+    title: 'Orvion Mini-widget',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  hardenWebContents(miniWidgetWindow.webContents);
+  miniWidgetWindow.loadFile(path.join(__dirname, 'renderer', 'widget.html'));
+  miniWidgetWindow.on('closed', () => { miniWidgetWindow = null; });
+  return { ok: true };
+}
+
+function closeMiniWidget() {
+  if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+    miniWidgetWindow.close();
+    miniWidgetWindow = null;
+  }
+  return { ok: true };
+}
+
+function toggleMiniWidget() {
+  if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) return closeMiniWidget();
+  return openMiniWidget();
+}
+
+ipcMain.handle('open-mini-widget', () => openMiniWidget());
+ipcMain.handle('close-mini-widget', () => closeMiniWidget());
+ipcMain.handle('toggle-mini-widget', () => toggleMiniWidget());
+ipcMain.handle('focus-main-window', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+  return { ok: true };
+});
+
+// Per-workspace Slash Prompt Library & Chat Export (Markdown / PDF)
+ipcMain.handle('prompts-list', () => loadPrompts(activeWs().wsPaths.promptsFile));
+ipcMain.handle('prompts-save', (_e, raw) => savePrompt(activeWs().wsPaths.promptsFile, raw || {}));
+ipcMain.handle('prompts-delete', (_e, slug) => deletePrompt(activeWs().wsPaths.promptsFile, slug));
+
+ipcMain.handle('chat-export-md', async (_e, chat) => {
+  const safeName = String((chat && chat.title) || 'discussion-orvion').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 48) || 'discussion-orvion';
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: 'Exporter la discussion en Markdown',
+    defaultPath: `${safeName}.md`,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, formatChatAsMarkdown(chat || {}), 'utf8');
+  return { ok: true, filePath: res.filePath };
+});
+
+ipcMain.handle('chat-export-pdf', async (_e, chat) => {
+  const safeName = String((chat && chat.title) || 'discussion-orvion').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 48) || 'discussion-orvion';
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: 'Exporter la discussion en PDF',
+    defaultPath: `${safeName}.pdf`,
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  let pdfWin = null;
+  try {
+    pdfWin = new BrowserWindow({
+      show: false,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    const html = formatChatAsPrintableHtml(chat || {});
+    await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const pdfBuf = await pdfWin.webContents.printToPDF({ pageSize: 'A4', printBackground: true });
+    fs.writeFileSync(res.filePath, pdfBuf);
+    return { ok: true, filePath: res.filePath };
+  } catch (err) {
+    return { ok: false, error: `Export PDF impossible : ${err.message}` };
+  } finally {
+    if (pdfWin && !pdfWin.isDestroyed()) pdfWin.destroy();
   }
 });
 

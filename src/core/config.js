@@ -140,6 +140,9 @@ function getDefaultConfig(customPaths = null) {
       dashboardChartStyle: 'area', // 'area' | 'bars' | 'gauges'
       dashboardCategoryFilter: 'all',
       dashboardCollapsed: {},
+      dashboardOrder: ['modes', 'resources', 'services', 'peripherals', 'actions'],
+      dashboardPresets: [],
+      targetDisplayId: '',
       dictationShortcut: 'CommandOrControl+Alt+D',
       resourceAlerts: {
         enabled: true,

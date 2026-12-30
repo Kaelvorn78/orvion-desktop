@@ -30,6 +30,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 - **Comparateur local de modèles (*Arena* côte à côte)** (`src/main.js` `arena-*`, onglet *Modèles & Matériel*) :
   - Streaming simultané (parallèle si moteurs distincts, séquentiel sinon) de deux modèles locaux avec TTFT, tokens, `tok/s` et mise en évidence du modèle le plus rapide.
 
+### Ajouté (Tableau de bord, Chat & Confort UX — v3.0.0)
+- **Réorganisation Drag & Drop + Préréglages nommés** (`config.ui.dashboardOrder`, `dashboardPresets`) : glissez-déposez librement les 5 catégories du tableau de bord (`⠿`) et basculez entre les profils intégrés (**💻 Dev**, **🎙 Streaming**, **📊 Monitoring**) ou vos profils personnalisés (`💾`).
+- **Bibliothèque de prompts & commandes slash par espace + Export Markdown / PDF** (`src/core/prompts.js`, `#prompts-modal`) : commandes `/resume`, `/mail`, `/trad`, `/code-review` + commandes personnalisées par espace (`Perso`, `Travail`, `Code`) et export direct de toute discussion en **Markdown (`.md`)** ou **PDF (`.pdf`)**.
+- **Gestion multi-écrans & Mini-widget bureau** (`src/renderer/widget.html`, `widget.js`, `#dash-display-select`) : choix de l'écran cible pour *Mode Veille*, *AirControl* et *Mini-widget*, plus widget flottant discret (horloge, jauges CPU/VRAM, dictée `🎙`, ouverture rapide et fermeture).
+
 ## [2.10.0] — 2026-12-30
 
 ### Ajouté (Tableau de bord modulable & Graphes PC temps réel)

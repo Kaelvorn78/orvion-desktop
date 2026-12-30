@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orvion Mini-widget</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh; overflow: hidden;
+      font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+      background: #0b1222; color: #eef2f8;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; gap: 10px;
+      -webkit-app-region: drag;
+      user-select: none;
+    }
+    html[data-theme="light"] body {
+      background: #ffffff; color: #0f172a;
+      border-color: rgba(2, 132, 199, 0.45);
+    }
+    .left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    #w-clock { font-size: 20px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+    .gauges { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+    .g { display: flex; align-items: center; gap: 4px; }
+    .bar { width: 34px; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); overflow: hidden; }
+    .bar > i { display: block; height: 100%; width: 0%; background: #38bdf8; transition: width 0.25s ease; }
+    #w-vram-fill { background: #a78bfa; }
+    .btns { display: flex; gap: 5px; -webkit-app-region: no-drag; }
+    button {
+      width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(255, 255, 255, 0.06); color: inherit; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+    }
+    button:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.18); }
+    #w-mic { background: rgba(2, 132, 199, 0.42); border-color: rgba(56, 189, 248, 0.55); }
+    html[data-theme="light"] button { background: #f1f5f9; border-color: rgba(15, 23, 42, 0.14); }
+  </style>
+</head>
+<body>
+  <div class="left">
+    <div id="w-clock">--:--</div>
+    <div class="gauges">
+      <span class="g">CPU <span class="bar"><i id="w-cpu-fill"></i></span> <span id="w-cpu-txt">--%</span></span>
+      <span class="g">VRAM <span class="bar"><i id="w-vram-fill"></i></span> <span id="w-vram-txt">--%</span></span>
+    </div>
+  </div>
+  <div class="btns">
+    <button id="w-mic" title="Dictée universelle (Ctrl+Alt+D)">🎙</button>
+    <button id="w-open" title="Ouvrir Orvion">↗</button>
+    <button id="w-close" title="Fermer le widget">×</button>
+  </div>
+  <script src="widget.js"></script>
+</body>
+</html>

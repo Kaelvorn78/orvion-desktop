@@ -989,7 +989,14 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     currentChat.title = text.slice(0, 48);
     document.getElementById('chat-current-title').textContent = currentChat.title;
   }
-  const userText = text;
+  let userText = text;
+  if (typeof expandClientSlashPrompt === 'function') {
+    const exp = expandClientSlashPrompt(userText);
+    if (exp.expanded) {
+      userText = exp.text;
+      showToast(`Commande /${exp.slug} appliquée (${exp.title}).`);
+    }
+  }
   // Réponse immédiate si l'utilisateur dit/écrit uniquement « Orvion »
   const wakeOnlyNorm = userText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   if (/^(?:hey|salut|bonjour|ok|dis)?\s*(?:orvion|orion|orbion|orvian|orvillon|horvion|aurion|orvyon)[!?.,;:]*$/.test(wakeOnlyNorm)) {
@@ -3339,6 +3346,8 @@ document.getElementById('btn-test-av-start').addEventListener('click', async () 
 
 // Command Palette (Ctrl+K)
 const COMMANDS = [
+  ['Mini-widget bureau (horloge, micro, CPU/VRAM)', () => window.iaLocale.toggleMiniWidget()],
+  ['Bibliothèque de prompts & commandes slash', () => { const b = document.getElementById('btn-chat-prompts'); if (b) b.click(); }],
   ['Dictée universelle Windows (Ctrl+Alt+D)', () => window.iaLocale.toggleDictation()],
   ['Compte-rendu de réunion local (Audio PC + Micro)', () => { document.querySelector('[data-tab="knowledge"]').click(); setTimeout(() => { const el = document.getElementById('meeting-title-input'); if (el) el.focus(); }, 100); }],
   ['Routine : Mode Travail', () => runRoutineUi('work')],
@@ -4211,6 +4220,20 @@ function applyDashboardPrefs(uiCfg = {}, persist = false) {
   }
   if (typeof uiCfg.dashboardCollapsed === 'object' && uiCfg.dashboardCollapsed) {
     dashState.collapsed = { ...uiCfg.dashboardCollapsed };
+  }
+  if (Array.isArray(uiCfg.dashboardOrder) && uiCfg.dashboardOrder.length) {
+    dashState.order = uiCfg.dashboardOrder.filter((c) => ['modes', 'resources', 'services', 'peripherals', 'actions'].includes(c));
+    if (typeof applyDashboardOrderDom === 'function') applyDashboardOrderDom(dashState.order);
+  }
+  if (Array.isArray(uiCfg.dashboardPresets)) {
+    dashState.presets = uiCfg.dashboardPresets;
+    if (typeof refreshDashboardPresetsSelect === 'function') refreshDashboardPresetsSelect();
+  }
+  if (typeof uiCfg.targetDisplayId === 'string') {
+    const dSel = document.getElementById('dash-display-select');
+    if (dSel && [...dSel.options].some((o) => o.value === uiCfg.targetDisplayId)) {
+      dSel.value = uiCfg.targetDisplayId;
+    }
   }
   const ra = uiCfg.resourceAlerts;
   if (ra && typeof ra === 'object') {
@@ -5167,9 +5190,349 @@ function bindCategory2V3Controls() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// v3.0.0 Category 3 — Drag & Drop, Named Presets, Slash Prompts, Export & Multi-Screen
+// ---------------------------------------------------------------------------
+const BUILTIN_DASH_PRESETS = {
+  dev: {
+    name: 'Dev',
+    layout: 'split',
+    view: 'compact',
+    showCharts: true,
+    chartStyle: 'bars',
+    order: ['modes', 'services', 'resources', 'actions', 'peripherals'],
+    collapsed: { peripherals: true },
+  },
+  streaming: {
+    name: 'Streaming',
+    layout: 'focus',
+    view: 'cards',
+    showCharts: false,
+    chartStyle: 'gauges',
+    order: ['modes', 'services', 'actions', 'resources', 'peripherals'],
+    collapsed: { resources: true },
+  },
+  monitoring: {
+    name: 'Monitoring',
+    layout: 'monitoring',
+    view: 'cards',
+    showCharts: true,
+    chartStyle: 'area',
+    order: ['resources', 'services', 'modes', 'peripherals', 'actions'],
+    collapsed: {},
+  },
+};
+
+function applyDashboardOrderDom(order = []) {
+  const container = document.getElementById('dash-sections');
+  if (!container || !Array.isArray(order) || !order.length) return;
+  for (const cat of order) {
+    const el = container.querySelector(`.dash-category[data-cat="${cat}"]`);
+    if (el) container.appendChild(el);
+  }
+}
+
+function getCurrentDashboardOrder() {
+  const container = document.getElementById('dash-sections');
+  if (!container) return ['modes', 'resources', 'services', 'peripherals', 'actions'];
+  return [...container.querySelectorAll('.dash-category')].map((el) => el.dataset.cat).filter(Boolean);
+}
+
+function refreshDashboardPresetsSelect() {
+  const sel = document.getElementById('dash-preset-select');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.textContent = '';
+  const baseOpts = [
+    ['', 'Profil : Personnalisé'],
+    ['dev', '💻 Profil : Dev'],
+    ['streaming', '🎙 Profil : Streaming'],
+    ['monitoring', '📊 Profil : Monitoring'],
+  ];
+  for (const [val, lbl] of baseOpts) {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = lbl;
+    sel.appendChild(o);
+  }
+  const customs = Array.isArray(dashState.presets) ? dashState.presets : [];
+  for (const cp of customs) {
+    if (!cp || !cp.id || !cp.name) continue;
+    const o = document.createElement('option');
+    o.value = `custom:${cp.id}`;
+    o.textContent = `⭐ ${cp.name}`;
+    sel.appendChild(o);
+  }
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+function bindDashboardDragDrop() {
+  const container = document.getElementById('dash-sections');
+  if (!container) return;
+  let dragged = null;
+  container.querySelectorAll('.dash-category').forEach((sec) => {
+    sec.addEventListener('dragstart', (e) => {
+      dragged = sec;
+      sec.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', sec.dataset.cat || '');
+      }
+    });
+    sec.addEventListener('dragend', () => {
+      if (dragged) dragged.classList.remove('dragging');
+      dragged = null;
+      container.querySelectorAll('.dash-category').forEach((el) => el.classList.remove('drag-over'));
+    });
+    sec.addEventListener('dragover', (e) => {
+      if (!dragged || dragged === sec) return;
+      e.preventDefault();
+      sec.classList.add('drag-over');
+    });
+    sec.addEventListener('dragleave', () => {
+      sec.classList.remove('drag-over');
+    });
+    sec.addEventListener('drop', (e) => {
+      if (!dragged || dragged === sec) return;
+      e.preventDefault();
+      sec.classList.remove('drag-over');
+      const items = [...container.querySelectorAll('.dash-category')];
+      const fromIdx = items.indexOf(dragged);
+      const toIdx = items.indexOf(sec);
+      if (fromIdx < toIdx) container.insertBefore(dragged, sec.nextSibling);
+      else container.insertBefore(dragged, sec);
+      const order = getCurrentDashboardOrder();
+      dashState.order = order;
+      saveDashboardPrefs({ dashboardOrder: order });
+      showToast('Ordre des catégories enregistré.');
+    });
+  });
+}
+
+async function refreshDisplaysUi() {
+  const sel = document.getElementById('dash-display-select');
+  if (!sel || !window.iaLocale.listDisplays) return;
+  const displays = (await window.iaLocale.listDisplays()) || [];
+  const wantId = (currentConfig && currentConfig.ui && currentConfig.ui.targetDisplayId) || '';
+  sel.textContent = '';
+  const def = document.createElement('option');
+  def.value = '';
+  def.textContent = '🖥 Écran principal';
+  sel.appendChild(def);
+  for (const d of displays) {
+    const o = document.createElement('option');
+    o.value = String(d.id);
+    o.textContent = `🖥 ${d.label}`;
+    if (wantId && String(d.id) === String(wantId)) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+let workspacePromptsCache = [];
+
+async function loadPromptsForActiveWorkspace() {
+  if (!window.iaLocale.promptsList) return [];
+  workspacePromptsCache = (await window.iaLocale.promptsList()) || [];
+  return workspacePromptsCache;
+}
+
+function expandClientSlashPrompt(rawText) {
+  const text = String(rawText || '').trim();
+  const m = text.match(/^\/([a-z0-9-]+)(?:\s+([\s\S]*))?$/i);
+  if (!m) return { expanded: false, text };
+  const slug = m[1].toLowerCase();
+  if (slug === 'agent' || slug === 'web') return { expanded: false, text };
+  const found = (workspacePromptsCache || []).find((p) => p && String(p.slug).toLowerCase() === slug);
+  if (!found) return { expanded: false, text };
+  const arg = String(m[2] || '').trim();
+  const out = found.template.includes('{{input}}')
+    ? found.template.replace(/\{\{input\}\}/g, arg || '(texte à préciser)')
+    : (arg ? `${found.template}\n\n${arg}` : found.template);
+  return { expanded: true, slug, title: found.title, text: out };
+}
+
+function renderPromptsModalList() {
+  const box = document.getElementById('prompts-list');
+  if (!box) return;
+  box.textContent = '';
+  for (const p of workspacePromptsCache || []) {
+    const row = document.createElement('div');
+    row.className = 'prompt-row';
+    const info = document.createElement('div');
+    info.className = 'prompt-info';
+    const title = document.createElement('div');
+    title.innerHTML = '';
+    const code = document.createElement('code');
+    code.textContent = `/${p.slug}`;
+    const sp = document.createElement('strong');
+    sp.style.marginLeft = '6px';
+    sp.textContent = p.title;
+    title.append(code, sp);
+    const tpl = document.createElement('div');
+    tpl.className = 'prompt-tpl';
+    tpl.textContent = p.template.replace(/\s+/g, ' ');
+    info.append(title, tpl);
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+    const useBtn = document.createElement('button');
+    useBtn.type = 'button';
+    useBtn.className = 'btn btn-sm btn-primary';
+    useBtn.textContent = 'Insérer';
+    useBtn.addEventListener('click', () => {
+      const inp = document.getElementById('chat-input');
+      if (inp) {
+        inp.value = `/${p.slug} `;
+        inp.focus();
+      }
+      document.getElementById('prompts-modal').classList.add('hidden');
+    });
+    actions.appendChild(useBtn);
+    if (!p.builtin) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-sm btn-ghost';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', async () => {
+        const r = await window.iaLocale.promptsDelete(p.slug);
+        if (r && r.ok) {
+          workspacePromptsCache = r.prompts || [];
+          renderPromptsModalList();
+        }
+      });
+      actions.appendChild(delBtn);
+    }
+    row.append(info, actions);
+    box.appendChild(row);
+  }
+}
+
+function bindCategory3V3Controls() {
+  bindDashboardDragDrop();
+  refreshDashboardPresetsSelect();
+  refreshDisplaysUi();
+  loadPromptsForActiveWorkspace();
+
+  const presetSel = document.getElementById('dash-preset-select');
+  if (presetSel) {
+    presetSel.addEventListener('change', () => {
+      const val = presetSel.value;
+      if (!val) return;
+      let preset = BUILTIN_DASH_PRESETS[val];
+      if (!preset && val.startsWith('custom:')) {
+        const id = val.slice(7);
+        preset = (dashState.presets || []).find((p) => p.id === id);
+      }
+      if (!preset) return;
+      applyDashboardOrderDom(preset.order || ['modes', 'resources', 'services', 'peripherals', 'actions']);
+      applyDashboardPrefs({
+        dashboardLayout: preset.layout,
+        dashboardView: preset.view,
+        dashboardShowCharts: preset.showCharts,
+        dashboardChartStyle: preset.chartStyle,
+        dashboardCategoryFilter: 'all',
+        dashboardCollapsed: preset.collapsed || {},
+      }, true);
+      saveDashboardPrefs({ dashboardOrder: getCurrentDashboardOrder() });
+      showToast(`Profil « ${preset.name} » appliqué.`);
+    });
+  }
+
+  const presetSaveBtn = document.getElementById('btn-dash-preset-save');
+  if (presetSaveBtn) {
+    presetSaveBtn.addEventListener('click', async () => {
+      const vals = await askForm(
+        'Sauvegarder le profil du tableau de bord',
+        'Enregistre disposition, affichage, ordre Drag & Drop, sections repliées et style des graphes.',
+        [{ id: 'name', label: 'Nom du profil', placeholder: 'Ex. Mon bureau IA' }]
+      );
+      if (!vals || !vals.name || !vals.name.trim()) return;
+      const name = vals.name.trim().slice(0, 36);
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24) || Date.now().toString(36);
+      const entry = {
+        id,
+        name,
+        layout: dashState.layout,
+        view: dashState.view,
+        showCharts: dashState.showCharts,
+        chartStyle: dashState.chartStyle,
+        order: getCurrentDashboardOrder(),
+        collapsed: { ...dashState.collapsed },
+      };
+      const next = [...(dashState.presets || []).filter((p) => p.id !== id), entry];
+      dashState.presets = next;
+      await saveDashboardPrefs({ dashboardPresets: next });
+      refreshDashboardPresetsSelect();
+      document.getElementById('dash-preset-select').value = `custom:${id}`;
+      showToast(`Profil « ${name} » enregistré !`);
+    });
+  }
+
+  const miniBtn = document.getElementById('btn-mini-widget');
+  if (miniBtn) miniBtn.addEventListener('click', () => window.iaLocale.toggleMiniWidget());
+
+  const dispSel = document.getElementById('dash-display-select');
+  if (dispSel) {
+    dispSel.addEventListener('change', async (e) => {
+      const targetDisplayId = String(e.target.value || '');
+      currentConfig = await window.iaLocale.saveConfig({ ui: { targetDisplayId } });
+      showToast('Écran cible mis à jour pour Mode Veille, AirControl et Mini-widget.');
+    });
+  }
+
+  const promptsBtn = document.getElementById('btn-chat-prompts');
+  const promptsModal = document.getElementById('prompts-modal');
+  if (promptsBtn && promptsModal) {
+    promptsBtn.addEventListener('click', async () => {
+      await loadPromptsForActiveWorkspace();
+      renderPromptsModalList();
+      promptsModal.classList.remove('hidden');
+    });
+    document.getElementById('prompts-close').addEventListener('click', () => promptsModal.classList.add('hidden'));
+    document.getElementById('btn-prompt-save').addEventListener('click', async () => {
+      const slug = (document.getElementById('prompt-slug-input').value || '').trim();
+      const title = (document.getElementById('prompt-title-input').value || '').trim();
+      const template = (document.getElementById('prompt-template-input').value || '').trim();
+      const r = await window.iaLocale.promptsSave({ slug, title, template });
+      if (r && r.ok) {
+        workspacePromptsCache = r.prompts || [];
+        document.getElementById('prompt-slug-input').value = '';
+        document.getElementById('prompt-title-input').value = '';
+        document.getElementById('prompt-template-input').value = '';
+        renderPromptsModalList();
+        showToast(`Commande /${r.prompt.slug} enregistrée pour cet espace.`);
+      } else {
+        showToast((r && r.error) || 'Erreur enregistrement prompt.');
+      }
+    });
+  }
+
+  const expMd = document.getElementById('btn-chat-export-md');
+  if (expMd) {
+    expMd.addEventListener('click', async () => {
+      if (!currentChat || !(currentChat.messages || []).length) return showToast('Aucun message à exporter.');
+      const r = await window.iaLocale.chatExportMd(currentChat);
+      if (r && r.ok) showToast('Discussion exportée en Markdown.');
+    });
+  }
+  const expPdf = document.getElementById('btn-chat-export-pdf');
+  if (expPdf) {
+    expPdf.addEventListener('click', async () => {
+      if (!currentChat || !(currentChat.messages || []).length) return showToast('Aucun message à exporter.');
+      expPdf.disabled = true;
+      const r = await window.iaLocale.chatExportPdf(currentChat);
+      expPdf.disabled = false;
+      if (r && r.ok) showToast('Discussion exportée en PDF.');
+      else if (r && !r.canceled) showToast(r.error || 'Erreur export PDF.');
+    });
+  }
+}
+
 bindDashboardControls();
 bindProductivityV3Controls();
 bindCategory2V3Controls();
+bindCategory3V3Controls();
 refreshRoutinesUi();
 renderAgentSteps();
 

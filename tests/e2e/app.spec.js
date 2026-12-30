@@ -42,6 +42,11 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#btn-dictation')).toBeVisible();
     await expect(page.locator('#routines-card')).toBeVisible();
     await expect(page.locator('#btn-alerts-config')).toBeVisible();
+    await expect(page.locator('#dash-preset-select')).toBeVisible();
+    await expect(page.locator('#btn-dash-preset-save')).toBeVisible();
+    await expect(page.locator('#btn-mini-widget')).toBeVisible();
+    await expect(page.locator('#dash-display-select')).toBeVisible();
+    await expect(page.locator('.dash-drag-handle')).toHaveCount(5);
     await page.click('#btn-alerts-config');
     await expect(page.locator('#dash-alerts-config')).toBeVisible();
     await page.click('#btn-alerts-config');
@@ -119,6 +124,13 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     // Mémoire longue locale (ajout + affichage + suppression)
     await page.click('.nav-btn[data-tab="chat"]');
     await expect(page.locator('#btn-chat-wake')).toBeVisible();
+    await expect(page.locator('#btn-chat-prompts')).toBeVisible();
+    await expect(page.locator('#btn-chat-export-md')).toBeVisible();
+    await expect(page.locator('#btn-chat-export-pdf')).toBeVisible();
+    await page.click('#btn-chat-prompts');
+    await expect(page.locator('#prompts-modal')).toBeVisible();
+    await page.click('#prompts-close');
+    await expect(page.locator('#prompts-modal')).toBeHidden();
     await expect(page.locator('#chat-search-input')).toBeVisible();
     await expect(page.locator('#btn-chat-live')).toBeVisible();
     await expect(page.locator('#btn-chat-screen')).toBeVisible();

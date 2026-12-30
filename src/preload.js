@@ -176,4 +176,16 @@ contextBridge.exposeInMainWorld('iaLocale', {
   arenaRunCompare: (payload) => ipcRenderer.invoke('arena-run-compare', payload),
   arenaAbort: () => ipcRenderer.invoke('arena-abort'),
   onArenaChunk: (cb) => ipcRenderer.on('arena-chunk', (_e, data) => cb(data)),
+
+  listDisplays: () => ipcRenderer.invoke('list-displays'),
+  openMiniWidget: () => ipcRenderer.invoke('open-mini-widget'),
+  closeMiniWidget: () => ipcRenderer.invoke('close-mini-widget'),
+  toggleMiniWidget: () => ipcRenderer.invoke('toggle-mini-widget'),
+  focusMainWindow: () => ipcRenderer.invoke('focus-main-window'),
+
+  promptsList: () => ipcRenderer.invoke('prompts-list'),
+  promptsSave: (raw) => ipcRenderer.invoke('prompts-save', raw),
+  promptsDelete: (slug) => ipcRenderer.invoke('prompts-delete', slug),
+  chatExportMd: (chat) => ipcRenderer.invoke('chat-export-md', chat),
+  chatExportPdf: (chat) => ipcRenderer.invoke('chat-export-pdf', chat),
 });
