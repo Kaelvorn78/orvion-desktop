@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.8.0</title>
+  <title>Orvion v2.8.1</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.8.0 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.8.1 · Analyse…</div>
         </div>
       </div>
 
@@ -369,7 +369,10 @@
           <div class="card chat-box">
             <div class="chat-topbar">
               <div>
-                <div class="chat-title" id="chat-current-title">Discussion locale</div>
+                <div class="chat-title-row">
+                  <div class="chat-title" id="chat-current-title">Discussion locale</div>
+                  <button type="button" id="chat-face-badge" class="badge ok chat-face-badge hidden" title="Personne reconnue devant la caméra (cliquer pour ré-identifier)"></button>
+                </div>
                 <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
               </div>
               <div class="header-actions">
@@ -382,6 +385,10 @@
                 <label class="switch-inline small muted" style="white-space:nowrap" title="Lire automatiquement chaque réponse à voix haute (Piper / Kokoro)">
                   <input type="checkbox" id="chat-auto-speak" />
                   <span data-i18n="chat.autoSpeak">Réponse vocale</span>
+                </label>
+                <label class="switch-inline small muted" style="white-space:nowrap" title="Planifier et exécuter des actions Web/Windows directement dans le Chat IA (validation obligatoire à chaque étape)">
+                  <input type="checkbox" id="chat-agent-mode" />
+                  <span data-i18n="chat.agentMode">🤖 Mode Agent</span>
                 </label>
                 <label class="switch-inline small muted" style="white-space:nowrap" title="Exécuter les commandes audio/médias/PC dites ou écrites (liste blanche sécurisée)">
                   <input type="checkbox" id="chat-voice-ctrl" checked />
@@ -422,12 +429,18 @@
                   <div class="service-actions">
                     <button type="button" id="btn-chat-cam" class="btn btn-sm btn-primary" data-i18n="chat.camStart">Activer caméra</button>
                     <button type="button" id="btn-chat-look" class="btn btn-sm btn-ghost" disabled data-i18n="chat.look">Regarder &amp; décrire</button>
+                    <button type="button" id="btn-chat-face-id" class="btn btn-sm btn-ghost" disabled data-i18n="chat.faceId">👤 Identifier</button>
+                    <button type="button" id="btn-chat-face-enroll" class="btn btn-sm btn-ghost" disabled data-i18n="chat.faceEnroll">+ Visage</button>
                     <button type="button" id="btn-chat-minority" class="btn btn-sm btn-ghost" title="Ouvrir le HUD Minority Report (Ctrl+Shift+M)">🖐 AirControl</button>
                   </div>
                   <div class="chat-av-toggles">
                     <label class="switch-inline small muted">
                       <input type="checkbox" id="chat-send-cam" checked />
                       <span data-i18n="chat.sendCam">Joindre vue caméra</span>
+                    </label>
+                    <label class="switch-inline small muted" title="Identifier automatiquement votre visage (478 pts local, 0 photo) dès l’activation caméra">
+                      <input type="checkbox" id="chat-face-auto" checked />
+                      <span data-i18n="chat.faceAuto">Reconnaissance auto</span>
                     </label>
                     <label class="switch-inline small muted" title="Balayage droite/gauche = piste, haut/bas = volume, paume haute = pause (0 Mo VRAM)">
                       <input type="checkbox" id="chat-gestures" />
@@ -463,7 +476,7 @@
               <button type="button" id="btn-chat-image" class="btn btn-ghost" title="Joindre une image (vision)">+</button>
               <button type="button" id="btn-chat-screen" class="btn btn-ghost" title="Capturer l'écran principal (Vision)" data-i18n="chat.screen">Écran</button>
               <button type="button" id="btn-chat-mic" class="btn btn-ghost" title="Dicter en local (Whisper CPU via Orvion Sense)" data-i18n="chat.mic">🎙 Parler</button>
-              <textarea id="chat-input" rows="2" placeholder="Écrivez votre message ou glissez une image… (Entrée = envoyer)" data-i18n-placeholder="chat.placeholder"></textarea>
+              <textarea id="chat-input" rows="2" placeholder="Écrivez votre message, /agent &lt;objectif&gt;, /web &lt;url&gt; ou glissez une image… (Entrée = envoyer)" data-i18n-placeholder="chat.placeholder"></textarea>
               <button type="submit" id="btn-chat-send" class="btn btn-primary" data-i18n="chat.send">Envoyer</button>
               <button type="button" id="btn-chat-stop" class="btn btn-danger hidden" data-i18n="chat.stop">Stop</button>
             </form>
@@ -786,7 +799,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.0</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.1</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>

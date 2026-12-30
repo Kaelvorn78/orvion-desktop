@@ -452,3 +452,9 @@ html[data-theme="light"] .chat-live-bar {
 .agent-step.done { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06); }
 .agent-step.skipped { opacity: 0.55; }
 html[data-theme="light"] .agent-step { background: #f8fafc; }
+.chat-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chat-face-badge { cursor: pointer; border: none; font-size: 11px; }
+.chat-agent-card { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 92%; }
+.chat-agent-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.chat-agent-steps { display: flex; flex-direction: column; gap: 6px; }
+.chat-agent-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }

@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld('iaLocale', {
   agentPlan: (goal) => ipcRenderer.invoke('agent-plan', goal),
   agentExecuteStep: (step, approved) => ipcRenderer.invoke('agent-execute-step', step, Boolean(approved)),
   agentSynthesize: (goal, results) => ipcRenderer.invoke('agent-synthesize', goal, results),
+  chatParseDirective: (text, agentMode) => ipcRenderer.invoke('chat-parse-directive', text, Boolean(agentMode)),
   capturePrimaryScreen: () => ipcRenderer.invoke('capture-primary-screen'),
   windowsControlAction: (action, arg, confirmed) => ipcRenderer.invoke('windows-control-action', action, arg, confirmed),
   senseTranscribeAudio: (audioBase64, mimeType) => ipcRenderer.invoke('sense-transcribe-audio', audioBase64, mimeType),

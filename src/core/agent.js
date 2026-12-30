@@ -168,6 +168,51 @@ function buildFallbackAgentPlan(goal) {
   return steps;
 }
 
+function parseChatAgentDirective(text, agentModeEnabled = false) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+
+  const agentCmd = raw.match(/^(?:\/agent|@agent)\s+([\s\S]+)$/i);
+  if (agentCmd) {
+    const goal = agentCmd[1].trim();
+    return goal ? { mode: 'agent', goal } : null;
+  }
+
+  const webCmd = raw.match(/^\/web\s+(\S+)(?:\s+([\s\S]*))?$/i);
+  if (webCmd) {
+    const check = validatePublicUrl(webCmd[1]);
+    if (!check.ok) return { mode: 'web_error', error: check.error };
+    return { mode: 'web', url: check.url, prompt: (webCmd[2] || '').trim() };
+  }
+
+  const norm = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const urlMatch = raw.match(/https?:\/\/[^\s"'<>]+/i);
+  const hasWebIntent = /\b(resum\w*|lis|lire|consult\w*|analys\w*|synthetis\w*|summarize|read|fetch)\b/i.test(norm);
+  if (urlMatch && (agentModeEnabled === true || hasWebIntent)) {
+    const cleanUrl = urlMatch[0].replace(/[),.;!?]+$/, '');
+    const check = validatePublicUrl(cleanUrl);
+    if (!check.ok) return { mode: 'web_error', error: check.error };
+    if (!agentModeEnabled) {
+      return { mode: 'web', url: check.url, prompt: raw };
+    }
+  }
+
+  if (agentModeEnabled === true) {
+    return { mode: 'agent', goal: raw };
+  }
+  return null;
+}
+
+function isFaceIdentifyIntent(text) {
+  const norm = String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!norm) return false;
+  return /\b(qui suis[\s-]?je|tu me reconnais|me reconnais[\s-]?tu|reconnais[\s-]?moi|reconnais mon visage|identifie[\s-]?moi|identifie mon visage|qui est devant la camera|who am i|recognize me|identify my face)\b/i.test(norm);
+}
+
 module.exports = {
   AGENT_TOOLS,
   ALLOWED_WINDOWS_ACTIONS,
@@ -176,4 +221,6 @@ module.exports = {
   buildAgentPlanPrompt,
   parseAgentPlanJson,
   buildFallbackAgentPlan,
+  parseChatAgentDirective,
+  isFaceIdentifyIntent,
 };

@@ -14,7 +14,7 @@ const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSim
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
-const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan } = require('../src/core/agent');
+const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan, parseChatAgentDirective, isFaceIdentifyIntent } = require('../src/core/agent');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -295,6 +295,17 @@ async function main() {
     assert.strictEqual(parsedPlan.length, 1);
     assert.strictEqual(parsedPlan[0].tool, 'web_search');
     assert.ok(buildFallbackAgentPlan('Ouvre la calculatrice').some((s) => s.tool === 'windows_action'));
+
+    // 17. Chat IA inline Agent/Web directives & face recognition intent
+    assert.deepStrictEqual(parseChatAgentDirective('/agent Ouvre la calculatrice', false), { mode: 'agent', goal: 'Ouvre la calculatrice' });
+    assert.deepStrictEqual(parseChatAgentDirective('/web https://fr.wikipedia.org/wiki/Orvion', false), { mode: 'web', url: 'https://fr.wikipedia.org/wiki/Orvion', prompt: '' });
+    assert.strictEqual(parseChatAgentDirective('/web http://127.0.0.1:8790/health', false).mode, 'web_error');
+    assert.deepStrictEqual(parseChatAgentDirective('Résume https://example.com/article', false), { mode: 'web', url: 'https://example.com/article', prompt: 'Résume https://example.com/article' });
+    assert.strictEqual(parseChatAgentDirective('Cherche Python 3.13', true).mode, 'agent');
+    assert.strictEqual(parseChatAgentDirective('Explique-moi les promesses JS', false), null);
+    assert.strictEqual(isFaceIdentifyIntent('Qui suis-je ?'), true);
+    assert.strictEqual(isFaceIdentifyIntent('Tu me reconnais ?'), true);
+    assert.strictEqual(isFaceIdentifyIntent('Quelle heure est-il ?'), false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -834,6 +834,67 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     speakChatReply(greet);
     return;
   }
+  const dirRes = await window.iaLocale.chatParseDirective(
+    userText,
+    Boolean(document.getElementById('chat-agent-mode') && document.getElementById('chat-agent-mode').checked)
+  );
+  if (dirRes && dirRes.faceIntent) {
+    appendMessageBubble('user', userText);
+    currentChat.messages.push({ role: 'user', content: userText });
+    document.getElementById('chat-meta').textContent = 'Reconnaissance faciale locale…';
+    const fRes = await identifyChatFace({ manual: true, announceInChat: true });
+    let replyMsg;
+    if (fRes && fRes.ok && fRes.matched && fRes.profile) {
+      const pct = Math.round((fRes.score || 0) * 100);
+      replyMsg = `Bonjour ${fRes.profile.name} ! Je t’ai reconnu devant la caméra (similarité ${pct} %).`;
+    } else if (fRes && fRes.error) {
+      replyMsg = `Reconnaissance faciale indisponible : ${fRes.error}`;
+    } else if (fRes && fRes.faceDetected === false) {
+      replyMsg = 'Je ne vois aucun visage devant la caméra pour le moment.';
+    } else {
+      replyMsg = 'Je ne reconnais aucun visage enregistré devant la caméra — utilise « + Visage » dans Audio / Vidéo pour t’enregistrer.';
+    }
+    appendMessageBubble('assistant', replyMsg);
+    currentChat.messages.push({ role: 'assistant', content: replyMsg });
+    const savedFace = await window.iaLocale.saveChat({ ...currentChat, model: 'face-recognition' });
+    currentChat.id = savedFace.id;
+    loadChats();
+    document.getElementById('chat-meta').textContent = 'Reconnaissance faciale terminée';
+    document.getElementById('btn-chat-send').disabled = false;
+    document.getElementById('btn-chat-stop').classList.add('hidden');
+    if (fRes && !fRes.matched && document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked) {
+      speakChatReply(replyMsg);
+    }
+    return;
+  }
+  if (dirRes && dirRes.directive) {
+    const d = dirRes.directive;
+    if (d.mode === 'web_error') {
+      appendMessageBubble('user', userText);
+      appendMessageBubble('error', d.error || 'URL non autorisée.');
+      document.getElementById('btn-chat-send').disabled = false;
+      document.getElementById('btn-chat-stop').classList.add('hidden');
+      return;
+    }
+    if (d.mode === 'web') {
+      try {
+        await runInlineChatWeb(userText, d.url);
+      } finally {
+        document.getElementById('btn-chat-send').disabled = false;
+        document.getElementById('btn-chat-stop').classList.add('hidden');
+      }
+      return;
+    }
+    if (d.mode === 'agent') {
+      try {
+        await runInlineChatAgent(userText, d.goal);
+      } finally {
+        document.getElementById('btn-chat-send').disabled = false;
+        document.getElementById('btn-chat-stop').classList.add('hidden');
+      }
+      return;
+    }
+  }
   if (document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
     const cmdRes = await window.iaLocale.chatAudioCommand(userText, false);
     if (cmdRes && cmdRes.matched) {
@@ -898,6 +959,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     effort: document.getElementById('chat-effort').value,
     useRag: document.getElementById('chat-use-rag').checked,
     oralMode: Boolean(chatAv.liveMode),
+    recognizedUser: chatAv.activeFace ? chatAv.activeFace.name : '',
   });
 
   document.getElementById('btn-chat-send').disabled = false;
@@ -1025,6 +1087,11 @@ const chatAv = {
   wakeChunks: [],
   wakeSpeechStart: 0,
   wakeLastVoiceAt: 0,
+  // Reconnaissance faciale connectée au Chat IA
+  activeFace: null,
+  faceTimer: null,
+  faceInitTimer: null,
+  faceBusy: false,
 };
 
 function getWakeReplyGreeting() {
@@ -1373,6 +1440,8 @@ function drawChatMeterLoop() {
 
 function stopChatCamera() {
   if (chatAv.meterRaf) { cancelAnimationFrame(chatAv.meterRaf); chatAv.meterRaf = null; }
+  if (chatAv.faceInitTimer) { clearTimeout(chatAv.faceInitTimer); chatAv.faceInitTimer = null; }
+  if (chatAv.faceTimer) { clearInterval(chatAv.faceTimer); chatAv.faceTimer = null; }
   if (chatAv.vadRecorder && chatAv.vadRecorder.state === 'recording') chatAv.vadRecorder.stop();
   chatAv.vadRecorder = null;
   if (chatAv.gestureEngine) chatAv.gestureEngine.stop();
@@ -1393,6 +1462,10 @@ function stopChatCamera() {
   if (btn) btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.camStart', 'Activer caméra') : 'Activer caméra';
   const lookBtn = document.getElementById('btn-chat-look');
   if (lookBtn) lookBtn.disabled = true;
+  const faceIdBtn = document.getElementById('btn-chat-face-id');
+  if (faceIdBtn) faceIdBtn.disabled = true;
+  const faceEnrollBtn = document.getElementById('btn-chat-face-enroll');
+  if (faceEnrollBtn) faceEnrollBtn.disabled = true;
   const st = document.getElementById('chat-av-status');
   if (st) st.textContent = 'Caméra inactive';
 }
@@ -1411,6 +1484,10 @@ async function toggleChatCamera() {
     document.getElementById('chat-cam-placeholder').classList.add('hidden');
     document.getElementById('btn-chat-cam').textContent = 'Couper caméra';
     document.getElementById('btn-chat-look').disabled = false;
+    const faceIdBtn = document.getElementById('btn-chat-face-id');
+    if (faceIdBtn) faceIdBtn.disabled = false;
+    const faceEnrollBtn = document.getElementById('btn-chat-face-enroll');
+    if (faceEnrollBtn) faceEnrollBtn.disabled = false;
     document.getElementById('chat-av-status').textContent = 'Caméra & micro actifs (100 % local)';
 
     chatAv.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1419,6 +1496,28 @@ async function toggleChatCamera() {
     chatAv.analyser.fftSize = 512;
     src.connect(chatAv.analyser);
     drawChatMeterLoop();
+
+    if (document.getElementById('chat-face-auto') && document.getElementById('chat-face-auto').checked) {
+      if (chatAv.faceInitTimer) clearTimeout(chatAv.faceInitTimer);
+      chatAv.faceInitTimer = setTimeout(() => {
+        chatAv.faceInitTimer = null;
+        if (chatAv.stream && document.getElementById('chat-face-auto') && document.getElementById('chat-face-auto').checked) {
+          identifyChatFace({ manual: false });
+        }
+      }, 1200);
+    }
+    if (chatAv.faceTimer) clearInterval(chatAv.faceTimer);
+    chatAv.faceTimer = setInterval(() => {
+      if (
+        chatAv.stream &&
+        document.getElementById('chat-face-auto') &&
+        document.getElementById('chat-face-auto').checked &&
+        !activeStreamEl &&
+        !chatAv.playingTts
+      ) {
+        identifyChatFace({ manual: false });
+      }
+    }, 15000);
 
     if (window.OrvionGestureEngine) {
       if (!chatAv.gestureEngine) {
@@ -1442,12 +1541,342 @@ async function toggleChatCamera() {
   }
 }
 
+function updateChatFaceBadge(profile, score) {
+  const badge = document.getElementById('chat-face-badge');
+  if (!badge) return;
+  if (!profile || !profile.name) {
+    badge.classList.add('hidden');
+    badge.textContent = '';
+    return;
+  }
+  const pct = Number.isFinite(Number(score)) ? `${Math.round(Number(score) * 100)} %` : '—';
+  const wsInfo = profile.workspace_id ? ` · espace ${profile.workspace_id}` : '';
+  badge.textContent = `👤 ${profile.name}`;
+  badge.title = `Personne reconnue : ${profile.name} (similarité ${pct}${wsInfo}) — cliquer pour ré-identifier`;
+  badge.classList.remove('hidden');
+}
+
+async function identifyChatFace({ manual = false, announceInChat = false } = {}) {
+  if (chatAv.faceBusy) return { ok: false, busy: true };
+  chatAv.faceBusy = true;
+  const statusEl = document.getElementById('chat-av-status');
+  try {
+    if (!chatAv.stream && manual) {
+      const panel = document.getElementById('chat-av-panel');
+      if (panel) panel.classList.remove('hidden');
+      await toggleChatCamera();
+      const video = document.getElementById('chat-cam-video');
+      const deadline = Date.now() + 1200;
+      while (video && !video.videoWidth && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    const frame = captureChatCameraFrame();
+    if (!frame) {
+      if (manual && statusEl) statusEl.textContent = 'Caméra inactive ou non prête.';
+      return { ok: false, error: 'Caméra inactive ou non prête.' };
+    }
+    const b64 = frame.includes(',') ? frame.split(',')[1] : '';
+    if (!b64) return { ok: false, error: 'Capture caméra vide.' };
+    const r = await window.iaLocale.facesIdentify(b64);
+    if (!r || !r.ok) {
+      if (manual) {
+        if (statusEl) statusEl.textContent = (r && r.error) || 'Erreur Orvion Sense';
+        showToast((r && r.error) || 'Démarrez Orvion Sense pour la reconnaissance faciale.');
+      }
+      return { ok: false, error: (r && r.error) || 'Orvion Sense indisponible.' };
+    }
+    if (!r.face_detected) {
+      if (manual && statusEl) statusEl.textContent = 'Aucun visage détecté.';
+      return { ok: true, faceDetected: false, matched: false };
+    }
+    if (r.matched && r.profile) {
+      const isNewPerson = !chatAv.activeFace || chatAv.activeFace.id !== r.profile.id;
+      chatAv.activeFace = { ...r.profile, score: r.score, identifiedAt: Date.now() };
+      updateChatFaceBadge(r.profile, r.score);
+      const greet = `Bonjour ${r.profile.name} !`;
+      const pct = Math.round((r.score || 0) * 100);
+      if (statusEl) statusEl.textContent = `Reconnu : ${r.profile.name} (${pct} %)`;
+      showChatGestureOsd(`👤 ${greet}`);
+      const wsSel = document.getElementById('workspace-select');
+      if (r.profile.workspace_id && wsSel && wsSel.value !== r.profile.workspace_id) {
+        await window.iaLocale.workspacesSwitch(r.profile.workspace_id);
+        await refreshWorkspaces();
+        if (typeof loadKnowledgeTab === 'function') loadKnowledgeTab();
+      }
+      const autoSpeakOn = Boolean(document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked);
+      if (manual || announceInChat || (isNewPerson && (chatAv.liveMode || chatAv.wakeMode || autoSpeakOn))) {
+        speakChatReply(greet);
+      }
+      return { ok: true, faceDetected: true, matched: true, profile: r.profile, score: r.score };
+    }
+    if (manual && statusEl) statusEl.textContent = `Visage inconnu (score max ${Math.round((r.score || 0) * 100)} %).`;
+    return { ok: true, faceDetected: true, matched: false, score: r.score || 0 };
+  } catch (err) {
+    if (manual && statusEl) statusEl.textContent = `Erreur reconnaissance : ${err.message}`;
+    return { ok: false, error: err.message };
+  } finally {
+    chatAv.faceBusy = false;
+  }
+}
+
+async function enrollChatFace() {
+  if (!chatAv.stream) {
+    showToast('Activez d’abord la caméra.');
+    return;
+  }
+  const vals = await askForm(
+    'Enregistrer votre visage',
+    '0 photo stockée — seuls les vecteurs géométriques 478 pts sont enregistrés localement.',
+    [{ id: 'name', label: 'Prénom / Nom', placeholder: 'Ex. Marceau' }]
+  );
+  if (!vals || !vals.name || !vals.name.trim()) return;
+  const frame = captureChatCameraFrame();
+  if (!frame) return showToast('Capture caméra impossible.');
+  const b64 = frame.includes(',') ? frame.split(',')[1] : '';
+  const wsSel = document.getElementById('workspace-select');
+  const wsId = (wsSel && wsSel.value) || '';
+  const r = await window.iaLocale.facesEnroll(b64, vals.name.trim(), wsId);
+  if (!r || !r.ok) {
+    showToast((r && r.error) || 'Échec de l’enregistrement du visage.');
+    return;
+  }
+  chatAv.activeFace = { ...r.face, score: 1, identifiedAt: Date.now() };
+  updateChatFaceBadge(r.face, 1);
+  const statusEl = document.getElementById('chat-av-status');
+  if (statusEl) statusEl.textContent = `Visage enregistré : ${r.face.name} (0 photo stockée)`;
+  showToast(`Visage de « ${r.face.name} » enregistré et associé au Chat IA.`);
+  if (typeof refreshFacesUi === 'function') refreshFacesUi();
+}
+
+async function runInlineChatWeb(userText, url) {
+  appendMessageBubble('user', userText);
+  currentChat.messages.push({ role: 'user', content: userText });
+  const bubble = appendMessageBubble('assistant', `🌐 Connexion à ${url}…`);
+  document.getElementById('chat-meta').textContent = 'Lecture Web autorisée…';
+
+  let res = await window.iaLocale.webSummarizePage(url, { authorized: false });
+  if (res && res.needsAuthorization) {
+    const ok = await askConfirm(
+      'Autoriser l’accès Internet',
+      `Orvion souhaite consulter « ${res.domain} » (${res.url}). Autoriser cet accès ?`
+    );
+    if (!ok) {
+      const cancelMsg = `Accès Internet annulé pour ${res.domain}.`;
+      bubble.textContent = cancelMsg;
+      currentChat.messages.push({ role: 'assistant', content: cancelMsg });
+      document.getElementById('chat-meta').textContent = 'Accès Web annulé';
+      return;
+    }
+    res = await window.iaLocale.webSummarizePage(url, { authorized: true, alwaysAllow: true });
+    if (typeof refreshWebStatusUi === 'function') refreshWebStatusUi();
+  }
+
+  if (!res || !res.ok) {
+    bubble.className = 'msg error';
+    bubble.textContent = (res && res.error) || 'Impossible de lire cette page web.';
+    currentChat.messages.pop();
+    document.getElementById('chat-meta').textContent = 'Échec lecture Web';
+    return;
+  }
+
+  const contentText = res.summary || res.text || '';
+  const md = `**${res.title || url}**\n_${res.url || url}_\n\n${contentText}`;
+  window.renderSafeMarkdown(bubble, md);
+
+  const act = document.createElement('div');
+  act.className = 'msg-actions';
+  const readBtn = document.createElement('button');
+  readBtn.type = 'button';
+  readBtn.className = 'md-copy-btn';
+  readBtn.textContent = '🔊 Lire à voix haute';
+  readBtn.addEventListener('click', () => {
+    speakChatReply(`${res.title || ''}. ${contentText.slice(0, 900)}`);
+  });
+  const idxBtn = document.createElement('button');
+  idxBtn.type = 'button';
+  idxBtn.className = 'md-copy-btn';
+  idxBtn.textContent = '📚 Indexer (RAG)';
+  idxBtn.addEventListener('click', async () => {
+    const ir = await window.iaLocale.webIndexPage(res);
+    if (ir && ir.ok) showToast(`Page « ${res.title} » indexée dans le RAG local.`);
+    else showToast((ir && ir.error) || 'Indexation impossible.');
+  });
+  act.append(readBtn, idxBtn);
+  bubble.appendChild(act);
+
+  currentChat.messages.push({ role: 'assistant', content: md });
+  const saved = await window.iaLocale.saveChat({ ...currentChat, model: 'web-reader' });
+  currentChat.id = saved.id;
+  loadChats();
+  document.getElementById('chat-meta').textContent = 'Page Web résumée';
+  if (chatAv.liveMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) {
+    speakChatReply(`${res.title || ''}. ${contentText.slice(0, 900)}`);
+  }
+}
+
+async function runInlineChatAgent(userText, goal) {
+  appendMessageBubble('user', userText);
+  currentChat.messages.push({ role: 'user', content: userText });
+
+  const box = document.getElementById('chat-messages');
+  const empty = box.querySelector('.chat-empty');
+  if (empty) empty.remove();
+
+  const card = document.createElement('div');
+  card.className = 'msg assistant chat-agent-card';
+  const header = document.createElement('div');
+  header.className = 'chat-agent-header';
+  const titleEl = document.createElement('strong');
+  titleEl.textContent = '🤖 Agent supervisé';
+  const guardBadge = document.createElement('span');
+  guardBadge.className = 'badge warn';
+  guardBadge.textContent = 'Validation humaine obligatoire';
+  header.append(titleEl, guardBadge);
+
+  const stepsWrap = document.createElement('div');
+  stepsWrap.className = 'chat-agent-steps';
+  const loading = document.createElement('div');
+  loading.className = 'muted small';
+  loading.textContent = `Planification des étapes pour : « ${goal} »…`;
+  stepsWrap.appendChild(loading);
+
+  card.append(header, stepsWrap);
+  box.appendChild(card);
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('chat-meta').textContent = 'Planification agent…';
+
+  const planRes = await window.iaLocale.agentPlan(goal);
+  if (!planRes || !planRes.ok || !Array.isArray(planRes.steps) || !planRes.steps.length) {
+    stepsWrap.textContent = '';
+    const errDiv = document.createElement('div');
+    errDiv.className = 'small';
+    errDiv.textContent = (planRes && planRes.error) || 'Aucune étape générée pour cet objectif.';
+    stepsWrap.appendChild(errDiv);
+    document.getElementById('chat-meta').textContent = 'Planification vide';
+    return;
+  }
+
+  const inlineSteps = planRes.steps.map((s) => ({ ...s, _state: '', _output: '' }));
+  const executedResults = [];
+
+  const renderInlineSteps = () => {
+    stepsWrap.textContent = '';
+    inlineSteps.forEach((step, idx) => {
+      const sCard = document.createElement('div');
+      sCard.className = `agent-step ${step._state || ''}`;
+      const sHead = document.createElement('div');
+      sHead.className = 'settings-row';
+      const sTitle = document.createElement('strong');
+      sTitle.textContent = `${idx + 1}. ${step.description}`;
+      const sBadge = document.createElement('span');
+      sBadge.className = 'badge info';
+      sBadge.textContent = `${step.tool} · ${step.risk}`;
+      sHead.append(sTitle, sBadge);
+      sCard.appendChild(sHead);
+
+      const sArgs = document.createElement('div');
+      sArgs.className = 'muted small';
+      sArgs.textContent = JSON.stringify(step.args || {});
+      sCard.appendChild(sArgs);
+
+      if (step._output) {
+        const sOut = document.createElement('div');
+        sOut.className = 'small';
+        sOut.style.whiteSpace = 'pre-wrap';
+        sOut.textContent = step._output;
+        sCard.appendChild(sOut);
+      }
+
+      if (!step._state) {
+        const sRow = document.createElement('div');
+        sRow.className = 'service-actions';
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.className = 'btn btn-sm btn-primary';
+        okBtn.textContent = '✅ Valider & exécuter';
+        okBtn.addEventListener('click', async () => {
+          okBtn.disabled = true;
+          const r = await window.iaLocale.agentExecuteStep(step, true);
+          if (r && r.ok) {
+            step._state = 'done';
+            step._output = r.output || 'Exécuté.';
+            executedResults.push({ tool: step.tool, output: step._output });
+            if (r.speak) speakChatReply(r.speak);
+          } else {
+            step._output = `Erreur : ${(r && r.error) || 'échec'}`;
+            okBtn.disabled = false;
+          }
+          renderInlineSteps();
+          box.scrollTop = box.scrollHeight;
+        });
+        const skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'btn btn-sm btn-ghost';
+        skipBtn.textContent = '⏭ Ignorer';
+        skipBtn.addEventListener('click', () => {
+          step._state = 'skipped';
+          renderInlineSteps();
+        });
+        sRow.append(okBtn, skipBtn);
+        sCard.appendChild(sRow);
+      }
+      stepsWrap.appendChild(sCard);
+    });
+  };
+
+  renderInlineSteps();
+
+  const footer = document.createElement('div');
+  footer.className = 'chat-agent-footer';
+  const synthBtn = document.createElement('button');
+  synthBtn.type = 'button';
+  synthBtn.className = 'btn btn-sm btn-primary';
+  synthBtn.textContent = '📝 Synthétiser dans le chat';
+  synthBtn.addEventListener('click', async () => {
+    synthBtn.disabled = true;
+    synthBtn.textContent = 'Synthèse…';
+    const sr = await window.iaLocale.agentSynthesize(goal, executedResults);
+    synthBtn.disabled = false;
+    synthBtn.textContent = '📝 Synthétiser dans le chat';
+    const summaryText = (sr && sr.summary) || 'Aucune étape exécutée.';
+    appendMessageBubble('assistant', summaryText);
+    currentChat.messages.push({ role: 'assistant', content: summaryText });
+    const saved = await window.iaLocale.saveChat({ ...currentChat, model: 'supervised-agent' });
+    currentChat.id = saved.id;
+    loadChats();
+    if (chatAv.liveMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) {
+      speakChatReply(summaryText);
+    }
+  });
+  footer.appendChild(synthBtn);
+  card.appendChild(footer);
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('chat-meta').textContent = `Plan prêt (${inlineSteps.length} étape(s)) — validez chaque action`;
+}
+
 document.getElementById('btn-chat-av-toggle').addEventListener('click', () => {
   document.getElementById('chat-av-panel').classList.toggle('hidden');
 });
 document.getElementById('btn-chat-audio-stop').addEventListener('click', stopChatAudio);
 document.getElementById('btn-chat-mic').addEventListener('click', toggleChatMic);
 document.getElementById('btn-chat-cam').addEventListener('click', toggleChatCamera);
+document.getElementById('btn-chat-face-id').addEventListener('click', () => identifyChatFace({ manual: true }));
+document.getElementById('btn-chat-face-enroll').addEventListener('click', enrollChatFace);
+document.getElementById('chat-face-badge').addEventListener('click', () => {
+  if (chatAv.stream) {
+    identifyChatFace({ manual: true });
+  } else {
+    chatAv.activeFace = null;
+    updateChatFaceBadge(null);
+    showToast('Badge de reconnaissance réinitialisé (activez la caméra pour ré-identifier).');
+  }
+});
+document.getElementById('chat-face-auto').addEventListener('change', (e) => {
+  const st = document.getElementById('chat-av-status');
+  if (st) st.textContent = e.target.checked ? 'Reconnaissance auto activée' : 'Reconnaissance auto coupée';
+  if (e.target.checked && chatAv.stream) identifyChatFace({ manual: false });
+});
 document.getElementById('btn-chat-look').addEventListener('click', () => {
   const frame = captureChatCameraFrame();
   if (!frame) return showToast('Activez d’abord la caméra.');

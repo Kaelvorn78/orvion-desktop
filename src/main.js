@@ -66,6 +66,8 @@ const {
   buildAgentPlanPrompt,
   parseAgentPlanJson,
   buildFallbackAgentPlan,
+  parseChatAgentDirective,
+  isFaceIdentifyIntent,
 } = require('./core/agent');
 const { detectHardware } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
@@ -674,7 +676,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.0',
+    title: 'Orvion v2.8.1',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2855,6 +2857,11 @@ ipcMain.handle('list-chats', () => loadChats(userDataDir()));
 ipcMain.handle('save-chat', (_e, chat) => upsertChat(userDataDir(), chat));
 ipcMain.handle('delete-chat', (_e, id) => deleteChat(userDataDir(), id));
 
+ipcMain.handle('chat-parse-directive', (_e, text, agentMode) => ({
+  directive: parseChatAgentDirective(text, Boolean(agentMode)),
+  faceIntent: isFaceIdentifyIntent(text),
+}));
+
 // Streaming SSE chat (works with Strata, Ollama, LM Studio, or any OpenAI-compatible API)
 ipcMain.handle('chat-stream-abort', () => {
   if (activeChatAbort) {
@@ -2888,7 +2895,11 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
 
   const memCtx = formatMemoryContext(loadMemory(activeWs().wsPaths.memoryFile));
   const basePrompt = payload.oralMode ? buildSenseSystemPrompt(config.style) : buildSystemPrompt(config.style);
-  const sysPrompt = memCtx ? `${basePrompt}\n\n${memCtx}` : basePrompt;
+  const recognizedUser = String(payload.recognizedUser || '').replace(/[\r\n<>`]/g, '').trim().slice(0, 64);
+  let sysPrompt = memCtx ? `${basePrompt}\n\n${memCtx}` : basePrompt;
+  if (recognizedUser) {
+    sysPrompt += `\n\nInterlocuteur actuellement reconnu devant la caméra : ${recognizedUser}. Tu peux t’adresser à cette personne par son prénom naturellement si pertinent.`;
+  }
   const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system').map((m) => ({ ...m }));
 
   let ragSources = [];
