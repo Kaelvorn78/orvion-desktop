@@ -5,6 +5,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.10.0] — 2026-12-30
+
+### Ajouté (Tableau de bord modulable & Graphes PC temps réel)
+- **5 catégories repliables & filtrables** (`Tout`, `Modes`, `Ressources`, `Services`, `Outils`, `Actions`) avec pastilles de synthèse en direct (`CPU/RAM/VRAM` et `X / 4 actifs`) et mémorisation des sections repliées.
+- **4 dispositions** (`#dash-layout-select`, persistées dans `config.ui.dashboardLayout`) : *Classique*, *Monitoring PC* (ressources & graphes mis en avant en grand format), *2 colonnes* (poste de contrôle sur grand écran) et *Essentiel* (vue épurée).
+- **3 modes d'affichage / densité** (`#dash-view-select`, persistés dans `config.ui.dashboardView`) : *Cartes*, *Compact* (grille 4 colonnes sur écran large) et *Liste* (lignes horizontales façon console).
+- **Graphes temps réel des ressources PC 100 % locaux** (`src/renderer/charts.js`, IPC `get-system-metrics`, `src/core/hardware.js`) :
+  - **4 graphiques** sur historique glissant de 2 min (échantillonnage 2 s, pause automatique quand l'onglet ou la fenêtre est masqué) : **CPU**, **Mémoire RAM**, **GPU & VRAM** (+ température `°C` sur NVIDIA), et **Disque & Vitesse LLM**.
+  - **3 styles de rendu** pur `<canvas>` HiDPI (zéro dépendance externe, compatible CSP et thème clair/sombre) : *Courbes*, *Barres* et *Jauges*.
+
 ## [2.9.0] — 2026-12-30
 
 ### Amélioré (Interface, Performances & Sécurité)

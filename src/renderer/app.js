@@ -170,6 +170,11 @@ async function refreshStatus(force = false) {
 
     const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
     document.getElementById('global-status').textContent = `${upCount} / 4 services actifs`;
+    const svcBadge = document.getElementById('dash-cat-services-badge');
+    if (svcBadge) {
+      svcBadge.textContent = `${upCount} / 4 actifs`;
+      svcBadge.className = `badge ${upCount >= 2 ? 'ok' : (upCount === 1 ? 'warn' : 'off')}`;
+    }
     const dot = document.getElementById('global-status-dot');
     if (dot) {
       dot.classList.remove('ok', 'warn', 'off');
@@ -179,8 +184,17 @@ async function refreshStatus(force = false) {
 
     const hw = st.hwSpec;
     if (hw) {
-      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v2.0';
+      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v2.10';
       document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} Go`;
+      const ramBar = document.getElementById('ram-bar');
+      if (ramBar && hw.totalRamGB > 0) {
+        const usedPct = Math.min(100, Math.max(0, Math.round(((hw.totalRamGB - hw.freeRamGB) / hw.totalRamGB) * 100)));
+        ramBar.style.width = `${usedPct}%`;
+      }
+      const cpuBadge = document.getElementById('cpu-pct-badge');
+      if (cpuBadge && typeof hw.cpuPct === 'number') {
+        cpuBadge.textContent = `CPU ${hw.cpuPct}%`;
+      }
       document.getElementById('disk-info').textContent = hw.disk
         ? `Disque libre : ${hw.disk.freeGB} / ${hw.disk.totalGB} Go`
         : `${hw.logicalCores} threads CPU`;
@@ -219,6 +233,9 @@ async function refreshStatus(force = false) {
       window.orvionI18n.setLang(st.config.language);
     }
     applyTheme((uiCfg && uiCfg.theme) || 'dark');
+    if (typeof applyDashboardPrefs === 'function') {
+      applyDashboardPrefs(uiCfg, false);
+    }
 
     if (st.config && !document.getElementById('custom-url').value) {
       document.getElementById('custom-url').value = st.config.endpointUrl || '';
@@ -715,6 +732,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 if (btn.dataset.tab === 'agent') loadAgentTab();
     if (btn.dataset.tab === 'logs') { loadLog(); loadSecurityPanel(); }
     if (btn.dataset.tab === 'chat') loadChats();
+    if (typeof resetMetricsPolling === 'function') resetMetricsPolling();
   });
 });
 
@@ -822,6 +840,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', mode);
   const btn = document.getElementById('btn-theme-toggle');
   if (btn) btn.textContent = mode === 'light' ? '☾' : '☀';
+  if (typeof dashCharts !== 'undefined' && dashCharts) dashCharts.renderAll();
 }
 document.getElementById('btn-theme-toggle').addEventListener('click', async () => {
   const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
@@ -3384,6 +3403,7 @@ function resetPolling() {
   if (windowVisible) {
     pollTimer = setInterval(() => refreshStatus(false), 6000);
   }
+  if (typeof resetMetricsPolling === 'function') resetMetricsPolling();
 }
 window.iaLocale.onWindowVisibility((visible) => {
   windowVisible = Boolean(visible);
@@ -4125,6 +4145,213 @@ window.addEventListener('unhandledrejection', (ev) => {
   console.error('[Orvion unhandledrejection]', ev.reason);
 });
 
+// ---------------------------------------------------------------------------
+// Dashboard v2.10.0 — Categories, Layouts, Display Views & Live PC Charts
+// ---------------------------------------------------------------------------
+const dashCharts = window.OrvionCharts ? new window.OrvionCharts.ResourceChartsManager() : null;
+const dashState = {
+  layout: 'standard',
+  view: 'cards',
+  showCharts: true,
+  chartStyle: 'area',
+  catFilter: 'all',
+  collapsed: {},
+  chartsPaused: false,
+};
+let metricsTimer = null;
+let metricsBusy = false;
+
+function isDashboardActive() {
+  const el = document.getElementById('tab-dashboard');
+  return Boolean(el && el.classList.contains('active'));
+}
+
+function saveDashboardPrefs(patch) {
+  return window.iaLocale.saveConfig({ ui: patch }).then((cfg) => {
+    currentConfig = cfg;
+  }).catch(() => {});
+}
+
+function applyDashboardPrefs(uiCfg = {}, persist = false) {
+  const tab = document.getElementById('tab-dashboard');
+  if (!tab) return;
+
+  if (['standard', 'monitoring', 'split', 'focus'].includes(uiCfg.dashboardLayout)) {
+    dashState.layout = uiCfg.dashboardLayout;
+  }
+  if (['cards', 'compact', 'list'].includes(uiCfg.dashboardView)) {
+    dashState.view = uiCfg.dashboardView;
+  }
+  if (typeof uiCfg.dashboardShowCharts === 'boolean') {
+    dashState.showCharts = uiCfg.dashboardShowCharts;
+  }
+  if (['area', 'bars', 'gauges'].includes(uiCfg.dashboardChartStyle)) {
+    dashState.chartStyle = uiCfg.dashboardChartStyle;
+  }
+  if (['all', 'modes', 'resources', 'services', 'peripherals', 'actions'].includes(uiCfg.dashboardCategoryFilter)) {
+    dashState.catFilter = uiCfg.dashboardCategoryFilter;
+  }
+  if (uiCfg.dashboardCollapsed && typeof uiCfg.dashboardCollapsed === 'object') {
+    dashState.collapsed = { ...uiCfg.dashboardCollapsed };
+  }
+
+  tab.setAttribute('data-dash-layout', dashState.layout);
+  tab.setAttribute('data-dash-view', dashState.view);
+  tab.setAttribute('data-cat-filter', dashState.catFilter);
+
+  const layoutSel = document.getElementById('dash-layout-select');
+  if (layoutSel && layoutSel.value !== dashState.layout) layoutSel.value = dashState.layout;
+  const viewSel = document.getElementById('dash-view-select');
+  if (viewSel && viewSel.value !== dashState.view) viewSel.value = dashState.view;
+  const styleSel = document.getElementById('dash-chart-style');
+  if (styleSel && styleSel.value !== dashState.chartStyle) styleSel.value = dashState.chartStyle;
+
+  const chartsPanel = document.getElementById('dash-charts-panel');
+  if (chartsPanel) chartsPanel.classList.toggle('hidden', !dashState.showCharts);
+  const chartsBtn = document.getElementById('btn-dash-charts');
+  if (chartsBtn) {
+    chartsBtn.classList.toggle('btn-primary', dashState.showCharts);
+    chartsBtn.classList.toggle('btn-ghost', !dashState.showCharts);
+  }
+
+  document.querySelectorAll('.dash-cat-pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.catFilter === dashState.catFilter);
+  });
+  document.querySelectorAll('.dash-category').forEach((sec) => {
+    const cat = sec.dataset.cat;
+    const hideByFilter = dashState.catFilter !== 'all' && cat !== dashState.catFilter;
+    sec.classList.toggle('hidden', hideByFilter);
+    sec.classList.toggle('collapsed', Boolean(dashState.collapsed[cat]) && dashState.catFilter === 'all');
+  });
+
+  if (dashCharts) {
+    dashCharts.observeCanvases();
+    dashCharts.setStyle(dashState.chartStyle);
+  }
+  resetMetricsPolling();
+
+  if (persist) {
+    saveDashboardPrefs({
+      dashboardLayout: dashState.layout,
+      dashboardView: dashState.view,
+      dashboardShowCharts: dashState.showCharts,
+      dashboardChartStyle: dashState.chartStyle,
+      dashboardCategoryFilter: dashState.catFilter,
+      dashboardCollapsed: dashState.collapsed,
+    });
+  }
+}
+
+async function pollSystemMetricsOnce() {
+  if (metricsBusy || !window.iaLocale.getSystemMetrics) return;
+  metricsBusy = true;
+  try {
+    const m = await window.iaLocale.getSystemMetrics();
+    if (!m) return;
+    if (dashCharts) dashCharts.pushSample(m);
+
+    const cpuBadge = document.getElementById('cpu-pct-badge');
+    if (cpuBadge) cpuBadge.textContent = `CPU ${m.cpuPct}%`;
+
+    const ramBar = document.getElementById('ram-bar');
+    if (ramBar) ramBar.style.width = `${m.ramPct}%`;
+    const ramInfo = document.getElementById('ram-info');
+    if (ramInfo) ramInfo.textContent = `${m.freeRamGB} / ${m.totalRamGB} Go`;
+
+    if (m.gpu && m.gpu.totalMiB > 0) {
+      const gpuBar = document.getElementById('gpu-bar');
+      if (gpuBar) gpuBar.style.width = `${m.gpu.vramPct}%`;
+      const gpuVram = document.getElementById('gpu-vram');
+      if (gpuVram && m.gpu.exact) {
+        gpuVram.textContent = `${(m.gpu.usedMiB / 1024).toFixed(1)} / ${(m.gpu.totalMiB / 1024).toFixed(1)} Go`;
+      }
+    }
+    if (typeof m.lastTokPerSec === 'number') {
+      const spd = document.getElementById('strata-speed');
+      if (spd) spd.textContent = `${m.lastTokPerSec.toFixed(1)} tok/s`;
+    }
+
+    const resBadge = document.getElementById('dash-cat-resources-badge');
+    if (resBadge) {
+      const parts = [`CPU ${m.cpuPct}%`, `RAM ${m.ramPct}%`];
+      if (m.gpu && m.gpu.totalMiB > 0) {
+        parts.push(`VRAM ${m.gpu.vramPct}%${typeof m.gpu.tempC === 'number' ? ` · ${m.gpu.tempC}°C` : ''}`);
+      }
+      resBadge.textContent = parts.join(' · ');
+    }
+  } catch { /* non-fatal */ } finally {
+    metricsBusy = false;
+  }
+}
+
+function resetMetricsPolling() {
+  if (metricsTimer) {
+    clearInterval(metricsTimer);
+    metricsTimer = null;
+  }
+  if (windowVisible && isDashboardActive() && dashState.showCharts && !dashState.chartsPaused) {
+    pollSystemMetricsOnce();
+    metricsTimer = setInterval(pollSystemMetricsOnce, 2000);
+  }
+}
+
+function bindDashboardControls() {
+  const layoutSel = document.getElementById('dash-layout-select');
+  if (layoutSel) {
+    layoutSel.addEventListener('change', (e) => {
+      applyDashboardPrefs({ dashboardLayout: e.target.value }, true);
+    });
+  }
+  const viewSel = document.getElementById('dash-view-select');
+  if (viewSel) {
+    viewSel.addEventListener('change', (e) => {
+      applyDashboardPrefs({ dashboardView: e.target.value }, true);
+    });
+  }
+  const chartsBtn = document.getElementById('btn-dash-charts');
+  if (chartsBtn) {
+    chartsBtn.addEventListener('click', () => {
+      applyDashboardPrefs({ dashboardShowCharts: !dashState.showCharts }, true);
+    });
+  }
+  const styleSel = document.getElementById('dash-chart-style');
+  if (styleSel) {
+    styleSel.addEventListener('change', (e) => {
+      applyDashboardPrefs({ dashboardChartStyle: e.target.value }, true);
+    });
+  }
+  const pauseBtn = document.getElementById('btn-charts-pause');
+  if (pauseBtn) {
+    pauseBtn.addEventListener('click', () => {
+      dashState.chartsPaused = !dashState.chartsPaused;
+      pauseBtn.textContent = dashState.chartsPaused
+        ? (window.orvionI18n ? window.orvionI18n.t('dash.charts.resume', '▶ Reprendre') : '▶ Reprendre')
+        : (window.orvionI18n ? window.orvionI18n.t('dash.charts.pause', '⏸ Pause') : '⏸ Pause');
+      resetMetricsPolling();
+    });
+  }
+  const clearBtn = document.getElementById('btn-charts-clear');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      if (dashCharts) dashCharts.clear();
+    });
+  }
+  document.querySelectorAll('.dash-cat-pill').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      applyDashboardPrefs({ dashboardCategoryFilter: pill.dataset.catFilter || 'all' }, true);
+    });
+  });
+  document.querySelectorAll('.dash-cat-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.catToggle;
+      if (!cat) return;
+      const next = { ...dashState.collapsed, [cat]: !dashState.collapsed[cat] };
+      applyDashboardPrefs({ dashboardCollapsed: next }, true);
+    });
+  });
+}
+
+bindDashboardControls();
 renderAgentSteps();
 
 newChat();
@@ -4134,5 +4361,6 @@ refreshStatus(true).then(() => {
   if (currentConfig && currentConfig.ui && currentConfig.ui.checkUpdates && !currentConfig.ui.offlineStrict) {
     checkForUpdatesUi(false);
   }
+  resetMetricsPolling();
 });
 resetPolling();

@@ -1,7 +1,7 @@
 # Orvion
 
 [![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-2.9.0-0284c7)
+![Version](https://img.shields.io/badge/version-2.10.0-0284c7)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 ![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
@@ -46,6 +46,7 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
 - **Miroir WebRTC & recherche web** : caméra + micro locaux, détection de mouvement en RAM uniquement, streaming vocal phrase par phrase SSE et recherche web à la demande (`ddgs` + Wikipédia FR, bloquée en mode hors-ligne strict).
 - **Mode Veille plein écran (écran principal)** : lancez-le depuis le tableau de bord, le System Tray ou **`Ctrl+Shift+O`** (horloge ambiante, météo locale, orbe animé, réveil sur présence caméra, veille vocale *« Dis Orvion »* et réponses vocales en grand format).
 - **Vision d'écran & analyse vidéo locale** : bouton **Écran** dans le Chat IA / **Regarder mon écran** dans Orvion Sense (capture RAM uniquement), et bouton **Analyser vidéo** dans *Mémoire & Documents* (extraction audio Whisper + images clés PyAV → indexation immédiate dans le RAG local).
+- **Tableau de bord modulable & graphes PC temps réel (v2.10.0)** : **5 catégories repliables et filtrables** (*Modes*, *Ressources*, *Services*, *Outils*, *Actions*), **4 dispositions** (*Classique*, *Monitoring PC*, *2 colonnes*, *Essentiel*), **3 modes d'affichage** (*Cartes*, *Compact*, *Liste*), et **4 graphes en direct 100 % locaux** (**CPU**, **RAM**, **GPU/VRAM + température**, **Disque & tok/s**) en *Courbes*, *Barres* ou *Jauges* (pur Canvas HiDPI, zéro dépendance externe).
 - **Pilotage complet PC, Windows & Microsoft Edge à la voix et aux gestes** : **66 actions sécurisées** (liste blanche Win32 `ctypes`, aucune commande shell libre) — volume, médias, état PC (RAM/batterie/heure), raccourcis système, édition clavier Unicode, apps/dossiers/paramètres, **19 commandes Edge** (anti-SSRF + garde anti-fermeture accidentelle) et confirmation vocale obligatoire (*« d'accord »* / *« ok »*) pour les actions sensibles (veille, redémarrage, extinction, fermeture fenêtre).
 - **Orvion AirControl — Mode Minority Report (`Ctrl+Shift+M`)** : suivi de main 21 points 3D (MediaPipe Apache-2.0, CPU, 0 Mo VRAM, filtre **1€**, hystérésis de pincement, pose *pouce levé*, arc de progression HUD) + mode dédié **Navigateur Edge**.
 - **Agent supervisé, Lecteur Web & Reconnaissance faciale (onglet dédié + intégré au Chat IA)** : `/agent <objectif>` avec validation humaine obligatoire à chaque étape, `/web <url>` avec anti-SSRF et liste blanche de domaines, et reconnaissance faciale **478 points 100 % locale** (0 photo stockée, bascule automatique d'espace isolé).
@@ -79,7 +80,7 @@ Strata / Ollama   Hermes Agent      Orvion Sense (8790)
 ## Installation rapide
 
 ### Pour les utilisateurs (installateur `.exe`)
-1. Téléchargez `Orvion-Setup-2.9.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
+1. Téléchargez `Orvion-Setup-2.10.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois pour créer l'environnement Python local persistant (`%LOCALAPPDATA%\Orvion\sense\.venv`).
@@ -103,7 +104,7 @@ Pour générer l'installateur Windows NSIS :
 
 ```powershell
 npm run build
-# Résultat : dist/Orvion-Setup-2.9.0.exe
+# Résultat : dist/Orvion-Setup-2.10.0.exe
 ```
 
 ## Structure du dépôt

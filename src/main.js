@@ -70,7 +70,7 @@ const {
   isFaceIdentifyIntent,
   parseConfirmationReply,
 } = require('./core/agent');
-const { detectHardware } = require('./core/hardware');
+const { detectHardware, collectLiveMetrics, getDiskSpaceGB } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
 const { loadChats, upsertChat, deleteChat } = require('./core/chats');
@@ -124,6 +124,8 @@ let watchdogTimer = null;
 let hermesCache = { ts: 0, value: { up: false, pid: null, detail: 'Vérification…' } };
 let hwDeviceCache = { ts: 0, value: { cameras: [], mics: [], knownMissing: [] } };
 let hwSpecCache = { ts: 0, value: null };
+let metricsCache = { ts: 0, value: null };
+let diskMetricsCache = { ts: 0, value: null };
 let ollamaModelsCache = { ts: 0, value: [] };
 let lastTrayLabel = '';
 
@@ -794,7 +796,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.9.0',
+    title: 'Orvion v2.10.0',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -950,6 +952,21 @@ ipcMain.handle('save-config', async (_e, patch) => {
     await syncOrvionSenseConfig(sensePatch);
   }
   return config;
+});
+
+ipcMain.handle('get-system-metrics', async () => {
+  const now = Date.now();
+  if (metricsCache.value && now - metricsCache.ts < 1200) {
+    return metricsCache.value;
+  }
+  const modelsDir = (config && config.paths && config.paths.strataModelsDir) || PATHS.strataModelsDir;
+  if (!diskMetricsCache.value || now - diskMetricsCache.ts > 30000) {
+    diskMetricsCache = { ts: now, value: getDiskSpaceGB(modelsDir) };
+  }
+  const live = await collectLiveMetrics(modelsDir, diskMetricsCache.value);
+  const payload = { ...live, lastTokPerSec: readLastSpeed() };
+  metricsCache = { ts: now, value: payload };
+  return payload;
 });
 
 ipcMain.handle('get-status', async (_e, force = false) => {

@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
-const { detectHardware, classifyHardwareTier } = require('../src/core/hardware');
+const { detectHardware, classifyHardwareTier, sampleCpuUsagePct, collectLiveMetrics } = require('../src/core/hardware');
 const { getRecommendations } = require('../src/core/catalog');
 const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
 const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
@@ -362,6 +362,19 @@ async function main() {
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'pc_status' } }).ok, true);
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'type_text', arg: 'Bonjour' } }).ok, true);
     assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'open_app', arg: 'downloads' } }).ok, true);
+
+    // 21. v2.10.0 live PC metrics & dashboard layout/view/charts defaults
+    const cpu1 = sampleCpuUsagePct();
+    assert.ok(typeof cpu1 === 'number' && cpu1 >= 0 && cpu1 <= 100);
+    const live = await collectLiveMetrics(tmp, { freeGB: 100, totalGB: 500 });
+    assert.ok(typeof live.cpuPct === 'number' && live.cpuPct >= 0 && live.cpuPct <= 100);
+    assert.ok(typeof live.ramPct === 'number' && live.ramPct >= 0 && live.ramPct <= 100);
+    assert.ok(live.disk && live.disk.usedPct === 80);
+    const defCfg = loadConfig(path.join(tmp, 'dash-cfg'), getDefaultPaths());
+    assert.strictEqual(defCfg.ui.dashboardLayout, 'standard');
+    assert.strictEqual(defCfg.ui.dashboardView, 'cards');
+    assert.strictEqual(defCfg.ui.dashboardShowCharts, true);
+    assert.strictEqual(defCfg.ui.dashboardChartStyle, 'area');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

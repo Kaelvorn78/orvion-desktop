@@ -36,15 +36,45 @@ function getDiskSpaceGB(targetPath) {
   return null;
 }
 
+let prevCpuSnapshot = null;
+
+function readCpuTotals() {
+  const cpus = os.cpus() || [];
+  let idle = 0;
+  let total = 0;
+  for (const c of cpus) {
+    const t = c.times || {};
+    idle += Number(t.idle) || 0;
+    total += (Number(t.user) || 0) + (Number(t.nice) || 0) + (Number(t.sys) || 0) + (Number(t.idle) || 0) + (Number(t.irq) || 0);
+  }
+  return { idle, total, cores: cpus.length || 1 };
+}
+
+function sampleCpuUsagePct() {
+  const cur = readCpuTotals();
+  if (!prevCpuSnapshot) {
+    prevCpuSnapshot = cur;
+    const busy = Math.max(0, cur.total - cur.idle);
+    return cur.total > 0 ? Math.min(100, Math.max(0, Math.round((busy / cur.total) * 100))) : 0;
+  }
+  const dTotal = cur.total - prevCpuSnapshot.total;
+  const dIdle = cur.idle - prevCpuSnapshot.idle;
+  prevCpuSnapshot = cur;
+  if (dTotal <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round(((dTotal - dIdle) / dTotal) * 100)));
+}
+
 async function detectNvidiaGpu() {
   const res = await execFilePromise('nvidia-smi', [
-    '--query-gpu=name,memory.used,memory.free,memory.total,utilization.gpu,driver_version',
+    '--query-gpu=name,memory.used,memory.free,memory.total,utilization.gpu,temperature.gpu,driver_version',
     '--format=csv,noheader,nounits',
   ]);
   if (!res.ok || !res.stdout.trim()) return null;
   const line = res.stdout.trim().split('\n')[0];
   const parts = line.split(',').map((s) => s.trim());
   if (parts.length < 5) return null;
+  const hasTemp = parts.length >= 7;
+  const tempVal = hasTemp ? Number(parts[5]) : NaN;
   return {
     vendor: 'nvidia',
     name: parts[0],
@@ -52,7 +82,8 @@ async function detectNvidiaGpu() {
     freeMiB: Number(parts[2]) || 0,
     totalMiB: Number(parts[3]) || 0,
     utilPct: Number(parts[4]) || 0,
-    driver: parts[5] || '',
+    tempC: Number.isFinite(tempVal) ? tempVal : null,
+    driver: hasTemp ? (parts[6] || '') : (parts[5] || ''),
     exact: true,
   };
 }
@@ -101,15 +132,51 @@ async function detectCpuAndRam() {
   const cpus = os.cpus() || [];
   const totalRamGB = Number((os.totalmem() / (1024 ** 3)).toFixed(1));
   const freeRamGB = Number((os.freemem() / (1024 ** 3)).toFixed(1));
+  const usedRamGB = Number(Math.max(0, totalRamGB - freeRamGB).toFixed(1));
+  const ramPct = totalRamGB > 0 ? Math.min(100, Math.max(0, Math.round((usedRamGB / totalRamGB) * 100))) : 0;
   const model = cpus[0] ? cpus[0].model.replace(/\s+/g, ' ').trim() : 'Processeur inconnu';
   const logicalCores = cpus.length || 1;
   return {
     cpuModel: model,
     logicalCores,
+    cpuPct: sampleCpuUsagePct(),
     totalRamGB,
     freeRamGB,
+    usedRamGB,
+    ramPct,
     arch: os.arch(),
     platform: os.platform(),
+  };
+}
+
+async function collectLiveMetrics(modelsDir = null, cachedDisk = null) {
+  const [base, nvidia] = await Promise.all([detectCpuAndRam(), detectNvidiaGpu()]);
+  const disk = cachedDisk || getDiskSpaceGB(modelsDir);
+  const usedDiskPct = disk && disk.totalGB > 0
+    ? Math.min(100, Math.max(0, Math.round(((disk.totalGB - disk.freeGB) / disk.totalGB) * 100)))
+    : 0;
+  const gpu = nvidia
+    ? {
+        name: nvidia.name,
+        vendor: nvidia.vendor,
+        usedMiB: nvidia.usedMiB,
+        totalMiB: nvidia.totalMiB,
+        vramPct: nvidia.totalMiB > 0 ? Math.min(100, Math.max(0, Math.round((nvidia.usedMiB / nvidia.totalMiB) * 100))) : 0,
+        utilPct: nvidia.utilPct,
+        tempC: nvidia.tempC,
+        exact: nvidia.exact,
+      }
+    : null;
+  return {
+    ts: Date.now(),
+    cpuPct: base.cpuPct,
+    logicalCores: base.logicalCores,
+    ramPct: base.ramPct,
+    usedRamGB: base.usedRamGB,
+    freeRamGB: base.freeRamGB,
+    totalRamGB: base.totalRamGB,
+    gpu,
+    disk: disk ? { freeGB: disk.freeGB, totalGB: disk.totalGB, usedPct: usedDiskPct } : null,
   };
 }
 
@@ -153,4 +220,6 @@ module.exports = {
   detectNvidiaGpu,
   getDiskSpaceGB,
   classifyHardwareTier,
+  sampleCpuUsagePct,
+  collectLiveMetrics,
 };

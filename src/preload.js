@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('iaLocale', {
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (patch) => ipcRenderer.invoke('save-config', patch),
   getStatus: (force) => ipcRenderer.invoke('get-status', Boolean(force)),
+  getSystemMetrics: () => ipcRenderer.invoke('get-system-metrics'),
   getHardwareCatalog: (force) => ipcRenderer.invoke('get-hardware-catalog', Boolean(force)),
   applyModelSelection: (modelInfo) => ipcRenderer.invoke('apply-model-selection', modelInfo),
   ollamaPull: (tag) => ipcRenderer.invoke('ollama-pull', tag),

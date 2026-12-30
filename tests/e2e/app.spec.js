@@ -37,9 +37,44 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.9\.0/);
+    await expect(page).toHaveTitle(/Orvion v2\.10\.0/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#global-status-dot')).toBeVisible();
+    await expect(page.locator('#dash-sections .dash-category')).toHaveCount(5);
+    await expect(page.locator('#dash-charts-panel')).toBeVisible();
+
+    // Dispositions du tableau de bord
+    for (const layout of ['monitoring', 'split', 'focus', 'standard']) {
+      await page.selectOption('#dash-layout-select', layout);
+      await expect(page.locator('#tab-dashboard')).toHaveAttribute('data-dash-layout', layout);
+    }
+
+    // Modes d'affichage (Cartes / Compact / Liste)
+    for (const view of ['compact', 'list', 'cards']) {
+      await page.selectOption('#dash-view-select', view);
+      await expect(page.locator('#tab-dashboard')).toHaveAttribute('data-dash-view', view);
+    }
+
+    // Filtre de catégorie & pliage/dépliage
+    await page.click('.dash-cat-pill[data-cat-filter="services"]');
+    await expect(page.locator('.dash-category[data-cat="services"]')).toBeVisible();
+    await expect(page.locator('.dash-category[data-cat="modes"]')).toBeHidden();
+    await page.click('.dash-cat-pill[data-cat-filter="all"]');
+    await expect(page.locator('.dash-category[data-cat="modes"]')).toBeVisible();
+    await page.click('.dash-cat-toggle[data-cat-toggle="modes"]');
+    await expect(page.locator('.dash-category[data-cat="modes"]')).toHaveClass(/collapsed/);
+    await page.click('.dash-cat-toggle[data-cat-toggle="modes"]');
+    await expect(page.locator('.dash-category[data-cat="modes"]')).not.toHaveClass(/collapsed/);
+
+    // Graphes PC : styles + masquer/afficher
+    for (const st of ['bars', 'gauges', 'area']) {
+      await page.selectOption('#dash-chart-style', st);
+      await expect(page.locator('#dash-chart-style')).toHaveValue(st);
+    }
+    await page.click('#btn-dash-charts');
+    await expect(page.locator('#dash-charts-panel')).toBeHidden();
+    await page.click('#btn-dash-charts');
+    await expect(page.locator('#dash-charts-panel')).toBeVisible();
     await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
     await expect(page.locator('#btn-mode-minority')).toBeVisible();

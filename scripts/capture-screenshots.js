@@ -75,7 +75,7 @@ async function main() {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1600);
+    await page.waitForTimeout(4200);
 
     await page.screenshot({ path: path.join(outDir, '01-dashboard.png') });
 

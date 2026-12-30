@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.9.0</title>
+  <title>Orvion v2.10.0</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.9.0 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.10.0 · Analyse…</div>
         </div>
       </div>
 
@@ -63,158 +63,306 @@
       </div>
 
       <!-- TAB: DASHBOARD -->
-      <section id="tab-dashboard" class="tab active">
+      <section id="tab-dashboard" class="tab active" data-dash-layout="standard" data-dash-view="cards">
         <header class="page-header">
           <div>
             <h1 data-i18n="dash.title">Tableau de bord</h1>
             <p class="muted" data-i18n="dash.subtitle">Pilotez votre LLM local, Telegram, la voix et la vision — 100 % GPLv3, adapté à votre PC.</p>
           </div>
           <div class="header-actions">
-            <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
-            <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
-            <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
-            <button id="btn-mode-minority" class="btn btn-ghost" data-i18n="dash.modeMinority" title="Ctrl+Shift+M">🖐 Minority Report</button>
-            <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
-            <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
-            <button id="btn-stop-all" class="btn btn-danger" data-i18n="dash.stopAll">Tout arrêter</button>
             <button id="btn-refresh" class="btn btn-ghost" data-i18n="dash.refresh">Actualiser</button>
           </div>
         </header>
 
-        <div class="kpi-grid">
-          <div class="card kpi-card">
-            <div class="kpi-label">Mémoire GPU (VRAM)</div>
-            <div class="kpi-value" id="gpu-vram">—</div>
-            <div class="progress"><div class="progress-bar" id="gpu-bar"></div></div>
-            <div class="kpi-sub" id="gpu-name">—</div>
+        <div class="dash-toolbar card">
+          <div class="dash-cat-pills" role="tablist" aria-label="Catégories du tableau de bord">
+            <button type="button" class="dash-cat-pill active" data-cat-filter="all" data-i18n="dash.cat.all">Tout</button>
+            <button type="button" class="dash-cat-pill" data-cat-filter="modes" data-i18n="dash.cat.modes">Modes</button>
+            <button type="button" class="dash-cat-pill" data-cat-filter="resources" data-i18n="dash.cat.resources">Ressources</button>
+            <button type="button" class="dash-cat-pill" data-cat-filter="services" data-i18n="dash.cat.services">Services</button>
+            <button type="button" class="dash-cat-pill" data-cat-filter="peripherals" data-i18n="dash.cat.peripherals">Outils</button>
+            <button type="button" class="dash-cat-pill" data-cat-filter="actions" data-i18n="dash.cat.actions">Actions</button>
           </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">RAM / Disque libre</div>
-            <div class="kpi-value" id="ram-info">—</div>
-            <div class="kpi-sub" id="disk-info">—</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">Vitesse &amp; Démarrage auto</div>
-            <div class="toggle-row">
-              <span id="strata-speed" class="kpi-value">—</span>
-              <label class="switch" title="Démarrer automatiquement à l'ouverture de Windows">
-                <input type="checkbox" id="toggle-autostart" />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="kpi-sub" id="autostart-label">tokens/s · auto Windows</div>
-          </div>
-        </div>
-
-        <h2 class="section-title">Services locaux</h2>
-        <div class="services-grid">
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Strata (LLM hybride)</div>
-                <div class="service-endpoint">127.0.0.1:8080/v1</div>
-              </div>
-              <span class="badge" id="badge-strata">—</span>
-            </div>
-            <div class="service-detail" id="detail-strata">—</div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="strata" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="strata" data-act="stop">Arrêter</button>
-              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8080">Ouvrir</button>
-            </div>
-          </div>
-
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Ollama (LLM universel)</div>
-                <div class="service-endpoint">127.0.0.1:11434/v1</div>
-              </div>
-              <span class="badge" id="badge-ollama">—</span>
-            </div>
-            <div class="service-detail" id="detail-ollama">—</div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="ollama" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="ollama" data-act="stop">Arrêter</button>
-            </div>
-          </div>
-
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Hermes Telegram</div>
-                <div class="service-endpoint">Passerelle mobile + briefing</div>
-              </div>
-              <span class="badge" id="badge-hermes">—</span>
-            </div>
-            <div class="service-detail" id="detail-hermes">—</div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="hermes" data-act="start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="hermes" data-act="stop">Arrêter</button>
-            </div>
-          </div>
-
-          <div class="card service-card">
-            <div class="service-top">
-              <div>
-                <div class="service-name">Orvion Sense (Voix &amp; Vision · GPLv3)</div>
-                <div class="service-endpoint">127.0.0.1:8790 · Whisper + Piper + Miroir</div>
-              </div>
-              <span class="badge" id="badge-orvion-sense">—</span>
-            </div>
-            <div class="service-detail" id="detail-orvion-sense">—</div>
-            <div id="sense-setup-progress-wrap" class="hidden" style="margin-bottom:10px">
-              <div class="progress"><div class="progress-bar" id="sense-setup-bar"></div></div>
-              <div class="muted small mt8" id="sense-setup-line"></div>
-            </div>
-            <div class="service-actions">
-              <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start" data-i18n="btn.start">Démarrer</button>
-              <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop" data-i18n="btn.stop">Arrêter</button>
-              <button class="btn btn-sm btn-ghost hidden" id="btn-setup-sense" data-i18n="dash.setupSense">Installer Sense</button>
-              <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790" data-i18n="dash.openMirror">Ouvrir Miroir</button>
-            </div>
+          <div class="dash-toolbar-right">
+            <select id="dash-layout-select" class="select select-xs" title="Disposition du tableau de bord" aria-label="Disposition">
+              <option value="standard" data-i18n="dash.layout.standard">Disposition : Classique</option>
+              <option value="monitoring" data-i18n="dash.layout.monitoring">Disposition : Monitoring PC</option>
+              <option value="split" data-i18n="dash.layout.split">Disposition : 2 colonnes</option>
+              <option value="focus" data-i18n="dash.layout.focus">Disposition : Essentiel</option>
+            </select>
+            <select id="dash-view-select" class="select select-xs" title="Mode d’affichage" aria-label="Affichage">
+              <option value="cards" data-i18n="dash.view.cards">Affichage : Cartes</option>
+              <option value="compact" data-i18n="dash.view.compact">Affichage : Compact</option>
+              <option value="list" data-i18n="dash.view.list">Affichage : Liste</option>
+            </select>
+            <button type="button" id="btn-dash-charts" class="btn btn-sm btn-primary" data-i18n="dash.charts.toggle" title="Afficher ou masquer les graphes ressources PC en direct">📊 Graphes PC</button>
           </div>
         </div>
 
-        <div class="two-col">
-          <div class="card">
-            <h3 class="card-title" data-i18n="dash.hwTitle">Caméra &amp; Microphone</h3>
-            <div id="hw-summary" class="hw-list">Vérification…</div>
-            <div id="hw-privacy-actions" class="service-actions mt8 hidden">
-              <button class="btn btn-sm btn-ghost" id="btn-open-privacy-cam" data-i18n="dash.privacyCam">Confidentialité Caméra</button>
-              <button class="btn btn-sm btn-ghost" id="btn-open-privacy-mic" data-i18n="dash.privacyMic">Confidentialité Micro</button>
+        <div class="dash-grid" id="dash-sections">
+          <!-- CATÉGORIE : MODES & INTERFACES -->
+          <section class="dash-category" data-cat="modes">
+            <div class="dash-cat-header">
+              <div class="dash-cat-title-wrap">
+                <h2 class="section-title" data-i18n="dash.group.modes">🎛 Modes &amp; Interfaces rapides</h2>
+                <span class="badge info" data-i18n="dash.group.modesBadge">1 clic</span>
+              </div>
+              <button type="button" class="dash-cat-toggle" data-cat-toggle="modes" title="Réduire / Développer" aria-label="Réduire Modes">▾</button>
             </div>
-          </div>
-          <div class="card">
-            <h3 class="card-title" data-i18n="dash.quickTitle">Actions rapides</h3>
-            <div class="quick-apps">
-              <button class="btn btn-ghost" id="btn-run-doctor-dash" data-i18n="dash.doctor">Tout tester (Doctor)</button>
-              <button class="btn btn-ghost" id="btn-open-wizard" data-i18n="dash.wizard">Assistant d'installation</button>
-              <button class="btn btn-ghost" id="btn-open-strata-desktop">Strata Desktop</button>
-              <button class="btn btn-ghost" id="btn-open-openwork">OpenWork Cloud</button>
+            <div class="dash-cat-body">
+              <div class="modes-groups">
+                <div class="card mode-group">
+                  <div class="mode-group-label" data-i18n="dash.modes.perf">Modes de performance</div>
+                  <div class="header-actions">
+                    <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
+                    <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
+                    <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
+                    <button id="btn-stop-all" class="btn btn-danger" data-i18n="dash.stopAll">Tout arrêter</button>
+                  </div>
+                </div>
+                <div class="card mode-group">
+                  <div class="mode-group-label" data-i18n="dash.modes.interfaces">Interfaces flottantes</div>
+                  <div class="header-actions">
+                    <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
+                    <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
+                    <button id="btn-mode-minority" class="btn btn-ghost" data-i18n="dash.modeMinority" title="Ctrl+Shift+M">🖐 Minority Report</button>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div class="card" id="actions-card">
-          <div class="settings-row" style="margin-bottom:8px">
-            <h3 class="card-title" style="margin:0" data-i18n="actions.title">Actions locales encadrées</h3>
-            <span class="badge info" data-i18n="actions.badge">Validation 1 clic</span>
-          </div>
-          <div class="quick-apps">
-            <button class="btn btn-sm btn-primary" id="btn-act-reminder" data-i18n="actions.reminder">Rappel / minuteur</button>
-            <button class="btn btn-sm btn-ghost" id="btn-act-calendar" data-i18n="actions.calendar">Agenda du jour (.ics)</button>
-            <button class="btn btn-sm btn-ghost" id="btn-act-folder" data-i18n="actions.folder">Résumer un dossier</button>
-            <button class="btn btn-sm btn-ghost" id="btn-act-draft" data-i18n="actions.draft">Préparer un brouillon</button>
-          </div>
-          <div id="actions-output" class="muted small mt8" style="white-space:pre-wrap"></div>
-          <div id="actions-reminders-list" class="knowledge-list mt8"></div>
-        </div>
-        <div class="card expert-only" id="local-security-badge">
-          <div class="settings-row">
-            <span><strong>Confidentialité locale :</strong> tous les services écoutent sur <code>127.0.0.1</code> uniquement (aucun port exposé au Wi-Fi/Internet).</span>
-            <label class="switch-inline"><input type="checkbox" id="toggle-watchdog" /><span>Auto-relance (Watchdog)</span></label>
-          </div>
+          <!-- CATÉGORIE : RESSOURCES PC & GRAPHES -->
+          <section class="dash-category" data-cat="resources">
+            <div class="dash-cat-header">
+              <div class="dash-cat-title-wrap">
+                <h2 class="section-title" data-i18n="dash.group.resources">📊 Ressources PC &amp; Performances</h2>
+                <span class="badge info" id="dash-cat-resources-badge">—</span>
+              </div>
+              <button type="button" class="dash-cat-toggle" data-cat-toggle="resources" title="Réduire / Développer" aria-label="Réduire Ressources">▾</button>
+            </div>
+            <div class="dash-cat-body">
+              <div class="kpi-grid">
+                <div class="card kpi-card">
+                  <div class="kpi-label">Mémoire GPU (VRAM)</div>
+                  <div class="kpi-value" id="gpu-vram">—</div>
+                  <div class="progress"><div class="progress-bar" id="gpu-bar"></div></div>
+                  <div class="kpi-sub" id="gpu-name">—</div>
+                </div>
+                <div class="card kpi-card">
+                  <div class="kpi-label">RAM / Disque libre</div>
+                  <div class="kpi-value" id="ram-info">—</div>
+                  <div class="progress"><div class="progress-bar kpi-bar-ram" id="ram-bar"></div></div>
+                  <div class="kpi-sub" id="disk-info">—</div>
+                </div>
+                <div class="card kpi-card">
+                  <div class="kpi-label">Vitesse &amp; Démarrage auto</div>
+                  <div class="toggle-row">
+                    <span id="strata-speed" class="kpi-value">—</span>
+                    <span class="badge info" id="cpu-pct-badge">CPU —</span>
+                    <label class="switch" title="Démarrer automatiquement à l'ouverture de Windows">
+                      <input type="checkbox" id="toggle-autostart" />
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="kpi-sub" id="autostart-label">tokens/s · auto Windows</div>
+                </div>
+              </div>
+
+              <div class="card dash-charts-panel" id="dash-charts-panel">
+                <div class="charts-header">
+                  <div class="dash-cat-title-wrap">
+                    <h3 class="card-title" style="margin:0" data-i18n="dash.charts.title">Graphes temps réel des ressources PC</h3>
+                    <span class="muted small" data-i18n="dash.charts.sub">Historique 2 min · 100 % local (2 s)</span>
+                  </div>
+                  <div class="header-actions">
+                    <select id="dash-chart-style" class="select select-xs" title="Style des graphiques" aria-label="Style de graphe">
+                      <option value="area" data-i18n="dash.charts.area">Courbes</option>
+                      <option value="bars" data-i18n="dash.charts.bars">Barres</option>
+                      <option value="gauges" data-i18n="dash.charts.gauges">Jauges</option>
+                    </select>
+                    <button type="button" id="btn-charts-pause" class="btn btn-sm btn-ghost" data-i18n="dash.charts.pause">⏸ Pause</button>
+                    <button type="button" id="btn-charts-clear" class="btn btn-sm btn-ghost" data-i18n="dash.charts.clear">↺ Reset</button>
+                  </div>
+                </div>
+                <div class="charts-grid">
+                  <div class="chart-card">
+                    <div class="chart-head">
+                      <span class="chart-title" data-i18n="dash.charts.cpu">CPU</span>
+                      <span class="chart-val" id="chart-cpu-val">—</span>
+                    </div>
+                    <canvas id="chart-cpu" class="chart-canvas"></canvas>
+                  </div>
+                  <div class="chart-card">
+                    <div class="chart-head">
+                      <span class="chart-title" data-i18n="dash.charts.ram">Mémoire RAM</span>
+                      <span class="chart-val" id="chart-ram-val">—</span>
+                    </div>
+                    <canvas id="chart-ram" class="chart-canvas"></canvas>
+                  </div>
+                  <div class="chart-card">
+                    <div class="chart-head">
+                      <span class="chart-title" data-i18n="dash.charts.gpu">GPU &amp; VRAM</span>
+                      <span class="chart-val" id="chart-gpu-val">—</span>
+                    </div>
+                    <canvas id="chart-gpu" class="chart-canvas"></canvas>
+                  </div>
+                  <div class="chart-card">
+                    <div class="chart-head">
+                      <span class="chart-title" data-i18n="dash.charts.disk">Disque &amp; Vitesse LLM</span>
+                      <span class="chart-val" id="chart-disk-val">—</span>
+                    </div>
+                    <canvas id="chart-disk" class="chart-canvas"></canvas>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CATÉGORIE : SERVICES LOCAUX -->
+          <section class="dash-category" data-cat="services">
+            <div class="dash-cat-header">
+              <div class="dash-cat-title-wrap">
+                <h2 class="section-title" data-i18n="dash.services">⚙ Services locaux</h2>
+                <span class="badge" id="dash-cat-services-badge">— / 4</span>
+              </div>
+              <button type="button" class="dash-cat-toggle" data-cat-toggle="services" title="Réduire / Développer" aria-label="Réduire Services">▾</button>
+            </div>
+            <div class="dash-cat-body">
+              <div class="services-grid">
+                <div class="card service-card">
+                  <div class="service-top">
+                    <div>
+                      <div class="service-name">Strata (LLM hybride)</div>
+                      <div class="service-endpoint">127.0.0.1:8080/v1</div>
+                    </div>
+                    <span class="badge" id="badge-strata">—</span>
+                  </div>
+                  <div class="service-detail" id="detail-strata">—</div>
+                  <div class="service-actions">
+                    <button class="btn btn-sm btn-primary" data-svc="strata" data-act="start">Démarrer</button>
+                    <button class="btn btn-sm btn-ghost" data-svc="strata" data-act="stop">Arrêter</button>
+                    <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8080">Ouvrir</button>
+                  </div>
+                </div>
+
+                <div class="card service-card">
+                  <div class="service-top">
+                    <div>
+                      <div class="service-name">Ollama (LLM universel)</div>
+                      <div class="service-endpoint">127.0.0.1:11434/v1</div>
+                    </div>
+                    <span class="badge" id="badge-ollama">—</span>
+                  </div>
+                  <div class="service-detail" id="detail-ollama">—</div>
+                  <div class="service-actions">
+                    <button class="btn btn-sm btn-primary" data-svc="ollama" data-act="start">Démarrer</button>
+                    <button class="btn btn-sm btn-ghost" data-svc="ollama" data-act="stop">Arrêter</button>
+                  </div>
+                </div>
+
+                <div class="card service-card">
+                  <div class="service-top">
+                    <div>
+                      <div class="service-name">Hermes Telegram</div>
+                      <div class="service-endpoint">Passerelle mobile + briefing</div>
+                    </div>
+                    <span class="badge" id="badge-hermes">—</span>
+                  </div>
+                  <div class="service-detail" id="detail-hermes">—</div>
+                  <div class="service-actions">
+                    <button class="btn btn-sm btn-primary" data-svc="hermes" data-act="start">Démarrer</button>
+                    <button class="btn btn-sm btn-ghost" data-svc="hermes" data-act="stop">Arrêter</button>
+                  </div>
+                </div>
+
+                <div class="card service-card">
+                  <div class="service-top">
+                    <div>
+                      <div class="service-name">Orvion Sense (Voix &amp; Vision · GPLv3)</div>
+                      <div class="service-endpoint">127.0.0.1:8790 · Whisper + Piper + Miroir</div>
+                    </div>
+                    <span class="badge" id="badge-orvion-sense">—</span>
+                  </div>
+                  <div class="service-detail" id="detail-orvion-sense">—</div>
+                  <div id="sense-setup-progress-wrap" class="hidden" style="margin-bottom:10px">
+                    <div class="progress"><div class="progress-bar" id="sense-setup-bar"></div></div>
+                    <div class="muted small mt8" id="sense-setup-line"></div>
+                  </div>
+                  <div class="service-actions">
+                    <button class="btn btn-sm btn-primary" data-svc="orvionSense" data-act="start" data-i18n="btn.start">Démarrer</button>
+                    <button class="btn btn-sm btn-ghost" data-svc="orvionSense" data-act="stop" data-i18n="btn.stop">Arrêter</button>
+                    <button class="btn btn-sm btn-ghost hidden" id="btn-setup-sense" data-i18n="dash.setupSense">Installer Sense</button>
+                    <button class="btn btn-sm btn-ghost" data-open-url="http://127.0.0.1:8790" data-i18n="dash.openMirror">Ouvrir Miroir</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CATÉGORIE : PÉRIPHÉRIQUES, OUTILS & SÉCURITÉ -->
+          <section class="dash-category" data-cat="peripherals">
+            <div class="dash-cat-header">
+              <div class="dash-cat-title-wrap">
+                <h2 class="section-title" data-i18n="dash.group.peripherals">🎥 Périphériques, Outils &amp; Sécurité</h2>
+              </div>
+              <button type="button" class="dash-cat-toggle" data-cat-toggle="peripherals" title="Réduire / Développer" aria-label="Réduire Outils">▾</button>
+            </div>
+            <div class="dash-cat-body">
+              <div class="two-col">
+                <div class="card">
+                  <h3 class="card-title" data-i18n="dash.hwTitle">Caméra &amp; Microphone</h3>
+                  <div id="hw-summary" class="hw-list">Vérification…</div>
+                  <div id="hw-privacy-actions" class="service-actions mt8 hidden">
+                    <button class="btn btn-sm btn-ghost" id="btn-open-privacy-cam" data-i18n="dash.privacyCam">Confidentialité Caméra</button>
+                    <button class="btn btn-sm btn-ghost" id="btn-open-privacy-mic" data-i18n="dash.privacyMic">Confidentialité Micro</button>
+                  </div>
+                </div>
+                <div class="card">
+                  <h3 class="card-title" data-i18n="dash.quickTitle">Actions rapides</h3>
+                  <div class="quick-apps">
+                    <button class="btn btn-ghost" id="btn-run-doctor-dash" data-i18n="dash.doctor">Tout tester (Doctor)</button>
+                    <button class="btn btn-ghost" id="btn-open-wizard" data-i18n="dash.wizard">Assistant d'installation</button>
+                    <button class="btn btn-ghost" id="btn-open-strata-desktop">Strata Desktop</button>
+                    <button class="btn btn-ghost" id="btn-open-openwork">OpenWork Cloud</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card expert-only" id="local-security-badge">
+                <div class="settings-row">
+                  <span><strong>Confidentialité locale :</strong> tous les services écoutent sur <code>127.0.0.1</code> uniquement (aucun port exposé au Wi-Fi/Internet).</span>
+                  <label class="switch-inline"><input type="checkbox" id="toggle-watchdog" /><span>Auto-relance (Watchdog)</span></label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CATÉGORIE : ACTIONS LOCALES ENCADRÉES -->
+          <section class="dash-category" data-cat="actions">
+            <div class="dash-cat-header">
+              <div class="dash-cat-title-wrap">
+                <h2 class="section-title" data-i18n="dash.group.actions">⚡ Actions locales encadrées</h2>
+                <span class="badge info" data-i18n="actions.badge">Validation 1 clic</span>
+              </div>
+              <button type="button" class="dash-cat-toggle" data-cat-toggle="actions" title="Réduire / Développer" aria-label="Réduire Actions">▾</button>
+            </div>
+            <div class="dash-cat-body">
+              <div class="card" id="actions-card">
+                <div class="settings-row" style="margin-bottom:8px">
+                  <h3 class="card-title" style="margin:0" data-i18n="actions.title">Actions locales encadrées</h3>
+                  <span class="badge info" data-i18n="actions.badge">Validation 1 clic</span>
+                </div>
+                <div class="quick-apps">
+                  <button class="btn btn-sm btn-primary" id="btn-act-reminder" data-i18n="actions.reminder">Rappel / minuteur</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-act-calendar" data-i18n="actions.calendar">Agenda du jour (.ics)</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-act-folder" data-i18n="actions.folder">Résumer un dossier</button>
+                  <button class="btn btn-sm btn-ghost" id="btn-act-draft" data-i18n="actions.draft">Préparer un brouillon</button>
+                </div>
+                <div id="actions-output" class="muted small mt8" style="white-space:pre-wrap"></div>
+                <div id="actions-reminders-list" class="knowledge-list mt8"></div>
+              </div>
+            </div>
+          </section>
         </div>
       </section>
 
@@ -853,7 +1001,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.9.0</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.10.0</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
@@ -913,6 +1061,7 @@
   <script src="markdown.js"></script>
   <script src="gestures.js"></script>
   <script src="audio_vad.js"></script>
+  <script src="charts.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

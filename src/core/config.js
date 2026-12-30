@@ -133,6 +133,12 @@ function getDefaultConfig(customPaths = null) {
       pinHash: '',
       theme: 'dark', // 'dark' | 'light'
       quickBarShortcut: 'Alt+Space',
+      dashboardLayout: 'standard', // 'standard' | 'monitoring' | 'split' | 'focus'
+      dashboardView: 'cards', // 'cards' | 'compact' | 'list'
+      dashboardShowCharts: true,
+      dashboardChartStyle: 'area', // 'area' | 'bars' | 'gauges'
+      dashboardCategoryFilter: 'all',
+      dashboardCollapsed: {},
     },
     rag: {
       embeddingsEnabled: false,
