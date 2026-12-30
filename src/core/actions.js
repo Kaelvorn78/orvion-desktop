@@ -333,7 +333,7 @@ function prepareDraft(draftsDir, { title = '', content = '', confirmed = false }
 
 function parseAudioControlCommand(text) {
   const raw = String(text || '').trim();
-  if (!raw || raw.length > 140) return null;
+  if (!raw || raw.length > 220) return null;
   const t = raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -341,6 +341,60 @@ function parseAudioControlCommand(text) {
     .replace(/[!?.,;:]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // --- Commandes Microsoft Edge spécifiques (avant les commandes génériques) ---
+  const POPULAR_SITES = {
+    youtube: 'https://www.youtube.com',
+    wikipedia: 'https://fr.wikipedia.org',
+    github: 'https://github.com',
+    google: 'https://www.google.fr',
+    duckduckgo: 'https://duckduckgo.com',
+    gmail: 'https://mail.google.com',
+    outlook: 'https://outlook.live.com',
+    reddit: 'https://www.reddit.com',
+    amazon: 'https://www.amazon.fr',
+    leboncoin: 'https://www.leboncoin.fr',
+    meteofrance: 'https://meteofrance.com',
+    sncf: 'https://www.sncf-connect.com',
+    linkedin: 'https://www.linkedin.com',
+  };
+
+  const mEdgeSearch = t.match(/(?:cherche|recherche|search)\s+(?:sur|dans|avec|on|in)\s+(?:microsoft\s+)?edge\s+(.+)/);
+  if (mEdgeSearch && mEdgeSearch[1].trim()) {
+    return { action: 'edge_search', arg: mEdgeSearch[1].trim().slice(0, 200) };
+  }
+
+  const mRawUrl = raw.match(/(https?:\/\/[^\s"'<>]+)/i);
+  if (mRawUrl && /\b(edge|va sur|ouvre|open|go to)\b/.test(t)) {
+    return { action: 'edge_open_url', arg: mRawUrl[1].replace(/[),.;!?]+$/, '') };
+  }
+
+  const mSite = t.match(/(?:va sur|ouvre|open|go to)\s+(?:le site\s+)?([a-z0-9.-]+)(?:\s+(?:dans|sur|in)\s+(?:microsoft\s+)?edge)?$/);
+  if (mSite) {
+    const key = mSite[1].replace(/[\s-]/g, '').toLowerCase();
+    if (POPULAR_SITES[key]) return { action: 'edge_open_url', arg: POPULAR_SITES[key] };
+    if (/^[a-z0-9-]+\.[a-z]{2,}$/.test(key)) return { action: 'edge_open_url', arg: `https://${key}` };
+  }
+
+  if (/(?:rouvre|restaure|reopen)\s+(?:le\s+|l')?(?:dernier\s+)?(?:onglet|tab)/.test(t)) return { action: 'browser_reopen_tab' };
+  if (/(?:ferme|close)\s+(?:cet\s+|le\s+|l')?(?:onglet|tab)/.test(t)) return { action: 'browser_close_tab' };
+  if (/(?:nouvel|nouveau|ouvre un|new)\s+(?:onglet|tab)/.test(t)) return { action: 'browser_new_tab' };
+  if (/(?:onglet\s+suivant|next\s+tab)/.test(t)) return { action: 'browser_next_tab' };
+  if (/(?:onglet\s+precedent|previous\s+tab|prev\s+tab)/.test(t)) return { action: 'browser_prev_tab' };
+  if (/(?:page\s+precedente|reviens\s+en\s+arriere|retour\s+arriere|go\s+back|previous\s+page)/.test(t)) return { action: 'browser_back' };
+  if (/(?:page\s+suivante|avance|go\s+forward|next\s+page)/.test(t)) return { action: 'browser_forward' };
+  if (/(?:actualise|recharge|rafraichis|refresh|reload)(?:\s+la\s+page|\s+edge|\s+page)?/.test(t)) return { action: 'browser_refresh' };
+  if (/(?:haut\s+de\s+(?:la\s+)?page|debut\s+de\s+(?:la\s+)?page|scroll\s+(?:to\s+)?top)/.test(t)) return { action: 'browser_top' };
+  if (/(?:bas\s+de\s+(?:la\s+)?page|fin\s+de\s+(?:la\s+)?page|scroll\s+(?:to\s+)?bottom)/.test(t)) return { action: 'browser_bottom' };
+  if (/(?:descends|defile\s+vers\s+le\s+bas|scroll\s+down)/.test(t)) return { action: 'browser_scroll_down' };
+  if (/(?:remonte|monte|defile\s+vers\s+le\s+haut|scroll\s+up)/.test(t) && !/\b(son|volume|audio)\b/.test(t)) return { action: 'browser_scroll_up' };
+  if (/(?:zoom\s+normal|reinitialise\s+le\s+zoom|reset\s+zoom)/.test(t)) return { action: 'browser_zoom_reset' };
+  if (/(?:zoom\s+avant|zoome|zoom\s+in)/.test(t)) return { action: 'zoom_in' };
+  if (/(?:zoom\s+arriere|dezoome|zoom\s+out)/.test(t)) return { action: 'zoom_out' };
+  if (/(?:plein\s+ecran|fullscreen)(?:\s+edge)?/.test(t)) return { action: 'browser_fullscreen' };
+  if (/(?:lis|lecture\s+a?\s*voix\s+haute|read\s+aloud).*(?:page|edge|article)/.test(t)) return { action: 'browser_read_aloud' };
+  if (/(?:recherche|trouve)\s+dans\s+la\s+page|find\s+in\s+page/.test(t)) return { action: 'browser_find' };
+  if (/^(?:ouvre|lance|demarre|active|open|launch|focus)\s+(?:microsoft\s+)?edge$/.test(t)) return { action: 'edge_open' };
 
   // Rappels / minuteurs locaux
   const rem = parseReminderIntent(raw);

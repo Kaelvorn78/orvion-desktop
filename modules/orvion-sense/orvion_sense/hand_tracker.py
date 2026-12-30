@@ -44,6 +44,19 @@ GESTURE_CHEATSHEET: list[dict[str, str]] = [
     {"gesture": "✋✋ 2 paumes écarter", "action": "Afficher le bureau (Win+D)"},
 ]
 
+EDGE_GESTURE_CHEATSHEET: list[dict[str, str]] = [
+    {"gesture": "☝ Index seul", "action": "Curseur sur la page Edge"},
+    {"gesture": "🤏 Pincement court / maintenu", "action": "Clic gauche / glisser"},
+    {"gesture": "✌ 2 doigts haut/bas", "action": "Défiler la page"},
+    {"gesture": "✋ Paume balayer D/G", "action": "Onglet suivant / précédent"},
+    {"gesture": "✊ Poing lancer G/D", "action": "Page précédente / suivante"},
+    {"gesture": "✊ Poing lancer H/B", "action": "Nouvel onglet / fermer onglet"},
+    {"gesture": "🤟 3 doigts maintenus", "action": "Actualiser la page (F5)"},
+    {"gesture": "👍 Pouce levé maintenu", "action": "Lecture vocale Edge"},
+    {"gesture": "✋ Paume maintenue", "action": "Plein écran Edge (F11)"},
+    {"gesture": "✋✋ 2 paumes écarter", "action": "Rouvrir onglet fermé"},
+]
+
 
 class OneEuroFilter1D:
     """Filtre 1€ adaptatif : précision sous-pixel à l'arrêt, réactivité instantanée en mouvement."""
@@ -196,7 +209,7 @@ class MinorityGestureController:
         self._last_seen_at: float = 0.0
 
     def _ready(self, key: str, now: float, cooldown_sec: float) -> bool:
-        if now - self._cooldowns.get(key, 0.0) >= cooldown_sec:
+        if key not in self._cooldowns or (now - self._cooldowns[key]) >= cooldown_sec:
             self._cooldowns[key] = now
             return True
         return False
@@ -231,7 +244,8 @@ class MinorityGestureController:
         ts = time.monotonic() if now is None else float(now)
         sens = max(0.6, min(1.8, float(sensitivity or 1.0)))
         margin = max(0.06, min(0.24, 0.10 + (sens - 1.0) * 0.08))
-        full_mode = mode != "windows_only"
+        edge_mode = mode == "edge"
+        full_mode = mode in {"full", "edge"}
         events: list[dict[str, Any]] = []
         actions: list[dict[str, str]] = []
         hud_label = ""
@@ -292,8 +306,12 @@ class MinorityGestureController:
             if p0 == "open_palm" and p1 == "open_palm":
                 if self._two_palm_prev_dist is not None and (d_palms - self._two_palm_prev_dist) >= 0.14:
                     if self._ready("show_desktop", ts, 1.8):
-                        actions.append({"action": "show_desktop", "label": "2 paumes → Afficher bureau"})
-                        hud_label = "Afficher le bureau"
+                        if edge_mode:
+                            actions.append({"action": "browser_reopen_tab", "label": "2 paumes → Rouvrir onglet"})
+                            hud_label = "Rouvrir onglet"
+                        else:
+                            actions.append({"action": "show_desktop", "label": "2 paumes → Afficher bureau"})
+                            hud_label = "Afficher le bureau"
                         self._two_palm_prev_dist = None
                         return {
                             "events": events,
@@ -395,37 +413,45 @@ class MinorityGestureController:
         else:
             self._scroll_last_y = None
 
-        # 3 doigts maintenus -> Vue des tâches (Win+Tab)
+        # 3 doigts maintenus -> Vue des tâches (Win+Tab) ou Actualiser Edge (F5)
         if pose == "task_view":
             if self._task_view_start is None:
                 self._task_view_start = ts
             held_tv = ts - self._task_view_start
             if held_tv >= 0.42 and self._ready("task_view", ts, 1.5):
-                actions.append({"action": "task_view", "label": "3 doigts → Vue des tâches"})
-                hud_label = "Vue des tâches"
+                if edge_mode:
+                    actions.append({"action": "browser_refresh", "label": "3 doigts → Actualiser Edge"})
+                    hud_label = "Actualiser Edge"
+                else:
+                    actions.append({"action": "task_view", "label": "3 doigts → Vue des tâches"})
+                    hud_label = "Vue des tâches"
                 self._task_view_start = None
             else:
                 hold_progress = min(1.0, max(0.0, held_tv / 0.42))
-                hold_label = "Vue tâches"
+                hold_label = "Actualiser" if edge_mode else "Vue tâches"
         else:
             self._task_view_start = None
 
-        # Pouce levé maintenu -> Lecture / Pause média (validation gestuelle)
+        # Pouce levé maintenu -> Lecture / Pause média ou Lecture vocale Edge
         if pose == "thumb_up":
             if self._thumb_hold_start is None:
                 self._thumb_hold_start = ts
             held_th = ts - self._thumb_hold_start
             if held_th >= 0.50 and self._ready("thumb_up", ts, 1.6):
-                actions.append({"action": "media_play_pause", "label": "Pouce levé → Lecture / Pause"})
-                hud_label = "Lecture / Pause"
+                if edge_mode:
+                    actions.append({"action": "browser_read_aloud", "label": "Pouce levé → Lecture vocale Edge"})
+                    hud_label = "Lecture Edge"
+                else:
+                    actions.append({"action": "media_play_pause", "label": "Pouce levé → Lecture / Pause"})
+                    hud_label = "Lecture / Pause"
                 self._thumb_hold_start = None
             else:
                 hold_progress = min(1.0, max(0.0, held_th / 0.50))
-                hold_label = "OK / Pause"
+                hold_label = "Lire Edge" if edge_mode else "OK / Pause"
         else:
             self._thumb_hold_start = None
 
-        # Poing + lancer directionnel -> Ancrer / Agrandir / Réduire fenêtre
+        # Poing + lancer directionnel -> Fenêtres Windows ou Navigation Edge
         if pose == "fist":
             self._fist_hist.append((ts, palm["x"], palm["y"]))
             while self._fist_hist and ts - self._fist_hist[0][0] > 0.45:
@@ -436,21 +462,29 @@ class MinorityGestureController:
                 dx, dy = x1 - x0, y1 - y0
                 if (t1 - t0) >= 0.08:
                     if abs(dx) >= 0.16 and abs(dx) > abs(dy) * 1.4 and self._ready("snap", ts, 1.2):
-                        act = "snap_right" if dx > 0 else "snap_left"
-                        lbl = "Ancrer à droite" if dx > 0 else "Ancrer à gauche"
+                        if edge_mode:
+                            act = "browser_forward" if dx > 0 else "browser_back"
+                            lbl = "Page suivante" if dx > 0 else "Page précédente"
+                        else:
+                            act = "snap_right" if dx > 0 else "snap_left"
+                            lbl = "Ancrer à droite" if dx > 0 else "Ancrer à gauche"
                         actions.append({"action": act, "label": lbl})
                         hud_label = lbl
                         self._fist_hist.clear()
                     elif abs(dy) >= 0.14 and abs(dy) > abs(dx) * 1.4 and self._ready("snap", ts, 1.2):
-                        act = "window_maximize" if dy < 0 else "window_minimize"
-                        lbl = "Agrandir fenêtre" if dy < 0 else "Réduire fenêtre"
+                        if edge_mode:
+                            act = "browser_new_tab" if dy < 0 else "browser_close_tab"
+                            lbl = "Nouvel onglet" if dy < 0 else "Fermer onglet"
+                        else:
+                            act = "window_maximize" if dy < 0 else "window_minimize"
+                            lbl = "Agrandir fenêtre" if dy < 0 else "Réduire fenêtre"
                         actions.append({"action": act, "label": lbl})
                         hud_label = lbl
                         self._fist_hist.clear()
         else:
             self._fist_hist.clear()
 
-        # Paume ouverte -> balayage G/D bureau virtuel OU maintien lecture/pause
+        # Paume ouverte -> balayage G/D bureau/onglet OU maintien pause/plein écran
         if pose == "open_palm":
             self._palm_hist.append((ts, palm["x"], palm["y"]))
             while self._palm_hist and ts - self._palm_hist[0][0] > 0.48:
@@ -461,8 +495,12 @@ class MinorityGestureController:
                 t1, x1, y1 = self._palm_hist[-1]
                 dx, dy = x1 - x0, y1 - y0
                 if (t1 - t0) >= 0.10 and abs(dx) >= 0.22 and abs(dx) > abs(dy) * 1.5 and self._ready("desktop_swipe", ts, 1.3):
-                    act = "desktop_next" if dx > 0 else "desktop_prev"
-                    lbl = "Bureau suivant" if dx > 0 else "Bureau précédent"
+                    if edge_mode:
+                        act = "browser_next_tab" if dx > 0 else "browser_prev_tab"
+                        lbl = "Onglet suivant" if dx > 0 else "Onglet précédent"
+                    else:
+                        act = "desktop_next" if dx > 0 else "desktop_prev"
+                        lbl = "Bureau suivant" if dx > 0 else "Bureau précédent"
                     actions.append({"action": act, "label": lbl})
                     hud_label = lbl
                     self._palm_hist.clear()
@@ -473,12 +511,16 @@ class MinorityGestureController:
                     self._palm_hold_start = ts
                 held_pm = ts - self._palm_hold_start
                 if held_pm >= 0.90 and self._ready("palm_hold", ts, 1.6):
-                    actions.append({"action": "media_play_pause", "label": "Paume → Lecture / Pause"})
-                    hud_label = "Lecture / Pause"
+                    if edge_mode:
+                        actions.append({"action": "browser_fullscreen", "label": "Paume → Plein écran Edge"})
+                        hud_label = "Plein écran Edge"
+                    else:
+                        actions.append({"action": "media_play_pause", "label": "Paume → Lecture / Pause"})
+                        hud_label = "Lecture / Pause"
                     self._palm_hold_start = None
                 elif held_pm >= 0.15:
                     hold_progress = min(1.0, max(0.0, held_pm / 0.90))
-                    hold_label = "Pause"
+                    hold_label = "Plein écran" if edge_mode else "Pause"
         else:
             self._palm_hist.clear()
             self._palm_hold_start = None

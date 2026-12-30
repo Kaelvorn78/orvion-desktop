@@ -1733,20 +1733,30 @@ async function toggleChatCamera() {
 
     if (window.OrvionGestureEngine) {
       if (!chatAv.gestureEngine) {
+        const EDGE_OPTICAL_MAP = {
+          swipe_right: { action: 'browser_next_tab', label: '🌐 Glisser droite → Onglet suivant' },
+          swipe_left: { action: 'browser_prev_tab', label: '🌐 Glisser gauche → Onglet précédent' },
+          swipe_up: { action: 'browser_scroll_up', label: '🌐 Glisser haut → Remonter Edge' },
+          swipe_down: { action: 'browser_scroll_down', label: '🌐 Glisser bas → Descendre Edge' },
+          hand_hold: { action: 'browser_refresh', label: '🌐 Paume haute → Actualiser Edge' },
+        };
         chatAv.gestureEngine = new window.OrvionGestureEngine({
           gesturesEnabled: document.getElementById('chat-gestures').checked,
           onGesture: async (g) => {
-            showChatGestureOsd(g.label);
-            if (g.action === 'media_play_pause' && chatAv.playingTts) {
+            const targetEl = document.getElementById('chat-gesture-target');
+            const isEdge = Boolean(targetEl && targetEl.value === 'edge');
+            const mapped = isEdge && EDGE_OPTICAL_MAP[g.gesture] ? EDGE_OPTICAL_MAP[g.gesture] : g;
+            showChatGestureOsd(mapped.label);
+            if (!isEdge && mapped.action === 'media_play_pause' && chatAv.playingTts) {
               stopChatAudio();
               return;
             }
-            const r = await window.iaLocale.windowsControlAction(g.action, '', false);
+            const r = await window.iaLocale.windowsControlAction(mapped.action, '', false);
             if (!r.ok && r.error) showChatGestureOsd(r.error.slice(0, 42));
           },
         });
       }
-      chatAv.gestureEngine.start(video, 90);
+      chatAv.gestureEngine.start(video, 80);
     }
   } catch (err) {
     showToast(`Caméra / micro inaccessible : ${err.message}`);

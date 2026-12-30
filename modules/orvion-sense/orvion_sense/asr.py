@@ -152,11 +152,11 @@ def build_initial_prompt(language: str, wake_word: str = "orvion", extra_hotword
     if str(language or "fr").lower().startswith("en"):
         return (
             f"{ww_cap}, Strata, Ollama, Telegram, Standby Mode, Minority Report, RAG, "
-            f"calculator, weather, calendar, volume, pause, next track{extra_str}."
+            f"Edge, tab, previous page, refresh, scroll down, calculator, weather, calendar, volume, pause, next track{extra_str}."
         )
     return (
         f"{ww_cap}, Strata, Ollama, Telegram, Mode Veille, Minority Report, RAG, "
-        f"calculatrice, météo, calendrier, volume, pause, piste suivante{extra_str}."
+        f"Edge, onglet, page précédente, actualise, descends, calculatrice, météo, calendrier, volume, pause, piste suivante{extra_str}."
     )
 
 
@@ -164,7 +164,7 @@ def build_hotwords(wake_word: str = "orvion", extra_hotwords: str = "") -> str:
     """Construit la chaîne de mots-clés prioritaire pour le beam search faster-whisper."""
     ww = (wake_word or "orvion").strip() or "orvion"
     ww_cap = ww[:1].upper() + ww[1:]
-    items = [ww_cap, "Strata", "Ollama", "Telegram", "RAG", "Minority Report"]
+    items = [ww_cap, "Edge", "Strata", "Ollama", "Telegram", "RAG", "Minority Report"]
     for w in re.split(r"[,;\n]+", extra_hotwords or ""):
         clean = w.strip()
         if clean and clean.lower() not in {x.lower() for x in items}:

@@ -322,6 +322,22 @@ async function main() {
     assert.strictEqual(parseConfirmationReply('Synthétise'), 'synthesize');
     assert.strictEqual(parseConfirmationReply('Résume'), 'synthesize');
     assert.strictEqual(parseConfirmationReply('Quel temps fait-il demain à Paris ?'), null);
+
+    // 19. Microsoft Edge voice commands & supervised Agent validation
+    assert.strictEqual(parseAudioControlCommand('Ouvre Edge').action, 'edge_open');
+    assert.strictEqual(parseAudioControlCommand('Cherche sur Edge Orvion GitHub').action, 'edge_search');
+    assert.strictEqual(parseAudioControlCommand('Va sur wikipedia').action, 'edge_open_url');
+    assert.strictEqual(parseAudioControlCommand('Nouvel onglet').action, 'browser_new_tab');
+    assert.strictEqual(parseAudioControlCommand("Ferme l'onglet").action, 'browser_close_tab');
+    assert.strictEqual(parseAudioControlCommand('Onglet suivant').action, 'browser_next_tab');
+    assert.strictEqual(parseAudioControlCommand('Page précédente').action, 'browser_back');
+    assert.strictEqual(parseAudioControlCommand('Actualise la page').action, 'browser_refresh');
+    assert.strictEqual(parseAudioControlCommand('Descends la page').action, 'browser_scroll_down');
+    assert.strictEqual(parseAudioControlCommand('Lis la page dans Edge').action, 'browser_read_aloud');
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'edge_open' } }).ok, true);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'browser_new_tab' } }).ok, true);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'edge_open_url', arg: 'https://fr.wikipedia.org' } }).ok, true);
+    assert.strictEqual(validateAgentStep({ tool: 'windows_action', args: { action: 'edge_open_url', arg: 'http://127.0.0.1:8790' } }).ok, false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

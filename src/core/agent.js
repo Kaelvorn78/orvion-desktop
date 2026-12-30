@@ -25,9 +25,15 @@ const ALLOWED_WINDOWS_ACTIONS = new Set([
   'window_switch', 'task_view', 'snap_left', 'snap_right',
   'window_maximize', 'window_minimize', 'desktop_next', 'desktop_prev',
   'zoom_in', 'zoom_out', 'show_desktop', 'open_app', 'standby_on', 'standby_off',
+  'edge_open', 'edge_search', 'edge_open_url',
+  'browser_new_tab', 'browser_close_tab', 'browser_reopen_tab',
+  'browser_next_tab', 'browser_prev_tab', 'browser_back', 'browser_forward',
+  'browser_refresh', 'browser_scroll_down', 'browser_scroll_up',
+  'browser_top', 'browser_bottom', 'browser_zoom_reset', 'browser_fullscreen',
+  'browser_read_aloud', 'browser_find',
 ]);
 
-const ALLOWED_AGENT_APPS = new Set(['explorer', 'notepad', 'calc', 'settings', 'browser', 'terminal', 'taskmgr']);
+const ALLOWED_AGENT_APPS = new Set(['explorer', 'notepad', 'calc', 'settings', 'browser', 'edge', 'terminal', 'taskmgr']);
 
 function validateAgentStep(step) {
   if (!step || typeof step !== 'object') return { ok: false, error: 'Étape invalide.' };
@@ -49,11 +55,25 @@ function validateAgentStep(step) {
   if (tool === 'windows_action') {
     const act = String(args.action || '').trim();
     if (!ALLOWED_WINDOWS_ACTIONS.has(act)) return { ok: false, error: `Action Windows non autorisée : ${act}` };
-    const arg = String(args.arg || '').trim().toLowerCase();
-    if (act === 'open_app' && !ALLOWED_AGENT_APPS.has(arg)) {
-      return { ok: false, error: `Application non autorisée : ${arg}` };
+    const rawArg = String(args.arg || '').trim();
+    if (act === 'open_app') {
+      const appArg = rawArg.toLowerCase();
+      if (!ALLOWED_AGENT_APPS.has(appArg)) {
+        return { ok: false, error: `Application non autorisée : ${appArg}` };
+      }
+      return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { action: act, arg: appArg } } };
     }
-    return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { action: act, arg } } };
+    if (act === 'edge_open_url') {
+      const check = validatePublicUrl(rawArg);
+      if (!check.ok) return { ok: false, error: `edge_open_url : ${check.error}` };
+      return { ok: true, step: { tool, description: desc, risk: 'web', args: { action: act, arg: check.url } } };
+    }
+    if (act === 'edge_search') {
+      const q = rawArg.slice(0, 200);
+      if (!q) return { ok: false, error: 'edge_search : requête vide.' };
+      return { ok: true, step: { tool, description: desc, risk: 'web', args: { action: act, arg: q } } };
+    }
+    return { ok: true, step: { tool, description: desc, risk: AGENT_TOOLS[tool].risk, args: { action: act, arg: rawArg.toLowerCase() } } };
   }
   if (tool === 'create_reminder') {
     const text = String(args.text || '').trim().slice(0, 180);
@@ -81,7 +101,7 @@ function buildAgentPlanPrompt(goal) {
     '- web_fetch: { "url": "https://..." }\n' +
     '- web_open_browser: { "url": "https://..." }\n' +
     '- search_local_docs: { "query": "..." }\n' +
-    '- windows_action: { "action": "volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|task_view|snap_left|snap_right|window_maximize|window_minimize|show_desktop|open_app", "arg": "calc|notepad|explorer|browser|terminal|settings|taskmgr" }\n' +
+    '- windows_action: { "action": "volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|task_view|snap_left|snap_right|window_maximize|window_minimize|show_desktop|edge_open|edge_search|edge_open_url|browser_new_tab|browser_close_tab|browser_reopen_tab|browser_next_tab|browser_prev_tab|browser_back|browser_forward|browser_refresh|browser_scroll_down|browser_scroll_up|browser_top|browser_bottom|browser_zoom_reset|browser_fullscreen|browser_read_aloud|browser_find|open_app", "arg": "calc|notepad|explorer|browser|edge|terminal|settings|taskmgr|url|query" }\n' +
     '- create_reminder: { "text": "...", "delayMinutes": 10 }\n' +
     '- prepare_draft: { "title": "...", "content": "..." }\n' +
     '- speak_text: { "text": "..." }\n\n' +

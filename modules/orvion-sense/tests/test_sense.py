@@ -585,3 +585,98 @@ def test_gesture_one_euro_hysteresis_thumb_up_and_hold_progress() -> None:
     r_mid = ctrl2.update([tv], mode="windows_only", now=5.21)
     assert 0.4 <= r_mid["hold_progress"] <= 0.6
     assert r_mid["hold_label"] == "Vue tâches"
+
+
+def test_edge_voice_and_gesture_control() -> None:
+    from orvion_sense.hand_tracker import MinorityGestureController, classify_hand_pose
+    from orvion_sense.windows_control import execute_action, parse_voice_command
+
+    # 1. Commandes vocales Microsoft Edge FR
+    assert parse_voice_command("Ouvre Edge")["action"] == "edge_open"
+    s = parse_voice_command("Cherche sur Edge météo Paris")
+    assert s["action"] == "edge_search" and "meteo paris" in s["arg"]
+    w = parse_voice_command("Va sur wikipedia")
+    assert w["action"] == "edge_open_url" and "wikipedia.org" in w["arg"]
+    assert parse_voice_command("Nouvel onglet")["action"] == "browser_new_tab"
+    assert parse_voice_command("Ferme l'onglet")["action"] == "browser_close_tab"
+    assert parse_voice_command("Page précédente")["action"] == "browser_back"
+    assert parse_voice_command("Actualise la page")["action"] == "browser_refresh"
+    assert parse_voice_command("Descends la page")["action"] == "browser_scroll_down"
+    assert parse_voice_command("Lis la page dans Edge")["action"] == "browser_read_aloud"
+
+    # 2. Anti-SSRF sur edge_open_url
+    try:
+        execute_action("edge_open_url", arg="http://127.0.0.1:8790/health", dry_run=True)
+        raise AssertionError("devrait bloquer 127.0.0.1")
+    except ValueError:
+        pass
+    assert execute_action("edge_open_url", arg="https://fr.wikipedia.org", dry_run=True)["ok"] is True
+
+    # 3. Exécution dry-run des actions navigateur & recherche
+    for act in [
+        "edge_open", "browser_new_tab", "browser_close_tab", "browser_reopen_tab",
+        "browser_next_tab", "browser_prev_tab", "browser_back", "browser_forward",
+        "browser_refresh", "browser_scroll_down", "browser_scroll_up",
+        "browser_top", "browser_bottom", "browser_zoom_reset", "browser_fullscreen",
+        "browser_read_aloud", "browser_find",
+    ]:
+        assert execute_action(act, dry_run=True)["ok"] is True
+    assert execute_action("edge_search", arg="Orvion", dry_run=True)["ok"] is True
+
+    # 4. Mode gestuel dédié Edge (mode='edge')
+    ctrl = MinorityGestureController()
+    # Poing gauche -> browser_back
+    f0 = classify_hand_pose(_synth_hand(dx=0.10))
+    f1 = classify_hand_pose(_synth_hand(dx=0.00))
+    f2 = classify_hand_pose(_synth_hand(dx=-0.12))
+    ctrl.update([f0], mode="edge", now=1.0)
+    ctrl.update([f1], mode="edge", now=1.08)
+    r_back = ctrl.update([f2], mode="edge", now=1.16)
+    assert any(a["action"] == "browser_back" for a in r_back["actions"])
+
+    # Poing haut -> browser_new_tab
+    u0 = classify_hand_pose(_synth_hand(dy=0.10))
+    u1 = classify_hand_pose(_synth_hand(dy=0.00))
+    u2 = classify_hand_pose(_synth_hand(dy=-0.10))
+    ctrl2 = MinorityGestureController()
+    ctrl2.update([u0], mode="edge", now=2.0)
+    ctrl2.update([u1], mode="edge", now=2.08)
+    r_new = ctrl2.update([u2], mode="edge", now=2.16)
+    assert any(a["action"] == "browser_new_tab" for a in r_new["actions"])
+
+    # Paume balayer droite -> browser_next_tab
+    p0 = classify_hand_pose(_synth_hand(True, True, True, True, dx=-0.14))
+    p1 = classify_hand_pose(_synth_hand(True, True, True, True, dx=0.00))
+    p2 = classify_hand_pose(_synth_hand(True, True, True, True, dx=0.14))
+    ctrl3 = MinorityGestureController()
+    ctrl3.update([p0], mode="edge", now=3.0)
+    ctrl3.update([p1], mode="edge", now=3.08)
+    r_tab = ctrl3.update([p2], mode="edge", now=3.16)
+    assert any(a["action"] == "browser_next_tab" for a in r_tab["actions"])
+
+    # 3 doigts maintenus -> browser_refresh
+    tv = classify_hand_pose(_synth_hand(True, True, True, False))
+    ctrl4 = MinorityGestureController()
+    ctrl4.update([tv], mode="edge", now=4.0)
+    r_ref = ctrl4.update([tv], mode="edge", now=4.50)
+    assert any(a["action"] == "browser_refresh" for a in r_ref["actions"])
+
+    # Pouce levé maintenu -> browser_read_aloud
+    th = _synth_hand()
+    th[4] = {"x": 0.43, "y": 0.30, "z": 0.0}
+    th[2] = {"x": 0.45, "y": 0.48, "z": 0.0}
+    th_p = classify_hand_pose(th)
+    ctrl5 = MinorityGestureController()
+    ctrl5.update([th_p], mode="edge", now=5.0)
+    r_read = ctrl5.update([th_p], mode="edge", now=5.55)
+    assert any(a["action"] == "browser_read_aloud" for a in r_read["actions"])
+
+    # 2 paumes écartées -> browser_reopen_tab
+    pl0 = classify_hand_pose(_synth_hand(True, True, True, True, dx=-0.10))
+    pr0 = classify_hand_pose(_synth_hand(True, True, True, True, dx=0.10))
+    pl1 = classify_hand_pose(_synth_hand(True, True, True, True, dx=-0.22))
+    pr1 = classify_hand_pose(_synth_hand(True, True, True, True, dx=0.22))
+    ctrl6 = MinorityGestureController()
+    ctrl6.update([pl0, pr0], mode="edge", now=6.0)
+    r_re = ctrl6.update([pl1, pr1], mode="edge", now=6.12)
+    assert any(a["action"] == "browser_reopen_tab" for a in r_re["actions"])

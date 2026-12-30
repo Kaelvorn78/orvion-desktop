@@ -126,7 +126,7 @@ class SearchRequest(BaseModel):
 
 class ControlExecuteRequest(BaseModel):
     action: str = Field(..., min_length=2, max_length=40)
-    arg: str = Field(default="", max_length=40)
+    arg: str = Field(default="", max_length=240)
     confirmed: bool = False
 
 
@@ -473,6 +473,11 @@ async def api_control_execute(req: ControlExecuteRequest) -> dict[str, Any]:
         raise HTTPException(
             status_code=403,
             detail="Le pilotage Windows est désactivé dans la configuration.",
+        )
+    if cfg.offline_strict and req.action in {"edge_search", "edge_open_url"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode hors-ligne strict activé : navigation Web Edge bloquée.",
         )
     try:
         res = execute_action(

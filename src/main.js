@@ -677,7 +677,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.8.3',
+    title: 'Orvion v2.8.4',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2788,6 +2788,14 @@ ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
   if (parsed.action === 'standby_off') {
     closeStandbyWindow();
     return { ok: true, matched: true, action: 'standby_off', message: 'Mode Veille fermé.' };
+  }
+  if (config && config.ui && config.ui.offlineStrict && (parsed.action === 'edge_search' || parsed.action === 'edge_open_url')) {
+    return {
+      ok: false,
+      matched: true,
+      action: parsed.action,
+      message: 'Mode Hors-Ligne strict actif : navigation Web Edge bloquée.',
+    };
   }
   if (parsed.action === 'reminder') {
     const r = addReminder(PATHS.orvionRemindersFile, { text: parsed.text, delayMinutes: parsed.delayMinutes });

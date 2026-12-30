@@ -99,8 +99,10 @@
     <button id="btn-mr-toggle" class="btn btn-primary">Activer suivi</button>
     <select id="sel-mr-mode" class="select" title="Mode de pilotage">
       <option value="full">Complet (Souris + Fenêtres)</option>
+      <option value="edge">🌐 Navigateur Edge</option>
       <option value="windows_only">Fenêtres &amp; Médias seuls</option>
     </select>
+    <button id="btn-mr-open-edge" class="btn btn-sm" title="Ouvrir ou mettre Microsoft Edge au premier plan">🌐 Edge</button>
     <select id="sel-mr-sens" class="select" title="Sensibilité du curseur et du défilement">
       <option value="0.75">Précis (0.75×)</option>
       <option value="1.0" selected>Équilibré (1.0×)</option>
@@ -115,7 +117,7 @@
 
   <div id="mr-status" class="hud-status">Vérification MediaPipe &amp; Orvion Sense…</div>
 
-  <div class="hud-legend">
+  <div class="hud-legend" id="mr-legend">
     <span>☝ Index → curseur air mouse</span>
     <span>🤏 Pincement → clic / glisser</span>
     <span>👌 Pouce+majeur → clic droit</span>

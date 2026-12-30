@@ -342,9 +342,52 @@
     }
   }
 
+  const LEGEND_DEFAULT = [
+    '☝ Index → curseur air mouse',
+    '🤏 Pincement → clic / glisser',
+    '👌 Pouce+majeur → clic droit',
+    '✌ 2 doigts → défilement',
+    '🤟 3 doigts → Vue tâches',
+    '✊ Poing lancer → ancrer fenêtre',
+    '✋ Paume G/D → bureau virtuel',
+    '🤏🤏 2 mains → zoom · ✋✋ bureau',
+  ];
+  const LEGEND_EDGE = [
+    '☝ Index → curseur sur Edge',
+    '🤏 Pincement → clic / glisser',
+    '✌ 2 doigts → défiler la page',
+    '✋ Paume D/G → onglet suiv./préc.',
+    '✊ Poing G/D → page préc./suiv.',
+    '✊ Poing H/B → nouvel / fermer onglet',
+    '🤟 3 doigts → actualiser (F5)',
+    '👍 Pouce → lecture vocale Edge',
+  ];
+
+  function updateLegend() {
+    const box = el('mr-legend');
+    if (!box) return;
+    const isEdge = el('sel-mr-mode') && el('sel-mr-mode').value === 'edge';
+    const items = isEdge ? LEGEND_EDGE : LEGEND_DEFAULT;
+    box.textContent = '';
+    for (const txt of items) {
+      const sp = document.createElement('span');
+      sp.textContent = txt;
+      box.appendChild(sp);
+    }
+  }
+
   el('btn-mr-toggle').onclick = () => {
     if (running) stopTracking();
     else startTracking();
+  };
+  el('sel-mr-mode').onchange = () => {
+    updateLegend();
+    const isEdge = el('sel-mr-mode').value === 'edge';
+    showOsd(isEdge ? 'Mode 🌐 Edge activé' : 'Mode Windows activé');
+  };
+  el('btn-mr-open-edge').onclick = async () => {
+    const r = await api.windowsControlAction('edge_open', '', false);
+    showOsd((r && r.ok) ? 'Microsoft Edge prêt' : ((r && r.error) || 'Edge indisponible'));
   };
   el('sel-mr-cam').onchange = () => {
     if (running) {
@@ -383,5 +426,6 @@
   });
   window.addEventListener('beforeunload', () => stopTracking());
 
+  updateLegend();
   initConfig();
 })();

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.8.3</title>
+  <title>Orvion v2.8.4</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.8.3 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.8.4 · Analyse…</div>
         </div>
       </div>
 
@@ -475,10 +475,14 @@
                       <input type="checkbox" id="chat-face-auto" checked />
                       <span data-i18n="chat.faceAuto">Reconnaissance auto</span>
                     </label>
-                    <label class="switch-inline small muted" title="Balayage droite/gauche = piste, haut/bas = volume, paume haute = pause (0 Mo VRAM)">
+                    <label class="switch-inline small muted" title="Balayage droite/gauche = piste ou onglet, haut/bas = volume ou défilement, paume = pause ou actualiser (0 Mo VRAM)">
                       <input type="checkbox" id="chat-gestures" />
                       <span data-i18n="chat.gestures">Gestes Windows</span>
                     </label>
+                    <select id="chat-gesture-target" class="select select-xs" title="Cible des gestes webcam dans le Chat IA">
+                      <option value="windows">Cible : Windows</option>
+                      <option value="edge">Cible : 🌐 Edge</option>
+                    </select>
                     <label class="switch-inline small muted" title="Écoute automatique locale (VAD micro + Whisper CPU)">
                       <input type="checkbox" id="chat-handsfree" />
                       <span data-i18n="chat.handsfree">Mains libres VAD</span>
@@ -502,6 +506,7 @@
                     <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_down" title="Baisser le volume">🔉 -</button>
                     <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_up" title="Monter le volume">🔊 +</button>
                     <button type="button" class="btn btn-sm btn-ghost" data-win-act="volume_mute" title="Muet / Son">🔇</button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-win-act="edge_open" title="Ouvrir / activer Microsoft Edge">🌐 Edge</button>
                   </div>
                 </div>
               </div>
@@ -838,7 +843,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.3</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.8.4</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
