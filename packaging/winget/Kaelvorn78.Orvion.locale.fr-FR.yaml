@@ -2,16 +2,16 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
 
 PackageIdentifier: Kaelvorn78.Orvion
-PackageVersion: 2.4.0
+PackageVersion: 3.0.0
 PackageLocale: fr-FR
-ShortDescription: Hub Windows IA 100 % local et libre (Strata, Ollama, Telegram, voix Whisper/Piper hors-ligne, miroir WebRTC et RAG local).
+ShortDescription: "Hub Windows IA 100 % local GPLv3 : Strata/Ollama, voix Whisper/Piper, gestes AirControl, MCP supervisé, dictée universelle, réunions et RAG local."
 Description: |-
   Orvion est un hub de bureau Windows 100 % local sous licence GNU GPLv3 pour installer, adapter automatiquement à votre matériel et piloter votre pile IA privée :
 
-  - LLM locaux : Strata, Ollama, LM Studio ou toute API compatible OpenAI avec profils auto-calculés selon GPU, VRAM, RAM et disque.
-  - Orvion Sense (100 % GPLv3) : synthèse vocale Piper hors-ligne, reconnaissance vocale faster-whisper sur CPU, mot d'activation local, miroir caméra WebRTC et recherche web à la demande.
-  - Mémoire longue locale éditable et RAG hors-ligne BM25 (TXT, Markdown, PDF, DOCX, code) partagés entre Chat IA, Orvion Sense et Hermes Telegram.
-  - Sécurité et ergonomie : écoute locale 127.0.0.1, coffre-fort Windows DPAPI, verrouillage PIN optionnel, mode hors-ligne strict, diagnostic Doctor, sauvegardes avec rollback et interface bilingue FR/EN.
+  - LLM locaux et Arena : Strata, Ollama, LM Studio ou toute API compatible OpenAI avec profils auto-calculés (GPU/VRAM/RAM), graphes ressources PC en direct et comparateur côte à côte.
+  - Orvion Sense (100 % GPLv3) : synthèse vocale Piper hors-ligne, reconnaissance vocale faster-whisper CPU, mot d'activation (« Orvion »), miroir caméra WebRTC, pilotage gestuel AirControl et recherche web à la demande.
+  - Productivité et Agent : dictée universelle Windows (Ctrl+Alt+D), comptes-rendus de réunions 100 % locaux, routines personnalisées, outils MCP locaux supervisés et mémoire longue assistée.
+  - RAG local et sécurité : RAG BM25 hors-ligne avec dossier surveillé et OCR Windows, écoute 127.0.0.1, coffre-fort DPAPI, verrouillage PIN, mode hors-ligne strict et interface bilingue FR/EN.
 Tags:
   - ia
   - llm
@@ -19,9 +19,11 @@ Tags:
   - ollama
   - whisper
   - piper-tts
+  - mcp
+  - dictee
   - confidentialite
   - rag
   - gplv3
-ReleaseNotesUrl: https://github.com/Kaelvorn78/orvion-desktop/releases/tag/v2.4.0
+ReleaseNotesUrl: https://github.com/Kaelvorn78/orvion-desktop/releases/tag/v3.0.0
 ManifestType: locale
 ManifestVersion: 1.28.0

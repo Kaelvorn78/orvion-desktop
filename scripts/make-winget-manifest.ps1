@@ -1,7 +1,7 @@
 ﻿param(
-  [string]$Version = '2.4.0',
+  [string]$Version = '3.0.0',
   [string]$Sha256 = '',
-  [string]$InstallerPath = (Join-Path $PSScriptRoot '..\dist\Orvion-Setup-2.4.0.exe'),
+  [string]$InstallerPath = (Join-Path $PSScriptRoot '..\dist\Orvion-Setup-3.0.0.exe'),
   [string]$OutDir = (Join-Path $PSScriptRoot '..\packaging\winget')
 )
 $ErrorActionPreference = 'Stop'
@@ -79,14 +79,14 @@ PackageUrl: https://github.com/Kaelvorn78/orvion-desktop
 License: GPL-3.0-only
 LicenseUrl: https://github.com/Kaelvorn78/orvion-desktop/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Kaelvorn78
-ShortDescription: 100% local open-source Windows AI hub (Strata, Ollama, Telegram, offline Whisper/Piper voice, WebRTC vision & local RAG).
+ShortDescription: "100% local GPLv3 Windows AI hub: Strata/Ollama, Whisper/Piper voice, AirControl gestures, supervised MCP, universal dictation, meeting notes & RAG."
 Description: |-
   Orvion is a 100% local, GPLv3-licensed Windows desktop hub that installs, auto-tunes for your hardware, and orchestrates a private AI stack:
 
-  - Local LLMs: Strata, Ollama, LM Studio, or any OpenAI-compatible API with automatic VRAM/RAM/disk recommendations.
-  - Orvion Sense (100% GPLv3): offline Piper TTS, faster-whisper CPU ASR, local hands-free wake word, WebRTC camera mirror, and optional on-demand web search.
-  - Shared long-term memory and offline BM25 local RAG (TXT, Markdown, PDF, DOCX, source code) across AI Chat, Orvion Sense, and Hermes Telegram.
-  - Security & UX: localhost-only binding, Windows DPAPI vault, optional PIN lock, strict offline mode, Doctor checks, timestamped rollback backups, and bilingual FR/EN UI.
+  - Local LLMs & Model Arena: Strata, Ollama, LM Studio, or any OpenAI-compatible API with automatic VRAM/RAM/disk profiles, live PC resource charts, and side-by-side model benchmarking.
+  - Orvion Sense (100% GPLv3): offline Piper TTS, faster-whisper CPU ASR, hands-free wake word ("Orvion"), WebRTC camera mirror, AirControl gesture control, and optional on-demand web search.
+  - Productivity & Agents: universal Windows dictation (Ctrl+Alt+D), 100% local meeting transcription & summaries, custom routines, supervised local MCP tools, and assisted long-term memory.
+  - Offline RAG & Security: BM25 local RAG with auto-watched folder and Windows OCR, localhost-only binding, Windows DPAPI vault, optional PIN lock, strict offline mode, and bilingual FR/EN UI.
 Tags:
   - ai
   - llm
@@ -94,6 +94,8 @@ Tags:
   - ollama
   - whisper
   - piper-tts
+  - mcp
+  - dictation
   - privacy
   - rag
   - gplv3
@@ -110,14 +112,14 @@ $frYaml = @"
 PackageIdentifier: $id
 PackageVersion: $Version
 PackageLocale: fr-FR
-ShortDescription: Hub Windows IA 100 % local et libre (Strata, Ollama, Telegram, voix Whisper/Piper hors-ligne, miroir WebRTC et RAG local).
+ShortDescription: "Hub Windows IA 100 % local GPLv3 : Strata/Ollama, voix Whisper/Piper, gestes AirControl, MCP supervisé, dictée universelle, réunions et RAG local."
 Description: |-
   Orvion est un hub de bureau Windows 100 % local sous licence GNU GPLv3 pour installer, adapter automatiquement à votre matériel et piloter votre pile IA privée :
 
-  - LLM locaux : Strata, Ollama, LM Studio ou toute API compatible OpenAI avec profils auto-calculés selon GPU, VRAM, RAM et disque.
-  - Orvion Sense (100 % GPLv3) : synthèse vocale Piper hors-ligne, reconnaissance vocale faster-whisper sur CPU, mot d'activation local, miroir caméra WebRTC et recherche web à la demande.
-  - Mémoire longue locale éditable et RAG hors-ligne BM25 (TXT, Markdown, PDF, DOCX, code) partagés entre Chat IA, Orvion Sense et Hermes Telegram.
-  - Sécurité et ergonomie : écoute locale 127.0.0.1, coffre-fort Windows DPAPI, verrouillage PIN optionnel, mode hors-ligne strict, diagnostic Doctor, sauvegardes avec rollback et interface bilingue FR/EN.
+  - LLM locaux et Arena : Strata, Ollama, LM Studio ou toute API compatible OpenAI avec profils auto-calculés (GPU/VRAM/RAM), graphes ressources PC en direct et comparateur côte à côte.
+  - Orvion Sense (100 % GPLv3) : synthèse vocale Piper hors-ligne, reconnaissance vocale faster-whisper CPU, mot d'activation (« Orvion »), miroir caméra WebRTC, pilotage gestuel AirControl et recherche web à la demande.
+  - Productivité et Agent : dictée universelle Windows (Ctrl+Alt+D), comptes-rendus de réunions 100 % locaux, routines personnalisées, outils MCP locaux supervisés et mémoire longue assistée.
+  - RAG local et sécurité : RAG BM25 hors-ligne avec dossier surveillé et OCR Windows, écoute 127.0.0.1, coffre-fort DPAPI, verrouillage PIN, mode hors-ligne strict et interface bilingue FR/EN.
 Tags:
   - ia
   - llm
@@ -125,6 +127,8 @@ Tags:
   - ollama
   - whisper
   - piper-tts
+  - mcp
+  - dictee
   - confidentialite
   - rag
   - gplv3
