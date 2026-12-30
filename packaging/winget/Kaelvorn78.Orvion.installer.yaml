@@ -1,4 +1,6 @@
 # Created with scripts/make-winget-manifest.ps1
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
 PackageIdentifier: Kaelvorn78.Orvion
 PackageVersion: 2.4.0
 InstallerType: nullsoft
@@ -9,9 +11,14 @@ InstallModes:
   - silentWithProgress
 UpgradeBehavior: install
 ReleaseDate: 2026-12-30
+AppsAndFeaturesEntries:
+  - DisplayName: Orvion
+    Publisher: Marceau
+    DisplayVersion: 2.4.0
+    InstallerType: nullsoft
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Kaelvorn78/orvion-desktop/releases/download/v2.4.0/Orvion-Setup-2.4.0.exe
-    InstallerSha256: 9A9D8E08FBEC5F45651C83A14C0DE945C37A8F561414E4D6D61833EF384A9B80
+    InstallerSha256: A7E896AEFCB683DE62EF7DEC4579C102067F7577BADCBB73EFE9D3E0D8658711
 ManifestType: installer
-ManifestVersion: 1.6.0
+ManifestVersion: 1.28.0
