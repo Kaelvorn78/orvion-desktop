@@ -12,7 +12,7 @@ const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSy
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
-const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, parseIcsEvents, prepareDraft } = require('../src/core/actions');
+const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -268,6 +268,12 @@ async function main() {
     assert.strictEqual(parseAudioControlCommand('Rappelle-moi dans 10 minutes de boire').action, 'reminder');
     assert.strictEqual(parseAudioControlCommand('Quel est mon agenda du jour ?').action, 'calendar_today');
     assert.strictEqual(parseAudioControlCommand('Explique-moi les promesses JavaScript'), null);
+
+    // 14. Wake-word matcher with phonetic variants
+    assert.deepStrictEqual(matchWakeWord('Orvion.'), { triggered: true, command: '' });
+    assert.deepStrictEqual(matchWakeWord('Salut Orion, monte le son'), { triggered: true, command: 'monte le son' });
+    assert.deepStrictEqual(matchWakeWord('Aurion !'), { triggered: true, command: '' });
+    assert.deepStrictEqual(matchWakeWord('Bonjour tout le monde'), { triggered: false, command: '' });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -543,10 +543,25 @@ async function handleWakeUtterance(blob) {
         updateWakePill(`Activé : « ${state.wakeWord} »`, 'ok');
         await sendInteraction({ text: data.command, includeCamera: el('chk-send-cam').checked });
       } else {
+        const greet = "Oui, je t'écoute !";
         state.wakeArmed = true;
-        state.wakeArmedUntil = Date.now() + 9000;
-        updateWakePill('Je vous écoute…', 'warn');
+        state.wakeArmedUntil = Date.now() + 15000;
+        updateWakePill(greet, 'warn');
         setOrb('active');
+        addMessage('assistant', greet);
+        try {
+          const tr = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: greet }),
+          });
+          if (tr.ok) {
+            const arr = new Uint8Array(await tr.arrayBuffer());
+            let bin = '';
+            for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+            enqueueBase64Wav(btoa(bin));
+          }
+        } catch { /* non-blocking */ }
       }
     } else if (state.wakeEnabled) {
       updateWakePill(`Veille : « ${state.wakeWord} »`, 'ok');

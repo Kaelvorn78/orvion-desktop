@@ -417,6 +417,29 @@ function parseAudioControlCommand(text) {
   return null;
 }
 
+const WAKE_WORD_ALIASES = {
+  orvion: ['orvion', 'orion', 'orbion', 'orvian', 'orvillon', 'horvion', 'orvions', 'aurion', 'orvyon', 'orviyon'],
+};
+
+function matchWakeWord(transcript, wakeWord = 'orvion') {
+  const raw = String(transcript || '').trim();
+  if (!raw) return { triggered: false, command: '' };
+  const target = String(wakeWord || 'orvion')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim() || 'orvion';
+  const variants = [...(WAKE_WORD_ALIASES[target] || [target])];
+  if (!variants.includes(target)) variants.unshift(target);
+  const norm = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const escaped = variants.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`\\b(?:${escaped.join('|')})\\b[\\s,.:;!?-]*`, 'i');
+  const m = norm.match(re);
+  if (!m) return { triggered: false, command: '' };
+  const command = raw.slice(m.index + m[0].length).replace(/^[ ,.:;!?\t\n-]+/, '').trim();
+  return { triggered: true, command };
+}
+
 module.exports = {
   loadReminders,
   saveReminders,
@@ -425,6 +448,7 @@ module.exports = {
   popDueReminders,
   parseReminderIntent,
   parseAudioControlCommand,
+  matchWakeWord,
   parseIcsEvents,
   getUpcomingCalendarEvents,
   scanFolderSummary,

@@ -5,6 +5,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.6.3] — 2026-12-30
+
+### Ajouté
+- **Réponse vocale immédiate au mot d'activation *« Orvion »*** dans le **Chat IA** (`👂 Dis « Orvion »`, IPC `sense-wake-check`), le **Mode Veille** et le **miroir Orvion Sense** :
+  - Dites *« Orvion »* seul : bip discret + réponse vocale immédiate (**« Oui, je t'écoute ! »** / *« Oui, je vous écoute ! »* / *"Yes, I'm listening!"*) et écoute armée pendant 18 s pour enchaîner votre question ou commande sans rien toucher.
+  - Dites *« Orvion, [question/commande] »* en une seule phrase : Orvion répond ou exécute la commande audio/PC immédiatement à la voix.
+  - Alias phonétiques enrichis (`orvion`, `orion`, `orbion`, `orvian`, `orvillon`, `horvion`, `orvions`, `aurion`, `orvyon`, `orviyon`) dans `asr.py` et `src/core/actions.js`.
+
 ## [2.6.2] — 2026-12-30
 
 ### Ajouté

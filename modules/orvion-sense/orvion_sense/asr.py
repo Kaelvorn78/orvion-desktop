@@ -22,7 +22,10 @@ WHISPER_MODELS: dict[str, dict[str, Any]] = {
 }
 
 _DEFAULT_WAKE_ALIASES: dict[str, tuple[str, ...]] = {
-    "orvion": ("orvion", "orion", "orbion", "orvian", "orvillon", "horvion"),
+    "orvion": (
+        "orvion", "orion", "orbion", "orvian", "orvillon",
+        "horvion", "orvions", "aurion", "orvyon", "orviyon",
+    ),
 }
 
 

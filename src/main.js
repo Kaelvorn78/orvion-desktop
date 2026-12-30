@@ -51,6 +51,7 @@ const {
   cancelReminder,
   popDueReminders,
   parseAudioControlCommand,
+  matchWakeWord,
   getUpcomingCalendarEvents,
   scanFolderSummary,
   prepareDraft,
@@ -660,7 +661,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.6.2',
+    title: 'Orvion v2.6.3',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2233,6 +2234,44 @@ ipcMain.handle('sense-transcribe-audio', async (_e, audioBase64, mimeType = 'aud
     return { ok: true, text: String(data.text || '').trim(), elapsedMs: data.elapsed_ms || 0 };
   } catch {
     return { ok: false, error: 'Orvion Sense arrêté : démarrez-le pour activer le micro et la dictée.' };
+  }
+});
+
+ipcMain.handle('sense-wake-check', async (_e, audioBase64, mimeType = 'audio/webm', wakeWord = '') => {
+  if (!audioBase64) return { ok: true, triggered: false, command: '', transcript: '' };
+  const port = (config && config.ports && config.ports.orvionSense) || 8790;
+  try {
+    const buf = Buffer.from(String(audioBase64), 'base64');
+    const ext = /wav/i.test(mimeType) ? 'wav' : (/ogg/i.test(mimeType) ? 'ogg' : 'webm');
+    const targetWake = String(wakeWord || (config.voice && config.voice.wakeWord) || 'orvion').trim();
+    const form = new FormData();
+    form.append('audio', new Blob([buf], { type: mimeType || 'audio/webm' }), `wake.${ext}`);
+    form.append('wake_word', targetWake);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    const resp = await fetch(`http://127.0.0.1:${port}/api/wake/check`, {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      return { ok: false, triggered: false, command: '', error: `HTTP ${resp.status}` };
+    }
+    const data = await resp.json();
+    const transcript = String(data.transcript || '');
+    // Double-check local alias match in case server runs older alias list
+    const localMatch = matchWakeWord(transcript, targetWake);
+    return {
+      ok: true,
+      triggered: Boolean(data.triggered || localMatch.triggered),
+      wakeWord: data.wake_word || targetWake,
+      transcript,
+      command: data.command || localMatch.command || '',
+      elapsedMs: data.elapsed_ms || 0,
+    };
+  } catch {
+    return { ok: false, triggered: false, command: '', error: 'Orvion Sense arrêté.' };
   }
 });
 

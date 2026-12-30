@@ -810,6 +810,29 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     document.getElementById('chat-current-title').textContent = currentChat.title;
   }
   const userText = text;
+  // Réponse immédiate si l'utilisateur dit/écrit uniquement « Orvion »
+  const wakeOnlyNorm = userText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (/^(?:hey|salut|bonjour|ok|dis)?\s*(?:orvion|orion|orbion|orvian|orvillon|horvion|aurion|orvyon)[!?.,;:]*$/.test(wakeOnlyNorm)) {
+    const greet = getWakeReplyGreeting();
+    appendMessageBubble('user', userText);
+    appendMessageBubble('assistant', greet);
+    currentChat.messages.push({ role: 'user', content: userText });
+    currentChat.messages.push({ role: 'assistant', content: greet });
+    const savedWake = await window.iaLocale.saveChat({ ...currentChat, model: 'wake-word' });
+    currentChat.id = savedWake.id;
+    loadChats();
+    document.getElementById('btn-chat-send').disabled = false;
+    document.getElementById('btn-chat-stop').classList.add('hidden');
+    if (chatAv.wakeMode) {
+      chatAv.wakeArmed = true;
+      chatAv.wakeArmedUntil = Date.now() + 18000;
+      setLiveHud('hearing', greet, 'Posez votre question maintenant…');
+    } else if (chatAv.liveMode) {
+      setLiveHud('speaking', greet, 'Parlez naturellement');
+    }
+    speakChatReply(greet);
+    return;
+  }
   if (document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
     const cmdRes = await window.iaLocale.chatAudioCommand(userText, false);
     if (cmdRes && cmdRes.matched) {
@@ -989,7 +1012,44 @@ const chatAv = {
   streamSpokenCount: 0,
   ttsPrefetch: null,
   ttsGenId: 0,
+  // Mode Veille « Dis Orvion »
+  wakeMode: false,
+  wakeArmed: false,
+  wakeArmedUntil: 0,
+  wakeAudioStream: null,
+  wakeAudioCtx: null,
+  wakeAnalyser: null,
+  wakeRaf: null,
+  wakeRecorder: null,
+  wakeChunks: [],
+  wakeSpeechStart: 0,
+  wakeLastVoiceAt: 0,
 };
+
+function getWakeReplyGreeting() {
+  const st = (currentConfig && currentConfig.style) || {};
+  if (st.language === 'en') return "Yes, I'm listening!";
+  if (st.addressForm === 'vous') return 'Oui, je vous écoute !';
+  return "Oui, je t'écoute !";
+}
+
+function playWakeChime() {
+  try {
+    const ctx = chatAv.wakeAudioCtx || chatAv.liveAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.setValueAtTime(880, now + 0.08);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.23);
+  } catch { /* non-blocking */ }
+}
 
 function setLiveHud(mode, label, hint) {
   const orb = document.getElementById('live-orb');
@@ -1105,6 +1165,14 @@ async function playNextChatTts() {
     if (chatAv.liveMode && !activeStreamEl) {
       chatAv.liveCooldownUntil = Date.now() + 380;
       setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
+    } else if (chatAv.wakeMode && !activeStreamEl) {
+      chatAv.liveCooldownUntil = Date.now() + 380;
+      const wakeLabel = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
+      if (chatAv.wakeArmed && Date.now() < chatAv.wakeArmedUntil) {
+        setLiveHud('hearing', getWakeReplyGreeting(), 'Posez votre question maintenant…');
+      } else {
+        setLiveHud('listening', `Veille « ${wakeLabel} » active`, `Dites « ${wakeLabel} » pour me parler`);
+      }
     }
     return;
   }
@@ -1531,6 +1599,7 @@ async function startLiveConversation() {
     stopLiveConversation();
     return;
   }
+  if (chatAv.wakeMode) stopChatWakeMode();
   try {
     // Vérifier / démarrer Orvion Sense automatiquement si arrêté
     const st = await window.iaLocale.getStatus(false);
@@ -1568,11 +1637,158 @@ async function startLiveConversation() {
   }
 }
 
+function stopChatWakeMode() {
+  chatAv.wakeMode = false;
+  chatAv.wakeArmed = false;
+  if (chatAv.wakeRaf) { cancelAnimationFrame(chatAv.wakeRaf); chatAv.wakeRaf = null; }
+  if (chatAv.wakeRecorder && chatAv.wakeRecorder.state === 'recording') chatAv.wakeRecorder.stop();
+  chatAv.wakeRecorder = null;
+  if (chatAv.wakeAudioStream) {
+    chatAv.wakeAudioStream.getTracks().forEach((t) => t.stop());
+    chatAv.wakeAudioStream = null;
+  }
+  if (chatAv.wakeAudioCtx) {
+    chatAv.wakeAudioCtx.close().catch(() => {});
+    chatAv.wakeAudioCtx = null;
+    chatAv.wakeAnalyser = null;
+  }
+  if (!chatAv.liveMode) {
+    const bar = document.getElementById('chat-live-bar');
+    if (bar) bar.classList.add('hidden');
+  }
+  const btn = document.getElementById('btn-chat-wake');
+  if (btn) {
+    btn.classList.remove('recording');
+    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.wake', '👂 Dis « Orvion »') : '👂 Dis « Orvion »';
+  }
+}
+
+function wakeLoop() {
+  if (!chatAv.wakeMode || !chatAv.wakeAnalyser) return;
+  const now = Date.now();
+  const wakeLabel = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
+  if (chatAv.wakeArmed && now > chatAv.wakeArmedUntil) {
+    chatAv.wakeArmed = false;
+    setLiveHud('listening', `Veille « ${wakeLabel} » active`, `Dites « ${wakeLabel} » pour me parler`);
+  }
+
+  const busy = chatAv.playingTts || activeStreamEl || chatAv.vadBusy || now < chatAv.liveCooldownUntil;
+  if (!busy) {
+    const data = new Uint8Array(chatAv.wakeAnalyser.fftSize);
+    chatAv.wakeAnalyser.getByteTimeDomainData(data);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 1) {
+      const v = (data[i] - 128) / 128;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / data.length);
+    if (rms >= 0.036) {
+      chatAv.wakeLastVoiceAt = now;
+      if (!chatAv.wakeRecorder && chatAv.wakeAudioStream) {
+        chatAv.wakeChunks = [];
+        const rec = new MediaRecorder(chatAv.wakeAudioStream);
+        chatAv.wakeRecorder = rec;
+        chatAv.wakeSpeechStart = now;
+        rec.ondataavailable = (ev) => { if (ev.data.size > 0) chatAv.wakeChunks.push(ev.data); };
+        rec.onstop = async () => {
+          const dur = Date.now() - chatAv.wakeSpeechStart;
+          const mime = rec.mimeType || 'audio/webm';
+          const blob = new Blob(chatAv.wakeChunks, { type: mime });
+          chatAv.wakeRecorder = null;
+          if (!chatAv.wakeMode || dur < 380 || blob.size < 1200) return;
+
+          chatAv.vadBusy = true;
+          try {
+            if (chatAv.wakeArmed && Date.now() < chatAv.wakeArmedUntil) {
+              chatAv.wakeArmed = false;
+              setLiveHud('thinking', 'Traitement de votre demande…', '');
+              await transcribeAndSubmitChatBlob(blob, mime);
+              return;
+            }
+            const b64 = await blobToBase64(blob);
+            const res = await window.iaLocale.senseWakeCheck(b64, mime, wakeLabel);
+            if (res && res.ok && res.triggered) {
+              playWakeChime();
+              if (res.command && res.command.trim()) {
+                setLiveHud('thinking', `« ${wakeLabel} » — Réflexion…`, res.command.trim().slice(0, 48));
+                const inp = document.getElementById('chat-input');
+                inp.value = res.command.trim();
+                document.getElementById('chat-form').requestSubmit();
+              } else {
+                const greet = getWakeReplyGreeting();
+                chatAv.wakeArmed = true;
+                chatAv.wakeArmedUntil = Date.now() + 18000;
+                appendMessageBubble('assistant', greet);
+                setLiveHud('hearing', greet, 'Posez votre question maintenant…');
+                speakChatReply(greet);
+              }
+            }
+          } finally {
+            chatAv.vadBusy = false;
+          }
+        };
+        rec.start();
+      }
+    } else if (chatAv.wakeRecorder && (now - chatAv.wakeLastVoiceAt > 850 || now - chatAv.wakeSpeechStart > 7000)) {
+      chatAv.wakeRecorder.stop();
+    }
+  }
+  chatAv.wakeRaf = requestAnimationFrame(wakeLoop);
+}
+
+async function startChatWakeMode() {
+  if (chatAv.wakeMode) {
+    stopChatWakeMode();
+    return;
+  }
+  if (chatAv.liveMode) stopLiveConversation();
+  try {
+    const st = await window.iaLocale.getStatus(false);
+    const senseUp = Boolean(st && st.services && st.services.orvionSense && st.services.orvionSense.up);
+    if (!senseUp) {
+      showToast('Démarrage d’Orvion Sense pour « Dis Orvion »…');
+      await window.iaLocale.serviceAction('orvionSense', 'start');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    chatAv.wakeAudioStream = stream;
+    chatAv.wakeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = chatAv.wakeAudioCtx.createMediaStreamSource(stream);
+    chatAv.wakeAnalyser = chatAv.wakeAudioCtx.createAnalyser();
+    chatAv.wakeAnalyser.fftSize = 512;
+    src.connect(chatAv.wakeAnalyser);
+    chatAv.wakeMode = true;
+    chatAv.wakeArmed = false;
+    chatAv.liveCooldownUntil = Date.now() + 250;
+
+    const autoChk = document.getElementById('chat-auto-speak');
+    if (autoChk) autoChk.checked = true;
+    const wakeLabel = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
+    document.getElementById('chat-live-bar').classList.remove('hidden');
+    const btn = document.getElementById('btn-chat-wake');
+    if (btn) {
+      btn.classList.add('recording');
+      btn.textContent = `👂 Veille « ${wakeLabel} »`;
+    }
+    setLiveHud('listening', `Veille « ${wakeLabel} » active`, `Dites « ${wakeLabel} » pour qu’il vous réponde`);
+    wakeLoop();
+  } catch (err) {
+    stopChatWakeMode();
+    showToast(`Veille vocale impossible : ${err.message}`);
+  }
+}
+
+document.getElementById('btn-chat-wake').addEventListener('click', startChatWakeMode);
 document.getElementById('btn-chat-live').addEventListener('click', startLiveConversation);
 document.getElementById('btn-live-interrupt').addEventListener('click', interruptLiveConversation);
-document.getElementById('btn-live-stop').addEventListener('click', stopLiveConversation);
+document.getElementById('btn-live-stop').addEventListener('click', () => {
+  stopLiveConversation();
+  stopChatWakeMode();
+});
 window.addEventListener('beforeunload', () => {
   stopLiveConversation();
+  stopChatWakeMode();
   stopChatAudio();
   stopChatCamera();
 });

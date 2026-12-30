@@ -17,6 +17,8 @@ const sbState = {
   gestureEngine: null,
   // Wake word VAD
   wakeEnabled: false,
+  wakeArmed: false,
+  wakeArmedUntil: 0,
   wakeBusy: false,
   wakeRecorder: null,
   wakeChunks: [],
@@ -322,6 +324,11 @@ function startWakeLoop() {
             const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
             sbState.wakeBusy = true;
             try {
+              if (sbState.wakeArmed && Date.now() < sbState.wakeArmedUntil) {
+                sbState.wakeArmed = false;
+                await sendSenseInteraction({ audioBlob: blob });
+                return;
+              }
               const fd = new FormData();
               fd.append('audio', blob, 'wake.webm');
               const r = await fetch(`${sbState.senseBase}/api/wake/check`, { method: 'POST', body: fd });
@@ -332,11 +339,30 @@ function startWakeLoop() {
                 if (data.command && data.command.trim()) {
                   await sendSenseInteraction({ text: data.command.trim() });
                 } else {
-                  el('status-line').textContent = 'Oui ? Cliquez sur Parler ou donnez une commande.';
+                  const greet = "Oui, je t'écoute !";
+                  sbState.wakeArmed = true;
+                  sbState.wakeArmedUntil = Date.now() + 15000;
+                  el('status-line').textContent = `${greet} Posez votre question.`;
+                  el('reply-box').textContent = greet;
+                  try {
+                    const tr = await fetch(`${sbState.senseBase}/api/tts`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ text: greet }),
+                    });
+                    if (tr.ok) {
+                      const arr = new Uint8Array(await tr.arrayBuffer());
+                      let bin = '';
+                      for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
+                      sbState.audioQueue.push(btoa(bin));
+                      playNextAudio();
+                    }
+                  } catch { /* non-blocking */ }
                 }
               }
-            } catch { /* ignore */ }
-            sbState.wakeBusy = false;
+            } catch { /* ignore */ } finally {
+              sbState.wakeBusy = false;
+            }
           };
           rec.start();
         }

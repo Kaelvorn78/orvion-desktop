@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.6.2</title>
+  <title>Orvion v2.6.3</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.6.2 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.6.3 · Analyse…</div>
         </div>
       </div>
 
@@ -371,6 +371,7 @@
                 <div class="muted small" id="chat-meta">Prêt · streaming actif</div>
               </div>
               <div class="header-actions">
+                <button type="button" id="btn-chat-wake" class="btn btn-sm btn-ghost" title="Dites « Orvion » pour qu’il vous réponde à la voix" data-i18n="chat.wake">👂 Dis « Orvion »</button>
                 <button type="button" id="btn-chat-live" class="btn btn-sm btn-primary" title="Conversation vocale en direct avec interruption naturelle (barge-in)" data-i18n="chat.live">🎙 Direct</button>
                 <label class="switch-inline small muted" style="white-space:nowrap">
                   <input type="checkbox" id="chat-use-rag" checked />
@@ -710,7 +711,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.6.2</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.6.3</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
