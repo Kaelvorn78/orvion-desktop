@@ -63,6 +63,51 @@ const PIPER_VOICES = [
   },
 ];
 
+// Voix ultra-naturelles Kokoro-ONNX v1.0 (Apache-2.0, CPU, 0 Mo VRAM, téléchargement à la demande)
+const KOKORO_VOICES = [
+  {
+    id: 'kokoro:ff_siwis',
+    voiceId: 'kokoro:ff_siwis',
+    speakerId: null,
+    engine: 'kokoro',
+    lang: 'fr-fr',
+    name: 'Kokoro Siwis',
+    gender: 'female',
+    tag: 'Ultra-naturelle',
+    license: 'Apache-2.0',
+    sizeMb: 115,
+    desc: 'Voix française ultra-naturelle Kokoro-ONNX v1.0 (CPU int8, 0 Mo VRAM, Apache-2.0).',
+  },
+  {
+    id: 'kokoro:af_heart',
+    voiceId: 'kokoro:af_heart',
+    speakerId: null,
+    engine: 'kokoro',
+    lang: 'en-us',
+    name: 'Kokoro Heart (EN)',
+    gender: 'female',
+    tag: 'Ultra-naturelle',
+    license: 'Apache-2.0',
+    sizeMb: 115,
+    desc: 'Voix anglaise expressive Kokoro-ONNX v1.0 (partage les poids déjà téléchargés).',
+  },
+  {
+    id: 'kokoro:am_michael',
+    voiceId: 'kokoro:am_michael',
+    speakerId: null,
+    engine: 'kokoro',
+    lang: 'en-us',
+    name: 'Kokoro Michael (EN)',
+    gender: 'male',
+    tag: 'Naturelle',
+    license: 'Apache-2.0',
+    sizeMb: 115,
+    desc: 'Voix masculine anglaise posée Kokoro-ONNX v1.0 (partage les poids déjà téléchargés).',
+  },
+];
+
+const ALL_VOICES = [...PIPER_VOICES, ...KOKORO_VOICES];
+
 // Alias de compatibilité pour les modules/tests existants
 const FRENCH_VOICES = PIPER_VOICES;
 
@@ -121,10 +166,10 @@ function resolvePiperVoice(key) {
   const raw = String(key || '').trim();
   if (!raw) return PIPER_VOICES[0];
 
-  const exact = PIPER_VOICES.find((v) => v.id === raw);
-  if (exact) return exact;
+  const exactAll = ALL_VOICES.find((v) => v.id === raw);
+  if (exactAll) return exactAll;
 
-  const byBase = PIPER_VOICES.find((v) => v.voiceId === raw);
+  const byBase = ALL_VOICES.find((v) => v.voiceId === raw);
   if (byBase) return byBase;
 
   // Compatibilité douce avec d'anciens profils v2.2
@@ -143,6 +188,8 @@ function resolvePiperVoice(key) {
   }
   return PIPER_VOICES[0];
 }
+
+const resolveVoice = resolvePiperVoice;
 
 function buildSystemPrompt(styleConfig) {
   const s = styleConfig || {};
@@ -176,9 +223,12 @@ function buildSenseSystemPrompt(styleConfig) {
 
 module.exports = {
   PIPER_VOICES,
+  KOKORO_VOICES,
+  ALL_VOICES,
   FRENCH_VOICES,
   AGENT_STYLES,
   resolvePiperVoice,
+  resolveVoice,
   buildSystemPrompt,
   buildSenseSystemPrompt,
 };

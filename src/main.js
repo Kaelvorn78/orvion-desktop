@@ -27,18 +27,41 @@ const {
 const {
   getRagSummary,
   collectSupportedFiles,
+  extractTextFromFile,
   indexFiles,
   removeDocument,
   clearRagIndex,
+  findDocumentPath,
+  reindexEmbeddings,
   searchRagIndex,
+  searchRagHybrid,
   formatRagContext,
 } = require('./core/rag');
+const {
+  listWorkspaces,
+  getActiveWorkspace,
+  getWorkspacePaths,
+  createWorkspace,
+  deleteWorkspace,
+  writeActiveWorkspacePointer,
+} = require('./core/workspaces');
+const {
+  loadReminders,
+  addReminder,
+  cancelReminder,
+  popDueReminders,
+  getUpcomingCalendarEvents,
+  scanFolderSummary,
+  prepareDraft,
+} = require('./core/actions');
 const { detectHardware } = require('./core/hardware');
 const { getRecommendations } = require('./core/catalog');
 const { getEnvStatus, updateEnvKeys, getEnvSecret } = require('./core/env_store');
 const { loadChats, upsertChat, deleteChat } = require('./core/chats');
 const {
   PIPER_VOICES,
+  KOKORO_VOICES,
+  ALL_VOICES,
   AGENT_STYLES,
   resolvePiperVoice,
   buildSystemPrompt,
@@ -62,6 +85,9 @@ const PATHS = getDefaultPaths();
 let config = null;
 let mainWindow = null;
 let standbyWindow = null;
+let quickBarWindow = null;
+let quickBarAbort = null;
+let reminderTimer = null;
 let tray = null;
 let isQuitting = false;
 let activeChatAbort = null;
@@ -594,6 +620,7 @@ function updateTray(upCount = 0, total = 4) {
     },
     { type: 'separator' },
     { label: 'Mode IA Max (tout démarrer)', click: () => applyOperationalMode('ia-max') },
+    { label: 'Mini-barre rapide (Alt+Espace)', click: () => toggleQuickBar() },
     { label: 'Mode Veille (Écran principal)', click: () => toggleStandbyWindow() },
     { label: 'Mode Jeu (libérer VRAM)', click: () => applyOperationalMode('game') },
     { label: 'Mode Bureau (texte + Telegram)', click: () => applyOperationalMode('desk') },
@@ -632,7 +659,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v2.5',
+    title: 'Orvion v2.6',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -761,12 +788,28 @@ ipcMain.handle('save-config', async (_e, patch) => {
     voice: { ...config.voice, ...(patch.voice || {}) },
     style: { ...config.style, ...(patch.style || {}) },
     ui: { ...config.ui, ...(patch.ui || {}) },
+    rag: { ...(config.rag || {}), ...(patch.rag || {}) },
     paths: { ...config.paths, ...(patch.paths || {}) },
   };
   saveConfig(userDataDir(), config);
-  if (patch.briefing) writeHermesBriefingConfig(config.briefing);
-  if (patch.ui && typeof patch.ui.offlineStrict === 'boolean') {
-    await syncOrvionSenseConfig({ offline_strict: patch.ui.offlineStrict });
+  if (patch.briefing) {
+    writeHermesBriefingConfig(config.briefing);
+    const wp = config.briefing.weatherPrimary;
+    if (wp && wp.name) {
+      syncOrvionSenseConfig({
+        weather_city: wp.name,
+        weather_lat: Number(wp.lat || 48.8566),
+        weather_lon: Number(wp.lon || 2.3522),
+      }).catch(() => {});
+    }
+  }
+  const sensePatch = {};
+  if (patch.ui && typeof patch.ui.offlineStrict === 'boolean') sensePatch.offline_strict = patch.ui.offlineStrict;
+  if (patch.ui && (patch.ui.theme === 'light' || patch.ui.theme === 'dark')) sensePatch.theme = patch.ui.theme;
+  if (patch.rag && typeof patch.rag.embeddingsEnabled === 'boolean') sensePatch.rag_embeddings_enabled = patch.rag.embeddingsEnabled;
+  if (patch.rag && patch.rag.embeddingModel) sensePatch.rag_embedding_model = patch.rag.embeddingModel;
+  if (Object.keys(sensePatch).length) {
+    await syncOrvionSenseConfig(sensePatch);
   }
   return config;
 });
@@ -1442,11 +1485,19 @@ ipcMain.handle('export-diagnostic', async (_e, mode = 'copy') => {
 ipcMain.handle('get-voices-style', async () => {
   const sp = getSensePaths();
   const piperDir = path.join(sp.modelsDir, 'piper');
-  const voices = PIPER_VOICES.map((v) => {
+  const kokoroDir = path.join(sp.modelsDir, 'kokoro');
+  const kokoroModelOk =
+    fs.existsSync(path.join(kokoroDir, 'kokoro-v1.0.int8.onnx')) &&
+    fs.statSync(path.join(kokoroDir, 'kokoro-v1.0.int8.onnx')).size > 100000 &&
+    fs.existsSync(path.join(kokoroDir, 'voices-v1.0.bin'));
+  const voices = ALL_VOICES.map((v) => {
+    if (v.engine === 'kokoro') {
+      return { ...v, engine: 'kokoro', installed: kokoroModelOk };
+    }
     const onnxPath = path.join(piperDir, `${v.voiceId}.onnx`);
     const cfgPath = path.join(piperDir, `${v.voiceId}.onnx.json`);
     const installed = fs.existsSync(onnxPath) && fs.statSync(onnxPath).size > 100000 && fs.existsSync(cfgPath);
-    return { ...v, installed };
+    return { ...v, engine: 'piper', installed };
   });
   const port = (config.ports && config.ports.orvionSense) || 8790;
   const senseHealth = await fetchJson(`http://127.0.0.1:${port}/health`, 1200);
@@ -1471,8 +1522,8 @@ ipcMain.handle('download-sense-voice', async (_e, voiceId) => {
   if (config.ui && config.ui.offlineStrict) {
     return { ok: false, error: 'Mode Hors-Ligne strict actif : téléchargement bloqué.' };
   }
-  const spec = PIPER_VOICES.find((v) => v.voiceId === voiceId || v.id === voiceId);
-  if (!spec) return { ok: false, error: `Voix Piper inconnue : ${voiceId}` };
+  const spec = ALL_VOICES.find((v) => v.voiceId === voiceId || v.id === voiceId);
+  if (!spec) return { ok: false, error: `Voix inconnue : ${voiceId}` };
 
   const port = (config.ports && config.ports.orvionSense) || 8790;
   try {
@@ -1553,7 +1604,7 @@ ipcMain.handle('apply-voice-style', async (_e, payload) => {
       const soulPath = path.join(PATHS.hermesHome, 'SOUL.md');
       backupFile(userDataDir(), soulPath);
       const soulText = `Tu es Hermes Agent, créé par Nous Research.\n${buildSystemPrompt(config.style)}\n`;
-      syncMemoryToHermesSoul(soulPath, loadMemory(PATHS.orvionMemoryFile), soulText);
+      syncMemoryToHermesSoul(soulPath, loadMemory(activeWs().wsPaths.memoryFile), soulText);
       synced.push('Hermes Telegram (SOUL.md)');
     } catch (err) {
       warnings.push(`Hermes : ${err.message}`);
@@ -1657,6 +1708,12 @@ ipcMain.handle('preview-voice', async (_e, voiceKey, sampleText, lengthScaleArg)
 // ---------------------------------------------------------------------------
 // Long-term local memory (shared: Chat IA + Orvion Sense + Hermes SOUL.md)
 // ---------------------------------------------------------------------------
+function activeWs() {
+  const ws = getActiveWorkspace(config);
+  const wsPaths = getWorkspacePaths(PATHS.orvionDataDir, ws.id);
+  return { ws, wsPaths };
+}
+
 function maybeSyncMemorySoul(memoryData) {
   try {
     if (fs.existsSync(PATHS.hermesHome)) {
@@ -1668,24 +1725,69 @@ function maybeSyncMemorySoul(memoryData) {
   }
 }
 
-ipcMain.handle('memory-get', () => loadMemory(PATHS.orvionMemoryFile));
+ipcMain.handle('workspaces-list', () => ({
+  active: getActiveWorkspace(config),
+  workspaces: listWorkspaces(config),
+}));
+
+ipcMain.handle('workspaces-switch', (_e, workspaceId) => {
+  const list = listWorkspaces(config);
+  const target = list.find((w) => w.id === workspaceId) || list[0];
+  config.activeWorkspaceId = target.id;
+  saveConfig(userDataDir(), config);
+  const wsPaths = getWorkspacePaths(PATHS.orvionDataDir, target.id);
+  writeActiveWorkspacePointer(PATHS.orvionDataDir, target, wsPaths);
+  maybeSyncMemorySoul(loadMemory(wsPaths.memoryFile));
+  return {
+    ok: true,
+    active: target,
+    workspaces: list,
+    memory: loadMemory(wsPaths.memoryFile),
+    rag: getRagSummary(wsPaths.ragIndexFile),
+  };
+});
+
+ipcMain.handle('workspaces-create', (_e, name, icon) => {
+  const res = createWorkspace(config, name, icon);
+  if (!res.ok) return res;
+  config.workspaces = res.workspaces;
+  config.activeWorkspaceId = res.workspace.id;
+  saveConfig(userDataDir(), config);
+  const wsPaths = getWorkspacePaths(PATHS.orvionDataDir, res.workspace.id);
+  writeActiveWorkspacePointer(PATHS.orvionDataDir, res.workspace, wsPaths);
+  return { ok: true, active: res.workspace, workspaces: res.all };
+});
+
+ipcMain.handle('workspaces-delete', (_e, workspaceId) => {
+  const res = deleteWorkspace(config, workspaceId);
+  if (!res.ok) return res;
+  config.workspaces = res.workspaces;
+  config.activeWorkspaceId = res.activeWorkspaceId;
+  saveConfig(userDataDir(), config);
+  const active = getActiveWorkspace(config);
+  const wsPaths = getWorkspacePaths(PATHS.orvionDataDir, active.id);
+  writeActiveWorkspacePointer(PATHS.orvionDataDir, active, wsPaths);
+  return { ok: true, active, workspaces: res.all };
+});
+
+ipcMain.handle('memory-get', () => loadMemory(activeWs().wsPaths.memoryFile));
 ipcMain.handle('memory-add', (_e, payload) => {
-  const res = addMemoryItem(PATHS.orvionMemoryFile, payload || {});
+  const res = addMemoryItem(activeWs().wsPaths.memoryFile, payload || {});
   if (res.ok) maybeSyncMemorySoul(res.memory);
   return res;
 });
 ipcMain.handle('memory-delete', (_e, id) => {
-  const res = deleteMemoryItem(PATHS.orvionMemoryFile, id);
+  const res = deleteMemoryItem(activeWs().wsPaths.memoryFile, id);
   maybeSyncMemorySoul(res.memory);
   return res;
 });
 ipcMain.handle('memory-clear', () => {
-  const res = clearMemory(PATHS.orvionMemoryFile);
+  const res = clearMemory(activeWs().wsPaths.memoryFile);
   maybeSyncMemorySoul(res.memory);
   return res;
 });
 ipcMain.handle('memory-toggle', (_e, enabled) => {
-  const res = setMemoryEnabled(PATHS.orvionMemoryFile, enabled);
+  const res = setMemoryEnabled(activeWs().wsPaths.memoryFile, enabled);
   maybeSyncMemorySoul(res.memory);
   return res;
 });
@@ -1710,13 +1812,17 @@ async function extractPdfViaSensePython(filePath) {
   return r.ok ? r.stdout : '';
 }
 
-ipcMain.handle('rag-status', () => getRagSummary(PATHS.orvionRagIndexFile));
+ipcMain.handle('rag-status', () => ({
+  ...getRagSummary(activeWs().wsPaths.ragIndexFile),
+  embeddingsEnabled: Boolean(config.rag && config.rag.embeddingsEnabled),
+  embeddingModel: (config.rag && config.rag.embeddingModel) || 'nomic-embed-text',
+}));
 ipcMain.handle('rag-add-files', (_e, filePaths) =>
-  indexFiles(PATHS.orvionRagIndexFile, filePaths || [], { pdfExtractor: extractPdfViaSensePython })
+  indexFiles(activeWs().wsPaths.ragIndexFile, filePaths || [], { pdfExtractor: extractPdfViaSensePython })
 );
 ipcMain.handle('rag-add-folder', (_e, folderPath) => {
   const files = collectSupportedFiles(folderPath, 50);
-  return indexFiles(PATHS.orvionRagIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
+  return indexFiles(activeWs().wsPaths.ragIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
 });
 ipcMain.handle('rag-pick-files', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
@@ -1725,7 +1831,7 @@ ipcMain.handle('rag-pick-files', async () => {
     filters: [{ name: 'Documents', extensions: ['txt', 'md', 'markdown', 'pdf', 'docx', 'csv', 'json', 'js', 'ts', 'py', 'html', 'xml', 'log', 'yaml', 'yml', 'toml'] }],
   });
   if (res.canceled || !res.filePaths || !res.filePaths.length) return { ok: false, canceled: true };
-  return indexFiles(PATHS.orvionRagIndexFile, res.filePaths, { pdfExtractor: extractPdfViaSensePython });
+  return indexFiles(activeWs().wsPaths.ragIndexFile, res.filePaths, { pdfExtractor: extractPdfViaSensePython });
 });
 ipcMain.handle('rag-pick-folder', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
@@ -1734,11 +1840,277 @@ ipcMain.handle('rag-pick-folder', async () => {
   });
   if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
   const files = collectSupportedFiles(res.filePaths[0], 50);
-  return indexFiles(PATHS.orvionRagIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
+  return indexFiles(activeWs().wsPaths.ragIndexFile, files, { pdfExtractor: extractPdfViaSensePython });
 });
-ipcMain.handle('rag-remove-doc', (_e, docId) => removeDocument(PATHS.orvionRagIndexFile, docId));
-ipcMain.handle('rag-clear', () => clearRagIndex(PATHS.orvionRagIndexFile));
-ipcMain.handle('rag-search', (_e, query) => searchRagIndex(PATHS.orvionRagIndexFile, query, 6));
+ipcMain.handle('rag-remove-doc', (_e, docId) => removeDocument(activeWs().wsPaths.ragIndexFile, docId));
+ipcMain.handle('rag-clear', () => clearRagIndex(activeWs().wsPaths.ragIndexFile));
+ipcMain.handle('rag-search', async (_e, query) => {
+  const r = await searchRagHybrid(activeWs().wsPaths.ragIndexFile, query, {
+    topK: 6,
+    ollamaPort: (config.ports && config.ports.ollama) || 11434,
+    embeddingModel: (config.rag && config.rag.embeddingModel) || 'nomic-embed-text',
+    useEmbeddings: Boolean(config.rag && config.rag.embeddingsEnabled),
+  });
+  return r.hits;
+});
+ipcMain.handle('rag-set-options', async (_e, opts) => {
+  config.rag = {
+    embeddingsEnabled: Boolean(opts && opts.embeddingsEnabled),
+    embeddingModel: String((opts && opts.embeddingModel) || 'nomic-embed-text').trim() || 'nomic-embed-text',
+  };
+  saveConfig(userDataDir(), config);
+  await syncOrvionSenseConfig({
+    rag_embeddings_enabled: config.rag.embeddingsEnabled,
+    rag_embedding_model: config.rag.embeddingModel,
+    ollama_port: (config.ports && config.ports.ollama) || 11434,
+  });
+  return { ok: true, rag: config.rag };
+});
+ipcMain.handle('rag-reindex-embeddings', async () => {
+  const model = (config.rag && config.rag.embeddingModel) || 'nomic-embed-text';
+  const ollamaPort = (config.ports && config.ports.ollama) || 11434;
+  try {
+    return await reindexEmbeddings(activeWs().wsPaths.ragIndexFile, { ollamaPort, model });
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Ollama indisponible ou modèle « ${model} » manquant (${err.message}). Essayez : ollama pull ${model}`,
+    };
+  }
+});
+ipcMain.handle('rag-open-source', async (_e, docIdOrName) => {
+  const filePath = findDocumentPath(activeWs().wsPaths.ragIndexFile, docIdOrName);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return { ok: false, error: 'Fichier source introuvable sur le disque.' };
+  }
+  const errMsg = await shell.openPath(filePath);
+  if (errMsg) return { ok: false, error: errMsg };
+  return { ok: true, path: filePath };
+});
+
+// ---------------------------------------------------------------------------
+// Guided Local Actions (Reminders, .ics Calendar, Folder Summary, Drafts)
+// ---------------------------------------------------------------------------
+ipcMain.handle('actions-reminders-list', () => loadReminders(PATHS.orvionRemindersFile));
+ipcMain.handle('actions-reminder-add', (_e, payload) => addReminder(PATHS.orvionRemindersFile, payload || {}));
+ipcMain.handle('actions-reminder-cancel', (_e, id) => cancelReminder(PATHS.orvionRemindersFile, id));
+ipcMain.handle('actions-calendar-today', () =>
+  getUpcomingCalendarEvents({
+    getSecret: (key) => getEnvSecret(PATHS.hermesEnv, key),
+    offlineStrict: Boolean(config.ui && config.ui.offlineStrict),
+    daysAhead: 2,
+  })
+);
+ipcMain.handle('actions-summarize-folder', async () => {
+  const pick = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choisir un dossier local à résumer (lecture seule)',
+    properties: ['openDirectory'],
+  });
+  if (pick.canceled || !pick.filePaths || !pick.filePaths[0]) return { ok: false, canceled: true };
+  const scan = await scanFolderSummary(pick.filePaths[0], {
+    collectSupportedFiles,
+    extractTextFromFile,
+  });
+  if (!scan.ok) return scan;
+
+  const baseUrl = getEngineEndpoint(config);
+  const modelsRes = await fetchJson(`${baseUrl}/models`, 2500);
+  let modelId = config.activeModel;
+  if (modelsRes.ok && modelsRes.data && Array.isArray(modelsRes.data.data) && modelsRes.data.data[0]) {
+    if (!modelId || !modelsRes.data.data.some((m) => m.id === modelId)) {
+      modelId = modelsRes.data.data[0].id;
+    }
+  }
+  if (!modelId) {
+    return {
+      ok: true,
+      folderName: scan.folderName,
+      fileCount: scan.fileCount,
+      summary: `Dossier analysé (${scan.fileCount} fichiers pris en charge, aucun LLM actif pour générer la synthèse).\n\n${scan.previewText.slice(0, 1200)}`,
+    };
+  }
+  try {
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [
+          { role: 'system', content: 'Tu es un assistant concis. Résume en français les points clés de ce dossier local.' },
+          { role: 'user', content: `Dossier : ${scan.folderName} (${scan.fileCount} fichiers)\n\n${scan.previewText}` },
+        ],
+        temperature: 0.2,
+        max_tokens: 550,
+      }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const summary = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '(Résumé vide)';
+    return { ok: true, folderName: scan.folderName, fileCount: scan.fileCount, summary };
+  } catch (err) {
+    return { ok: false, error: `Synthèse LLM impossible : ${err.message}` };
+  }
+});
+ipcMain.handle('actions-prepare-draft', (_e, payload) =>
+  prepareDraft(PATHS.orvionDraftsDir, payload || {})
+);
+
+// ---------------------------------------------------------------------------
+// Global QuickBar (Alt+Space Spotlight/Raycast local bar)
+// ---------------------------------------------------------------------------
+function openQuickBar() {
+  if (quickBarWindow && !quickBarWindow.isDestroyed()) {
+    quickBarWindow.show();
+    quickBarWindow.focus();
+    quickBarWindow.webContents.send('quickbar-opened', {
+      theme: (config.ui && config.ui.theme) || 'dark',
+    });
+    return { ok: true };
+  }
+  const primary = screen.getPrimaryDisplay().workArea;
+  const width = 680;
+  const height = 430;
+  quickBarWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(primary.x + (primary.width - width) / 2),
+    y: Math.round(primary.y + Math.max(60, primary.height * 0.16)),
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#090e19',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  quickBarWindow.loadFile(path.join(__dirname, 'renderer', 'quickbar.html'));
+  quickBarWindow.once('ready-to-show', () => {
+    if (quickBarWindow && !quickBarWindow.isDestroyed()) {
+      quickBarWindow.show();
+      quickBarWindow.focus();
+      quickBarWindow.webContents.send('quickbar-opened', {
+        theme: (config.ui && config.ui.theme) || 'dark',
+      });
+    }
+  });
+  quickBarWindow.on('closed', () => { quickBarWindow = null; });
+  return { ok: true };
+}
+
+function closeQuickBar() {
+  if (quickBarAbort) {
+    quickBarAbort.abort();
+    quickBarAbort = null;
+  }
+  if (quickBarWindow && !quickBarWindow.isDestroyed()) {
+    quickBarWindow.hide();
+  }
+  return { ok: true };
+}
+
+function toggleQuickBar() {
+  if (quickBarWindow && !quickBarWindow.isDestroyed() && quickBarWindow.isVisible()) {
+    return closeQuickBar();
+  }
+  return openQuickBar();
+}
+
+ipcMain.handle('open-quickbar', () => openQuickBar());
+ipcMain.handle('close-quickbar', () => closeQuickBar());
+ipcMain.handle('quickbar-read-clipboard', () => String(clipboard.readText() || '').slice(0, 8000));
+ipcMain.handle('quickbar-write-clipboard', (_e, text) => {
+  clipboard.writeText(String(text || ''));
+  return { ok: true };
+});
+ipcMain.handle('quickbar-abort', () => {
+  if (quickBarAbort) {
+    quickBarAbort.abort();
+    quickBarAbort = null;
+  }
+  return { ok: true };
+});
+ipcMain.handle('quickbar-ask', async (_e, promptText) => {
+  if (quickBarAbort) quickBarAbort.abort();
+  const controller = new AbortController();
+  quickBarAbort = controller;
+  const sendQb = (data) => {
+    if (quickBarWindow && !quickBarWindow.isDestroyed()) {
+      quickBarWindow.webContents.send('quickbar-chunk', data);
+    }
+  };
+  const baseUrl = getEngineEndpoint(config);
+  const modelsRes = await fetchJson(`${baseUrl}/models`, 2500);
+  let modelId = config.activeModel;
+  if (modelsRes.ok && modelsRes.data && Array.isArray(modelsRes.data.data) && modelsRes.data.data[0]) {
+    if (!modelId || !modelsRes.data.data.some((m) => m.id === modelId)) {
+      modelId = modelsRes.data.data[0].id;
+    }
+  }
+  if (!modelId) {
+    quickBarAbort = null;
+    return { ok: false, error: `Aucun serveur LLM actif sur ${baseUrl}.` };
+  }
+
+  const memCtx = formatMemoryContext(loadMemory(activeWs().wsPaths.memoryFile));
+  const sysPrompt = memCtx ? `${buildSystemPrompt(config.style)}\n\n${memCtx}` : buildSystemPrompt(config.style);
+  let fullText = '';
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: String(promptText || '').trim() },
+        ],
+        temperature: 0.25,
+        max_tokens: 900,
+        stream: true,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) {
+      quickBarAbort = null;
+      return { ok: false, error: `HTTP ${res.status} (${baseUrl})` };
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line.startsWith('data:')) continue;
+        const dataStr = line.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(dataStr);
+          const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
+          if (delta && typeof delta.content === 'string' && delta.content.length) {
+            fullText += delta.content;
+            sendQb({ delta: delta.content });
+          }
+        } catch { /* ignore partial */ }
+      }
+    }
+    quickBarAbort = null;
+    return { ok: true, reply: fullText, model: modelId };
+  } catch (err) {
+    quickBarAbort = null;
+    if (err.name === 'AbortError') return { ok: true, aborted: true, reply: fullText };
+    return { ok: false, error: err.message };
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Standby Mode (Full-screen on primary display) + Screen/Video Vision + Win Control
@@ -1891,7 +2263,7 @@ ipcMain.handle('rag-analyze-video', async () => {
     const safeStem = path.basename(videoPath, path.extname(videoPath)).replace(/[^A-Za-z0-9._-]/g, '_');
     const mdPath = path.join(transcriptsDir, `${safeStem}.md`);
     fs.writeFileSync(mdPath, data.markdown || '', 'utf8');
-    const idxRes = await indexFiles(PATHS.orvionRagIndexFile, [mdPath]);
+    const idxRes = await indexFiles(activeWs().wsPaths.ragIndexFile, [mdPath]);
     return {
       ok: true,
       filename: data.filename,
@@ -1940,7 +2312,7 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
     return { ok: false, error: `Aucun serveur LLM actif sur ${baseUrl}.` };
   }
 
-  const memCtx = formatMemoryContext(loadMemory(PATHS.orvionMemoryFile));
+  const memCtx = formatMemoryContext(loadMemory(activeWs().wsPaths.memoryFile));
   const sysPrompt = memCtx ? `${buildSystemPrompt(config.style)}\n\n${memCtx}` : buildSystemPrompt(config.style);
   const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system').map((m) => ({ ...m }));
 
@@ -1954,7 +2326,15 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
         : Array.isArray(last.content)
           ? (last.content.find((p) => p && p.type === 'text')?.text || '')
           : '';
-      const hits = qText.trim() ? searchRagIndex(PATHS.orvionRagIndexFile, qText, 4) : [];
+      const ragRes = qText.trim()
+        ? await searchRagHybrid(activeWs().wsPaths.ragIndexFile, qText, {
+            topK: 4,
+            ollamaPort: (config.ports && config.ports.ollama) || 11434,
+            embeddingModel: (config.rag && config.rag.embeddingModel) || 'nomic-embed-text',
+            useEmbeddings: Boolean(config.rag && config.rag.embeddingsEnabled),
+          })
+        : { hits: [] };
+      const hits = ragRes.hits || [];
       if (hits.length) {
         ragSources = [...new Set(hits.map((h) => h.docName))];
         const ragCtx = formatRagContext(hits);
@@ -2086,6 +2466,8 @@ function migrateLegacyUserData() {
 app.whenReady().then(() => {
   migrateLegacyUserData();
   config = loadConfig(userDataDir(), PATHS);
+  const { ws, wsPaths } = activeWs();
+  try { writeActiveWorkspacePointer(PATHS.orvionDataDir, ws, wsPaths); } catch { /* ignore */ }
   createTray();
   createWindow();
   startWatchdogLoop();
@@ -2096,9 +2478,31 @@ app.whenReady().then(() => {
   } catch {
     // non-fatal if shortcut already bound
   }
+  try {
+    const qbOk = globalShortcut.register('Alt+Space', () => {
+      toggleQuickBar();
+    });
+    if (!qbOk) globalShortcut.register('CommandOrControl+Alt+Space', () => toggleQuickBar());
+  } catch {
+    // non-fatal if shortcut already bound
+  }
+  reminderTimer = setInterval(() => {
+    try {
+      const { due } = popDueReminders(PATHS.orvionRemindersFile);
+      for (const r of due) {
+        if (Notification.isSupported()) {
+          new Notification({ title: 'Orvion — Rappel', body: r.text }).show();
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('reminder-due', r);
+        }
+      }
+    } catch { /* ignore */ }
+  }, 10000);
 });
 
 app.on('will-quit', () => {
+  if (reminderTimer) clearInterval(reminderTimer);
   try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
 });
 

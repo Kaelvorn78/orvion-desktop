@@ -16,9 +16,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __license__, __version__
+from .actions import (
+    add_reminder,
+    get_local_weather,
+    get_upcoming_events,
+    list_reminders,
+    parse_reminder_command,
+)
 from .asr import WHISPER_MODELS, AsrEngine, match_wake_word
 from .config import ALLOWED_LOCAL_HOSTS, load_config, save_config
-from .knowledge import format_rag_context, knowledge_status, load_memory_context, search_rag
+from .knowledge import format_rag_context, knowledge_status, load_memory_context, resolve_active_workspace, search_rag
 from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
 from .tts import TtsEngine
@@ -28,7 +35,7 @@ from .vision import (
     extract_video_keyframes_and_audio,
     prepare_vision_data_url,
 )
-from .voices import FRENCH_PIPER_VOICES, download_voice, list_voices_with_status
+from .voices import ALL_VOICES, FRENCH_PIPER_VOICES, KOKORO_VOICES, download_voice, list_voices_with_status
 from .windows_control import execute_action, is_dry_run_env, list_actions, parse_voice_command
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
@@ -107,6 +114,11 @@ class ControlExecuteRequest(BaseModel):
     confirmed: bool = False
 
 
+class ReminderCreateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200)
+    delay_minutes: float = Field(default=10.0, gt=0.05, le=10080.0)
+
+
 class ConfigUpdateRequest(BaseModel):
     llm_base_url: str | None = None
     llm_model: str | None = None
@@ -125,6 +137,13 @@ class ConfigUpdateRequest(BaseModel):
     windows_control_enabled: bool | None = None
     gestures_enabled: bool | None = None
     offline_strict: bool | None = None
+    theme: str | None = None
+    weather_city: str | None = None
+    weather_lat: float | None = None
+    weather_lon: float | None = None
+    ollama_port: int | None = Field(default=None, ge=1024, le=65535)
+    rag_embeddings_enabled: bool | None = None
+    rag_embedding_model: str | None = None
 
 
 @app.get("/", include_in_schema=False)
@@ -188,26 +207,73 @@ async def api_knowledge_status() -> dict[str, Any]:
 
 @app.get("/api/voices")
 async def get_voices() -> dict[str, Any]:
+    piper_list = list_voices_with_status(Path(cfg.models_dir), include_kokoro=False)
+    kokoro_list = [spec.to_status_dict(Path(cfg.models_dir)) for spec in KOKORO_VOICES.values()]
     return {
         "active": cfg.tts_voice,
-        "voices": list_voices_with_status(Path(cfg.models_dir)),
+        "voices": piper_list,
+        "kokoro_voices": kokoro_list,
+        "all_voices": piper_list + kokoro_list,
     }
 
 
-@app.post("/api/voices/{voice_id}/download")
+@app.post("/api/voices/{voice_id:path}/download")
 async def api_download_voice(voice_id: str) -> dict[str, Any]:
     if cfg.offline_strict:
         raise HTTPException(
             status_code=403,
             detail="Mode hors-ligne strict activé : téléchargement bloqué.",
         )
-    if voice_id not in FRENCH_PIPER_VOICES:
+    if voice_id not in ALL_VOICES:
         raise HTTPException(status_code=404, detail=f"Voix inconnue : {voice_id}")
     try:
         info = download_voice(voice_id, Path(cfg.models_dir))
         return {"ok": True, "voice": info}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Téléchargement impossible : {exc}") from exc
+
+
+@app.get("/api/widgets")
+async def api_widgets() -> dict[str, Any]:
+    from datetime import datetime
+
+    now = datetime.now().astimezone()
+    ws = resolve_active_workspace()
+    weather = await asyncio.to_thread(
+        get_local_weather,
+        cfg.weather_city,
+        cfg.weather_lat,
+        cfg.weather_lon,
+        cfg.offline_strict,
+    )
+    events = await asyncio.to_thread(get_upcoming_events, None, cfg.offline_strict, 2)
+    reminders = list_reminders()
+    return {
+        "ok": True,
+        "now_iso": now.isoformat(),
+        "time": now.strftime("%H:%M"),
+        "date": now.strftime("%A %d %B"),
+        "theme": cfg.theme,
+        "workspace": {"id": ws["id"], "name": ws["name"]},
+        "offline_strict": cfg.offline_strict,
+        "weather": weather,
+        "events": events,
+        "reminders": reminders[:5],
+    }
+
+
+@app.get("/api/actions/reminders")
+async def api_get_reminders() -> dict[str, Any]:
+    return {"ok": True, "items": list_reminders()}
+
+
+@app.post("/api/actions/reminders")
+async def api_create_reminder(req: ReminderCreateRequest) -> dict[str, Any]:
+    try:
+        item = add_reminder(req.text, delay_minutes=req.delay_minutes)
+        return {"ok": True, "item": item}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/config")
@@ -220,8 +286,10 @@ async def update_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
     if "wake_word" in updates:
         clean_wake = str(updates["wake_word"]).strip().lower()[:32]
         updates["wake_word"] = clean_wake or "orvion"
-    if "tts_voice" in updates and updates["tts_voice"] not in FRENCH_PIPER_VOICES:
+    if "tts_voice" in updates and updates["tts_voice"] not in ALL_VOICES:
         raise HTTPException(status_code=400, detail=f"Voix inconnue : {updates['tts_voice']}")
+    if "theme" in updates:
+        updates["theme"] = "light" if updates["theme"] == "light" else "dark"
     if "llm_base_url" in updates:
         updates["llm_base_url"] = str(updates["llm_base_url"]).rstrip("/")
 
@@ -248,7 +316,7 @@ async def api_tts(req: TtsRequest) -> Response:
         )
     except KeyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -261,7 +329,7 @@ async def api_tts(req: TtsRequest) -> Response:
 
 @app.post("/v1/audio/speech")
 async def openai_speech(req: OpenAiSpeechRequest) -> Response:
-    voice_id = req.voice if (req.voice and req.voice in FRENCH_PIPER_VOICES) else cfg.tts_voice
+    voice_id = req.voice if (req.voice and req.voice in ALL_VOICES) else cfg.tts_voice
     length_scale = round(1.0 / max(0.5, min(2.0, req.speed)), 3)
     try:
         wav_bytes, elapsed_ms = tts_engine.synthesize_wav(
@@ -272,7 +340,7 @@ async def openai_speech(req: OpenAiSpeechRequest) -> Response:
         )
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return Response(
         content=wav_bytes,
@@ -512,6 +580,46 @@ async def api_interact_stream(
             motion_info = motion_detector.analyze(image_bytes)
             image_data_url = prepare_vision_data_url(image_bytes)
 
+    parsed_local_action = parse_reminder_command(transcript) if (transcript and allow_control and cfg.windows_control_enabled) else None
+    if parsed_local_action:
+        if parsed_local_action["type"] == "reminder":
+            item = add_reminder(parsed_local_action["text"], delay_minutes=parsed_local_action["delay_minutes"])
+            spoken = f"C'est noté : rappel « {item['text']} » programmé dans {round(parsed_local_action['delay_minutes'], 1)} minutes."
+            action_info = {"action": "reminder_add", "message": spoken, "item": item}
+        else:
+            evts = await asyncio.to_thread(get_upcoming_events, None, cfg.offline_strict, 1)
+            if evts:
+                summary_lines = [f"{e['summary']}" for e in evts[:4]]
+                spoken = f"Vous avez {len(evts)} rendez-vous prévus : " + ", ".join(summary_lines) + "."
+            else:
+                spoken = "Aucun rendez-vous trouvé pour aujourd'hui dans vos calendriers configurés."
+            action_info = {"action": "calendar_today", "message": spoken, "events": evts}
+
+        async def local_action_gen() -> AsyncIterator[str]:
+            yield _sse_event("meta", {"transcript": transcript, "sources": [], "rag_sources": [], "web_search_used": False, "motion": motion_info, "asr_ms": asr_ms})
+            yield _sse_event("control", action_info)
+            yield _sse_event("token", {"delta": spoken})
+            tts_ms = 0.0
+            if speak and spoken:
+                try:
+                    wav_bytes, tts_ms = await asyncio.to_thread(
+                        tts_engine.synthesize_wav,
+                        spoken,
+                        cfg.tts_voice,
+                        cfg.tts_speaker_id,
+                        cfg.tts_length_scale,
+                    )
+                    yield _sse_event("audio", {"index": 0, "text": spoken, "wav_b64": base64.b64encode(wav_bytes).decode("ascii"), "tts_ms": tts_ms})
+                except (FileNotFoundError, RuntimeError):
+                    pass
+            yield _sse_event("done", {"reply": spoken, "model": "local-actions", "control": action_info, "web_search_used": False, "sources": [], "rag_sources": [], "latencies_ms": {"asr": asr_ms, "llm": 0.0, "tts": tts_ms}})
+
+        return StreamingResponse(
+            local_action_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     parsed_cmd = parse_voice_command(transcript) if transcript else None
     if parsed_cmd and parsed_cmd["action"] == "screen_vision":
         screen_capture = True
@@ -600,7 +708,13 @@ async def api_interact_stream(
     llm_user_text = transcript
     rag_hits: list[dict[str, Any]] = []
     if transcript:
-        rag_hits = search_rag(transcript, top_k=3)
+        rag_hits = search_rag(
+            transcript,
+            top_k=3,
+            use_embeddings=cfg.rag_embeddings_enabled,
+            ollama_port=cfg.ollama_port,
+            embedding_model=cfg.rag_embedding_model,
+        )
     rag_sources = list(dict.fromkeys(h["doc_name"] for h in rag_hits))
     if rag_hits:
         llm_user_text = f"{format_rag_context(rag_hits)}\n\n{llm_user_text}"
@@ -671,7 +785,7 @@ async def api_interact_stream(
                         "tts_ms": tts_ms,
                     },
                 )
-            except FileNotFoundError as exc:
+            except (FileNotFoundError, RuntimeError) as exc:
                 tts_warning = str(exc)
                 return None
 

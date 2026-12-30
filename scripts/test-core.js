@@ -8,9 +8,11 @@ const fs = require('fs');
 const { detectHardware, classifyHardwareTier } = require('../src/core/hardware');
 const { getRecommendations } = require('../src/core/catalog');
 const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
-const { PIPER_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
+const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul } = require('../src/core/memory');
-const { indexFiles, searchRagIndex, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
+const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext } = require('../src/core/rag');
+const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
+const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const zlib = require('zlib');
 
 function buildTinyStoredZip(entryName, contentBuf) {
@@ -181,6 +183,76 @@ async function main() {
     removeDocument(ragIndex, hitsDocx[0].docId);
     assert.strictEqual(searchRagIndex(ragIndex, 'renouvellement 24 mois', 3).length, 0);
     clearRagIndex(ragIndex);
+
+    // 10. Workspaces isolation + active_workspace.json pointer
+    const wsCfg = { activeWorkspaceId: 'perso', workspaces: [] };
+    assert.strictEqual(listWorkspaces(wsCfg).length, 3);
+    const createdWs = createWorkspace(wsCfg, 'Client Alpha', '🏢');
+    assert.strictEqual(createdWs.ok, true);
+    wsCfg.workspaces = createdWs.workspaces;
+    wsCfg.activeWorkspaceId = createdWs.workspace.id;
+    assert.strictEqual(getActiveWorkspace(wsCfg).name, 'Client Alpha');
+    const pPerso = getWorkspacePaths(tmp, 'perso');
+    const pWork = getWorkspacePaths(tmp, 'travail');
+    assert.notStrictEqual(pPerso.memoryFile, pWork.memoryFile);
+    const ptrPath = writeActiveWorkspacePointer(tmp, getActiveWorkspace(wsCfg), getWorkspacePaths(tmp, createdWs.workspace.id));
+    assert.ok(fs.existsSync(ptrPath));
+    const delWs = deleteWorkspace(wsCfg, createdWs.workspace.id);
+    assert.strictEqual(delWs.ok, true);
+    assert.strictEqual(delWs.activeWorkspaceId, 'perso');
+
+    // 11. Kokoro voices catalog + hybrid RAG cosine fusion + findDocumentPath
+    assert.strictEqual(KOKORO_VOICES.length, 3);
+    assert.strictEqual(ALL_VOICES.length, 8);
+    assert.strictEqual(resolvePiperVoice('kokoro:ff_siwis').engine, 'kokoro');
+    for (const v of KOKORO_VOICES) assert.strictEqual(v.license, 'Apache-2.0');
+    assert.ok(cosineSimilarity([1, 0], [1, 0]) > 0.99);
+    const hRagFile = path.join(tmp, 'hybrid_rag.json');
+    fs.writeFileSync(hRagFile, JSON.stringify({
+      version: 1,
+      docs: [{ id: 'hd1', name: 'secu.md', path: mdFile }],
+      chunks: [
+        { id: 'hd1:0', docId: 'hd1', docName: 'secu.md', index: 0, text: 'Protection des clés privées DPAPI', tokens: ['protection', 'cles', 'privees', 'dpapi'], embedding: [0.9, 0.1] },
+        { id: 'hd1:1', docId: 'hd1', docName: 'secu.md', index: 1, text: 'Recette de tarte aux pommes', tokens: ['recette', 'tarte', 'pommes'], embedding: [0.0, 1.0] },
+      ],
+    }), 'utf8');
+    assert.strictEqual(findDocumentPath(hRagFile, 'secu.md'), mdFile);
+    const hyb = await searchRagHybrid(hRagFile, 'coffre secret', { topK: 2, useEmbeddings: true, queryEmbedding: [1.0, 0.0] });
+    assert.strictEqual(hyb.mode, 'hybrid');
+    assert.strictEqual(hyb.hits[0].excerpt.includes('DPAPI'), true);
+
+    // 12. Local Actions: reminders, RFC 5545 .ics parser & draft confirmation guard
+    const remFile = path.join(tmp, 'reminders.json');
+    const rAdd = addReminder(remFile, { text: 'Pause café', delayMinutes: 15 });
+    assert.strictEqual(rAdd.ok, true);
+    assert.strictEqual(loadReminders(remFile).length, 1);
+    assert.strictEqual(parseReminderIntent('Rappelle-moi dans 5 minutes de sortir le plat').delayMinutes, 5);
+    addReminder(remFile, { text: 'Expiré', dueAt: new Date(Date.now() - 10000).toISOString() });
+    const popped = popDueReminders(remFile);
+    assert.strictEqual(popped.due.length, 1);
+    cancelReminder(remFile, rAdd.item.id);
+    assert.strictEqual(loadReminders(remFile).length, 0);
+
+    const sampleIcs = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'SUMMARY:Réunion Orvion',
+      'DTSTART:20261230T090000Z',
+      'LOCATION:Visio',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const evts = parseIcsEvents(sampleIcs, { calendarName: 'Test' });
+    assert.strictEqual(evts.length, 1);
+    assert.strictEqual(evts[0].summary, 'Réunion Orvion');
+
+    const draftsDir = path.join(tmp, 'drafts');
+    const unconfirmed = prepareDraft(draftsDir, { title: 'Note test', content: 'Bonjour', confirmed: false });
+    assert.strictEqual(unconfirmed.ok, false);
+    assert.strictEqual(unconfirmed.needsConfirmation, true);
+    const confirmed = prepareDraft(draftsDir, { title: 'Note test', content: 'Bonjour', confirmed: true });
+    assert.strictEqual(confirmed.ok, true);
+    assert.ok(fs.existsSync(confirmed.path));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

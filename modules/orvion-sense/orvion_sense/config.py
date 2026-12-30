@@ -55,6 +55,13 @@ class SenseConfig:
     windows_control_enabled: bool = True
     gestures_enabled: bool = False
     offline_strict: bool = False
+    theme: str = "dark"
+    weather_city: str = "Paris"
+    weather_lat: float = 48.8566
+    weather_lon: float = 2.3522
+    ollama_port: int = 11434
+    rag_embeddings_enabled: bool = False
+    rag_embedding_model: str = "nomic-embed-text"
     models_dir: str = field(default_factory=lambda: str(default_data_dir() / "models"))
 
     def to_public_dict(self) -> dict[str, Any]:

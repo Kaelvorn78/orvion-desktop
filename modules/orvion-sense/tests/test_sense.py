@@ -277,3 +277,69 @@ def test_windows_voice_control_and_whitelist() -> None:
             server.cfg.windows_control_enabled = prev
     finally:
         os.environ.pop("ORVION_CONTROL_DRY_RUN", None)
+
+
+def test_kokoro_widgets_actions_and_workspace_pointer(tmp_path: Path) -> None:
+    import json
+
+    from orvion_sense import server
+    from orvion_sense.actions import add_reminder, parse_ics_events, parse_reminder_command
+    from orvion_sense.knowledge import load_memory_context
+    from orvion_sense.voices import ALL_VOICES, KOKORO_VOICES
+
+    assert "kokoro:ff_siwis" in KOKORO_VOICES
+    assert ALL_VOICES["kokoro:ff_siwis"].license == "Apache-2.0"
+
+    assert parse_reminder_command("Rappelle-moi dans 12 minutes de vérifier la compile")["delay_minutes"] == 12
+    assert parse_reminder_command("Quel est mon agenda du jour ?")["type"] == "calendar"
+
+    ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Point v2.6\r\nDTSTART:20261230T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    evts = parse_ics_events(ics, calendar_name="Test")
+    assert len(evts) == 1 and evts[0]["summary"] == "Point v2.6"
+
+    # Active workspace isolation pointer
+    ws_dir = tmp_path / "workspaces" / "travail"
+    ws_dir.mkdir(parents=True)
+    ws_mem = ws_dir / "memory.json"
+    ws_mem.write_text(json.dumps({"enabled": True, "items": [{"category": "project", "text": "Projet Alpha confidentiel"}]}), encoding="utf-8")
+    (tmp_path / "active_workspace.json").write_text(
+        json.dumps({"id": "travail", "name": "Travail", "memoryPath": str(ws_mem), "ragPath": str(ws_dir / "rag_index.json")}),
+        encoding="utf-8",
+    )
+    assert "Projet Alpha" in load_memory_context(tmp_path)
+
+    os.environ["ORVION_DATA_DIR"] = str(tmp_path)
+    os.environ["ORVION_SENSE_CONFIG"] = str(tmp_path / "config.toml")
+    prev_off = server.cfg.offline_strict
+    try:
+        server.cfg.offline_strict = True
+        server.models_path = tmp_path / "models"
+        server.tts_engine.models_dir = tmp_path / "models"
+        client = TestClient(server.app)
+
+        r_voices = client.get("/api/voices")
+        assert r_voices.status_code == 200
+        assert len(r_voices.json()["kokoro_voices"]) == 3
+        assert len(r_voices.json()["all_voices"]) == 7
+
+        r_kokoro_tts = client.post("/api/tts", json={"text": "Test Kokoro", "voice": "kokoro:ff_siwis"})
+        assert r_kokoro_tts.status_code == 409
+
+        r_rem = client.post("/api/actions/reminders", json={"text": "Rappel pytest", "delay_minutes": 5})
+        assert r_rem.status_code == 200
+
+        r_w = client.get("/api/widgets")
+        assert r_w.status_code == 200
+        w = r_w.json()
+        assert w["workspace"]["id"] == "travail"
+        assert w["weather"] is None
+        assert len(w["reminders"]) == 1
+
+        r_theme = client.post("/api/config", json={"theme": "light"})
+        assert r_theme.status_code == 200
+        assert r_theme.json()["config"]["theme"] == "light"
+    finally:
+        server.cfg.offline_strict = prev_off
+        server.cfg.theme = "dark"
+        os.environ.pop("ORVION_DATA_DIR", None)
+        os.environ.pop("ORVION_SENSE_CONFIG", None)

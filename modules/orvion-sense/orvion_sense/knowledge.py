@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Lecture partagée de la mémoire longue locale et de l'index RAG BM25 d'Orvion (100 % hors-ligne)."""
+"""Lecture partagée des espaces actifs, mémoire longue locale et RAG hybride BM25 + embeddings."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import re
 import unicodedata
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 _STOP_WORDS = {
     "le", "la", "les", "un", "une", "des", "de", "du", "et", "ou", "en", "au", "aux", "ce", "ces",
@@ -28,6 +30,27 @@ def orvion_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "Orvion"
 
 
+def resolve_active_workspace(data_dir: Path | None = None) -> dict[str, Any]:
+    base = data_dir or orvion_data_dir()
+    ptr = base / "active_workspace.json"
+    default_mem = base / "memory.json"
+    default_rag = base / "rag_index.json"
+    if not ptr.exists():
+        return {"id": "perso", "name": "Perso", "memory_path": default_mem, "rag_path": default_rag}
+    try:
+        raw = json.loads(ptr.read_text(encoding="utf-8"))
+        mem_path = Path(raw["memoryPath"]) if raw.get("memoryPath") else default_mem
+        rag_path = Path(raw["ragPath"]) if raw.get("ragPath") else default_rag
+        return {
+            "id": str(raw.get("id") or "perso"),
+            "name": str(raw.get("name") or "Perso"),
+            "memory_path": mem_path,
+            "rag_path": rag_path,
+        }
+    except Exception:
+        return {"id": "perso", "name": "Perso", "memory_path": default_mem, "rag_path": default_rag}
+
+
 def _normalize(text: str) -> str:
     norm = unicodedata.normalize("NFD", text or "")
     return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn").lower()
@@ -38,8 +61,38 @@ def _tokenize(text: str) -> list[str]:
     return [t for t in raw if len(t) >= 2 and t not in _STOP_WORDS]
 
 
+def _cosine(a: list[float], b: list[float]) -> float:
+    if not a or len(a) != len(b):
+        return 0.0
+    dot = sum(float(x) * float(y) for x, y in zip(a, b, strict=False))
+    na = math.sqrt(sum(float(x) * float(x) for x in a))
+    nb = math.sqrt(sum(float(y) * float(y) for y in b))
+    denom = na * nb
+    return dot / denom if denom > 0 else 0.0
+
+
+def _fetch_ollama_embedding(text: str, ollama_port: int = 11434, model: str = "nomic-embed-text") -> list[float] | None:
+    base_url = f"http://127.0.0.1:{int(ollama_port)}"
+    try:
+        with httpx.Client(timeout=1.2) as client:
+            r = client.post(f"{base_url}/api/embed", json={"model": model, "input": [text[:1500]]})
+            if r.status_code == 200:
+                embs = r.json().get("embeddings") or []
+                if embs and isinstance(embs[0], list):
+                    return embs[0]
+            r2 = client.post(f"{base_url}/api/embeddings", json={"model": model, "prompt": text[:1500]})
+            if r2.status_code == 200:
+                vec = r2.json().get("embedding")
+                if isinstance(vec, list):
+                    return vec
+    except Exception:
+        return None
+    return None
+
+
 def load_memory_context(data_dir: Path | None = None, max_items: int = 25, max_chars: int = 1800) -> str:
-    path = (data_dir or orvion_data_dir()) / "memory.json"
+    ws = resolve_active_workspace(data_dir)
+    path: Path = ws["memory_path"]
     if not path.exists():
         return ""
     try:
@@ -69,12 +122,21 @@ def load_memory_context(data_dir: Path | None = None, max_items: int = 25, max_c
     return "<user_memory>\nInformations locales enregistrées volontairement par l'utilisateur :\n" + "\n".join(lines) + "\n</user_memory>"
 
 
-def search_rag(query: str, data_dir: Path | None = None, top_k: int = 4) -> list[dict[str, Any]]:
-    path = (data_dir or orvion_data_dir()) / "rag_index.json"
+def search_rag(
+    query: str,
+    data_dir: Path | None = None,
+    top_k: int = 4,
+    query_embedding: list[float] | None = None,
+    use_embeddings: bool = False,
+    ollama_port: int = 11434,
+    embedding_model: str = "nomic-embed-text",
+) -> list[dict[str, Any]]:
+    ws = resolve_active_workspace(data_dir)
+    path: Path = ws["rag_path"]
     if not path.exists():
         return []
     q_tokens = _tokenize(query)
-    if not q_tokens:
+    if not q_tokens and not query_embedding:
         return []
     try:
         idx = json.loads(path.read_text(encoding="utf-8"))
@@ -93,8 +155,10 @@ def search_rag(query: str, data_dir: Path | None = None, top_k: int = 4) -> list
     }
     q_norm = _normalize(query).strip()
     k1, b = 1.5, 0.75
-    scored: list[dict[str, Any]] = []
+
+    bm25_scores: dict[str, float] = {}
     for c in chunks:
+        cid = str(c.get("id", ""))
         tokens = c.get("tokens") or _tokenize(str(c.get("text", "")))
         dl = len(tokens) or 1
         tf_map: dict[str, int] = {}
@@ -110,13 +174,43 @@ def search_rag(query: str, data_dir: Path | None = None, top_k: int = 4) -> list
         if score > 0 and len(q_norm) >= 4 and q_norm in _normalize(str(c.get("text", ""))):
             score += 1.25
         if score > 0:
-            scored.append({
-                "doc_id": c.get("docId", ""),
-                "doc_name": c.get("docName", "document"),
-                "chunk_index": int(c.get("index", 0)),
-                "score": round(score, 3),
-                "excerpt": str(c.get("text", ""))[:700],
-            })
+            bm25_scores[cid] = score
+
+    has_embeddings = any(isinstance(c.get("embedding"), list) and len(c["embedding"]) > 0 for c in chunks)
+    q_vec = query_embedding
+    if use_embeddings and has_embeddings and q_vec is None and query.strip():
+        q_vec = _fetch_ollama_embedding(query, ollama_port=ollama_port, model=embedding_model)
+
+    scored: list[dict[str, Any]] = []
+    if q_vec and has_embeddings:
+        max_bm25 = max(bm25_scores.values(), default=0.0)
+        for c in chunks:
+            cid = str(c.get("id", ""))
+            norm_b = (bm25_scores.get(cid, 0.0) / max_bm25) if max_bm25 > 0 else 0.0
+            emb = c.get("embedding")
+            sem = max(0.0, _cosine(q_vec, emb)) if isinstance(emb, list) and len(emb) == len(q_vec) else 0.0
+            fused = 0.55 * sem + 0.45 * norm_b
+            if fused > 0.08:
+                scored.append({
+                    "doc_id": c.get("docId", ""),
+                    "doc_name": c.get("docName", "document"),
+                    "chunk_index": int(c.get("index", 0)),
+                    "score": round(fused, 3),
+                    "excerpt": str(c.get("text", ""))[:700],
+                })
+    else:
+        for c in chunks:
+            cid = str(c.get("id", ""))
+            sc = bm25_scores.get(cid, 0.0)
+            if sc > 0:
+                scored.append({
+                    "doc_id": c.get("docId", ""),
+                    "doc_name": c.get("docName", "document"),
+                    "chunk_index": int(c.get("index", 0)),
+                    "score": round(sc, 3),
+                    "excerpt": str(c.get("text", ""))[:700],
+                })
+
     scored.sort(key=lambda x: x["score"], reverse=True)
     return scored[: max(1, top_k)]
 
@@ -137,9 +231,9 @@ def format_rag_context(hits: list[dict[str, Any]]) -> str:
 
 
 def knowledge_status(data_dir: Path | None = None) -> dict[str, Any]:
-    base = data_dir or orvion_data_dir()
-    mem_path = base / "memory.json"
-    rag_path = base / "rag_index.json"
+    ws = resolve_active_workspace(data_dir)
+    mem_path: Path = ws["memory_path"]
+    rag_path: Path = ws["rag_path"]
     mem_enabled = True
     mem_count = 0
     if mem_path.exists():
@@ -159,6 +253,8 @@ def knowledge_status(data_dir: Path | None = None) -> dict[str, Any]:
         except Exception:
             pass
     return {
+        "workspace_id": ws["id"],
+        "workspace_name": ws["name"],
         "memory_enabled": mem_enabled,
         "memory_items": mem_count,
         "rag_docs": doc_count,

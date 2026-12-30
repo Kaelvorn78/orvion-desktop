@@ -255,9 +255,11 @@ function saveRagIndex(indexPath, index) {
 
 function getRagSummary(indexPath) {
   const idx = loadRagIndex(indexPath);
+  const embeddedChunks = idx.chunks.filter((c) => Array.isArray(c.embedding) && c.embedding.length > 0).length;
   return {
     docCount: idx.docs.length,
     chunkCount: idx.chunks.length,
+    embeddedChunks,
     docs: idx.docs.map(({ id, name, path: docPath, ext, size, chunkCount, updatedAt }) => ({
       id,
       name,
@@ -400,12 +402,112 @@ function clearRagIndex(indexPath) {
   return { ok: true, summary: getRagSummary(indexPath) };
 }
 
+function findDocumentPath(indexPath, docIdOrName) {
+  const idx = loadRagIndex(indexPath);
+  const target = String(docIdOrName || '').trim();
+  if (!target) return null;
+  const byId = idx.docs.find((d) => d.id === target);
+  if (byId && byId.path) return byId.path;
+  const byName = idx.docs.find((d) => String(d.name || '').toLowerCase() === target.toLowerCase());
+  return byName && byName.path ? byName.path : null;
+}
+
+function cosineSimilarity(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = Number(a[i]) || 0;
+    const y = Number(b[i]) || 0;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom > 0 ? dot / denom : 0;
+}
+
+async function embedTextsOllama(texts, { ollamaPort = 11434, model = 'nomic-embed-text', timeoutMs = 4000 } = {}) {
+  const cleanTexts = (texts || []).map((t) => String(t || '').slice(0, 2000));
+  if (!cleanTexts.length) return [];
+  const baseUrl = `http://127.0.0.1:${Number(ollamaPort) || 11434}`;
+
+  // Endpoint moderne Ollama (/api/embed)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, input: cleanTexts }),
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.embeddings) && data.embeddings.length === cleanTexts.length) {
+        return data.embeddings;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // Fallback legacy (/api/embeddings)
+  const vectors = [];
+  for (const text of cleanTexts) {
+    const c2 = new AbortController();
+    const t2 = setTimeout(() => c2.abort(), timeoutMs);
+    try {
+      const r2 = await fetch(`${baseUrl}/api/embeddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, prompt: text }),
+        signal: c2.signal,
+      });
+      if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+      const d2 = await r2.json();
+      if (!Array.isArray(d2.embedding)) throw new Error('Vecteur absent.');
+      vectors.push(d2.embedding);
+    } finally {
+      clearTimeout(t2);
+    }
+  }
+  return vectors;
+}
+
+async function reindexEmbeddings(indexPath, { ollamaPort = 11434, model = 'nomic-embed-text', batchSize = 16 } = {}) {
+  const idx = loadRagIndex(indexPath);
+  if (!idx.chunks.length) {
+    return { ok: true, updated: 0, model, summary: getRagSummary(indexPath) };
+  }
+  let updated = 0;
+  for (let i = 0; i < idx.chunks.length; i += batchSize) {
+    const slice = idx.chunks.slice(i, i + batchSize);
+    const vecs = await embedTextsOllama(
+      slice.map((c) => c.text),
+      { ollamaPort, model, timeoutMs: 15000 }
+    );
+    slice.forEach((chunk, j) => {
+      if (Array.isArray(vecs[j]) && vecs[j].length) {
+        chunk.embedding = vecs[j].map((v) => Number(Number(v).toFixed(5)));
+        chunk.embeddingModel = model;
+        updated += 1;
+      }
+    });
+  }
+  idx.embeddingModel = model;
+  saveRagIndex(indexPath, idx);
+  return { ok: true, updated, model, summary: getRagSummary(indexPath) };
+}
+
 function searchRagIndex(indexPath, query, topK = 4) {
   const idx = loadRagIndex(indexPath);
   const qTokens = tokenize(query);
   const qNorm = normalizeText(query).trim();
   if (!idx.chunks.length || !qTokens.length) return [];
 
+  const docPathMap = new Map(idx.docs.map((d) => [d.id, d.path || '']));
   const N = idx.chunks.length;
   const uniqueQ = [...new Set(qTokens)];
   const avgDl = idx.chunks.reduce((sum, c) => sum + ((c.tokens && c.tokens.length) || 0), 0) / Math.max(1, N);
@@ -443,6 +545,7 @@ function searchRagIndex(indexPath, query, topK = 4) {
       scored.push({
         docId: c.docId,
         docName: c.docName,
+        docPath: docPathMap.get(c.docId) || '',
         chunkIndex: c.index,
         score: Number(score.toFixed(3)),
         excerpt: String(c.text || '').slice(0, 700),
@@ -451,6 +554,66 @@ function searchRagIndex(indexPath, query, topK = 4) {
   }
 
   return scored.sort((a, b2) => b2.score - a.score).slice(0, Math.max(1, topK));
+}
+
+async function searchRagHybrid(
+  indexPath,
+  query,
+  { topK = 4, ollamaPort = 11434, embeddingModel = 'nomic-embed-text', useEmbeddings = false, queryEmbedding = null } = {}
+) {
+  const idx = loadRagIndex(indexPath);
+  const bm25Hits = searchRagIndex(indexPath, query, Math.max(topK * 3, 12));
+  const hasEmbeddings = idx.chunks.some((c) => Array.isArray(c.embedding) && c.embedding.length > 0);
+  if (!useEmbeddings || !hasEmbeddings) {
+    return { mode: 'bm25', hits: bm25Hits.slice(0, Math.max(1, topK)) };
+  }
+
+  let qVec = Array.isArray(queryEmbedding) ? queryEmbedding : null;
+  if (!qVec) {
+    try {
+      const vecs = await embedTextsOllama([query], { ollamaPort, model: embeddingModel, timeoutMs: 2500 });
+      qVec = vecs[0] || null;
+    } catch {
+      return { mode: 'bm25', hits: bm25Hits.slice(0, Math.max(1, topK)) };
+    }
+  }
+  if (!qVec || !qVec.length) {
+    return { mode: 'bm25', hits: bm25Hits.slice(0, Math.max(1, topK)) };
+  }
+
+  const docPathMap = new Map(idx.docs.map((d) => [d.id, d.path || '']));
+  const bm25ById = new Map();
+  let maxBm25 = 0;
+  for (const h of bm25Hits) {
+    const cid = `${h.docId}:${h.chunkIndex}`;
+    bm25ById.set(cid, h.score);
+    if (h.score > maxBm25) maxBm25 = h.score;
+  }
+
+  const scored = [];
+  for (const c of idx.chunks) {
+    const rawBm25 = bm25ById.get(c.id) || 0;
+    const normBm25 = maxBm25 > 0 ? rawBm25 / maxBm25 : 0;
+    const sem = Array.isArray(c.embedding) && c.embedding.length === qVec.length
+      ? Math.max(0, cosineSimilarity(qVec, c.embedding))
+      : 0;
+    const fused = 0.55 * sem + 0.45 * normBm25;
+    if (fused > 0.08) {
+      scored.push({
+        docId: c.docId,
+        docName: c.docName,
+        docPath: docPathMap.get(c.docId) || '',
+        chunkIndex: c.index,
+        score: Number(fused.toFixed(3)),
+        excerpt: String(c.text || '').slice(0, 700),
+      });
+    }
+  }
+
+  return {
+    mode: 'hybrid',
+    hits: scored.sort((a, b2) => b2.score - a.score).slice(0, Math.max(1, topK)),
+  };
 }
 
 function formatRagContext(hits) {
@@ -481,6 +644,11 @@ module.exports = {
   indexFiles,
   removeDocument,
   clearRagIndex,
+  findDocumentPath,
+  cosineSimilarity,
+  embedTextsOllama,
+  reindexEmbeddings,
   searchRagIndex,
+  searchRagHybrid,
   formatRagContext,
 };

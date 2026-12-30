@@ -40,6 +40,9 @@ function getDefaultPaths() {
     orvionStartScript: path.join(localAppData, 'Orvion', 'start-orvion.ps1'),
     orvionMemoryFile: path.join(localAppData, 'Orvion', 'memory.json'),
     orvionRagIndexFile: path.join(localAppData, 'Orvion', 'rag_index.json'),
+    orvionRemindersFile: path.join(localAppData, 'Orvion', 'reminders.json'),
+    orvionDraftsDir: path.join(localAppData, 'Orvion', 'drafts'),
+    orvionActiveWorkspaceFile: path.join(localAppData, 'Orvion', 'active_workspace.json'),
     orvionSenseDir: resolveOrvionSenseDir(),
     orvionSenseStart: path.join(resolveOrvionSenseDir(), 'scripts', 'start.ps1'),
     orvionSenseStop: path.join(resolveOrvionSenseDir(), 'scripts', 'stop.ps1'),
@@ -124,7 +127,15 @@ function getDefaultConfig(customPaths = null) {
       offlineStrict: false,
       checkUpdates: false,
       pinHash: '',
+      theme: 'dark', // 'dark' | 'light'
+      quickBarShortcut: 'Alt+Space',
     },
+    rag: {
+      embeddingsEnabled: false,
+      embeddingModel: 'nomic-embed-text',
+    },
+    activeWorkspaceId: 'perso',
+    workspaces: [],
     paths: {
       strataModelsDir: p.strataModelsDir,
       hermesHome: p.hermesHome,

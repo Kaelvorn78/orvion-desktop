@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Catalogue vérifié de voix françaises Piper TTS (100 % libres / compatibles GPLv3)."""
+"""Catalogue vérifié de voix libres Piper TTS (GPLv3/CC) et Kokoro-ONNX v1.0 (Apache-2.0)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ from typing import Any
 import httpx
 
 PIPER_BASE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+KOKORO_BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+KOKORO_MODEL_FILE = "kokoro-v1.0.int8.onnx"
+KOKORO_VOICES_FILE = "voices-v1.0.bin"
 
 
 @dataclass(frozen=True)
@@ -23,16 +26,26 @@ class VoiceSpec:
     size_mb: int
     speakers: tuple[str, ...] = ()
     description: str = ""
+    engine: str = "piper"
+    kokoro_voice: str = ""
+    lang: str = "fr-fr"
 
     @property
     def onnx_url(self) -> str:
+        if self.engine == "kokoro":
+            return f"{KOKORO_BASE_URL}/{KOKORO_MODEL_FILE}"
         return f"{PIPER_BASE_URL}/{self.source_path}/{self.id}.onnx"
 
     @property
     def config_url(self) -> str:
+        if self.engine == "kokoro":
+            return f"{KOKORO_BASE_URL}/{KOKORO_VOICES_FILE}"
         return f"{PIPER_BASE_URL}/{self.source_path}/{self.id}.onnx.json"
 
     def local_paths(self, models_dir: Path) -> tuple[Path, Path]:
+        if self.engine == "kokoro":
+            base = models_dir / "kokoro"
+            return base / KOKORO_MODEL_FILE, base / KOKORO_VOICES_FILE
         base = models_dir / "piper"
         return base / f"{self.id}.onnx", base / f"{self.id}.onnx.json"
 
@@ -90,9 +103,54 @@ FRENCH_PIPER_VOICES: dict[str, VoiceSpec] = {
     ),
 }
 
+KOKORO_VOICES: dict[str, VoiceSpec] = {
+    "kokoro:ff_siwis": VoiceSpec(
+        id="kokoro:ff_siwis",
+        label="Kokoro Siwis (FR · Ultra-naturelle)",
+        gender="female",
+        quality="high",
+        license="Apache-2.0",
+        source_path="kokoro-v1.0",
+        size_mb=115,
+        engine="kokoro",
+        kokoro_voice="ff_siwis",
+        lang="fr-fr",
+        description="Synthèse vocale française ultra-naturelle Kokoro-ONNX v1.0 (CPU int8, 0 Mo VRAM).",
+    ),
+    "kokoro:af_heart": VoiceSpec(
+        id="kokoro:af_heart",
+        label="Kokoro Heart (EN · Ultra-naturelle)",
+        gender="female",
+        quality="high",
+        license="Apache-2.0",
+        source_path="kokoro-v1.0",
+        size_mb=115,
+        engine="kokoro",
+        kokoro_voice="af_heart",
+        lang="en-us",
+        description="Voix anglaise expressive Kokoro-ONNX v1.0 (partage les poids déjà téléchargés).",
+    ),
+    "kokoro:am_michael": VoiceSpec(
+        id="kokoro:am_michael",
+        label="Kokoro Michael (EN · Homme)",
+        gender="male",
+        quality="high",
+        license="Apache-2.0",
+        source_path="kokoro-v1.0",
+        size_mb=115,
+        engine="kokoro",
+        kokoro_voice="am_michael",
+        lang="en-us",
+        description="Voix masculine anglaise posée Kokoro-ONNX v1.0 (partage les poids déjà téléchargés).",
+    ),
+}
 
-def list_voices_with_status(models_dir: Path) -> list[dict[str, Any]]:
-    return [spec.to_status_dict(models_dir) for spec in FRENCH_PIPER_VOICES.values()]
+ALL_VOICES: dict[str, VoiceSpec] = {**FRENCH_PIPER_VOICES, **KOKORO_VOICES}
+
+
+def list_voices_with_status(models_dir: Path, include_kokoro: bool = False) -> list[dict[str, Any]]:
+    source = ALL_VOICES if include_kokoro else FRENCH_PIPER_VOICES
+    return [spec.to_status_dict(models_dir) for spec in source.values()]
 
 
 def _download_with_resume(client: httpx.Client, url: str, target: Path) -> None:
@@ -114,16 +172,16 @@ def _download_with_resume(client: httpx.Client, url: str, target: Path) -> None:
     part.replace(target)
 
 
-def download_voice(voice_id: str, models_dir: Path, timeout: float = 180.0) -> dict[str, Any]:
-    if voice_id not in FRENCH_PIPER_VOICES:
+def download_voice(voice_id: str, models_dir: Path, timeout: float = 240.0) -> dict[str, Any]:
+    if voice_id not in ALL_VOICES:
         raise KeyError(f"Voix inconnue : {voice_id}")
-    spec = FRENCH_PIPER_VOICES[voice_id]
-    onnx_path, cfg_path = spec.local_paths(models_dir)
+    spec = ALL_VOICES[voice_id]
+    model_path, aux_path = spec.local_paths(models_dir)
 
     with httpx.Client(timeout=timeout) as client:
-        if not cfg_path.exists():
-            _download_with_resume(client, spec.config_url, cfg_path)
-        if not (onnx_path.exists() and onnx_path.stat().st_size > 100_000):
-            _download_with_resume(client, spec.onnx_url, onnx_path)
+        if not aux_path.exists():
+            _download_with_resume(client, spec.config_url, aux_path)
+        if not (model_path.exists() and model_path.stat().st_size > 100_000):
+            _download_with_resume(client, spec.onnx_url, model_path)
 
     return spec.to_status_dict(models_dir)

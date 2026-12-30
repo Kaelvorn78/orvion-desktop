@@ -176,9 +176,63 @@ async function refreshStatus() {
     if (data.asr && data.asr.wake_word) {
       state.wakeWord = data.asr.wake_word;
     }
+    if (data.config && data.config.theme) {
+      applySenseTheme(data.config.theme);
+    }
   } catch {
     el('pill-llm').textContent = 'Serveur : erreur';
     el('pill-llm').className = 'pill err';
+  }
+}
+
+function applySenseTheme(theme) {
+  const mode = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', mode);
+  const btn = el('btn-sense-theme');
+  if (btn) btn.textContent = mode === 'light' ? '☾' : '☀';
+}
+
+function toggleKioskMode(force) {
+  const next = typeof force === 'boolean' ? force : !document.body.classList.contains('kiosk-mode');
+  document.body.classList.toggle('kiosk-mode', next);
+  const btn = el('btn-kiosk');
+  if (btn) btn.textContent = next ? 'Quitter kiosque' : 'Kiosque';
+}
+
+async function refreshWidgets() {
+  const timeEl = el('w-time');
+  const dateEl = el('w-date');
+  const now = new Date();
+  if (timeEl) timeEl.textContent = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  if (dateEl) dateEl.textContent = now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  try {
+    const r = await fetch('/api/widgets');
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data.weather && typeof data.weather.temp_c === 'number') {
+      el('w-weather').textContent = `${data.weather.city} : ${data.weather.temp_c}°C`;
+    } else {
+      el('w-weather').textContent = data.offline_strict ? 'Mode hors-ligne' : 'Météo indisponible';
+    }
+    if (data.workspace && data.workspace.name) {
+      el('w-ws').textContent = `Espace : ${data.workspace.name}`;
+    }
+    const evts = data.events || [];
+    if (evts.length) {
+      const first = evts[0];
+      const dt = new Date(first.start);
+      const hhmm = first.all_day ? 'Journée' : dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      el('w-agenda').textContent = `${hhmm} — ${first.summary}${evts.length > 1 ? ` (+${evts.length - 1})` : ''}`;
+    } else {
+      el('w-agenda').textContent = 'Aucun rendez-vous proche';
+    }
+    const rems = data.reminders || [];
+    el('w-reminders').textContent = rems.length
+      ? `Rappel : ${rems[0].text} (${rems.length} actif${rems.length > 1 ? 's' : ''})`
+      : '';
+    if (data.theme) applySenseTheme(data.theme);
+  } catch {
+    // non-blocking widget refresh
   }
 }
 
@@ -232,7 +286,8 @@ async function refreshVoices() {
   const list = el('voice-list');
   list.textContent = '';
 
-  for (const v of data.voices) {
+  const voiceEntries = Array.isArray(data.all_voices) ? data.all_voices : (data.voices || []);
+  for (const v of voiceEntries) {
     const item = document.createElement('div');
     item.className = `voice-item ${v.id === data.active ? 'active' : ''}`;
 
@@ -240,6 +295,10 @@ async function refreshVoices() {
     const title = document.createElement('div');
     title.className = 'voice-title';
     title.textContent = v.label;
+    const tag = document.createElement('span');
+    tag.className = `engine-tag ${v.engine === 'kokoro' ? 'kokoro' : ''}`;
+    tag.textContent = v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
+    title.appendChild(tag);
     const sub = document.createElement('div');
     sub.className = 'voice-sub';
     sub.textContent = `${v.license} · ${v.size_mb} Mo${v.installed ? ' · Installée' : ''}`;
@@ -890,9 +949,29 @@ el('chk-wake').onchange = (e) => {
 el('btn-test-voice').onclick = testVoice;
 el('btn-refresh-devices').onclick = populateDevices;
 el('btn-save-asr').onclick = saveAsrSettings;
+if (el('btn-kiosk')) el('btn-kiosk').onclick = () => toggleKioskMode();
+if (el('btn-sense-theme')) {
+  el('btn-sense-theme').onclick = async () => {
+    const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    const next = cur === 'light' ? 'dark' : 'light';
+    applySenseTheme(next);
+    await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: next }),
+    }).catch(() => {});
+  };
+}
+document.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'f' || e.key === 'F') toggleKioskMode();
+  if (e.key === 'Escape' && document.body.classList.contains('kiosk-mode')) toggleKioskMode(false);
+});
 
 refreshStatus();
 refreshVoices();
 refreshAsrSettings();
+refreshWidgets();
 populateDevices();
 setInterval(refreshStatus, 10000);
+setInterval(refreshWidgets, 30000);

@@ -22,8 +22,27 @@
         <span class="pill" id="pill-tts">TTS : …</span>
         <span class="pill" id="pill-wake">Veille : off</span>
         <span class="pill" id="pill-motion">Présence : off</span>
+        <button id="btn-kiosk" class="btn btn-tiny btn-ghost" title="Mode Kiosque / Miroir connecté (F)">Kiosque</button>
+        <button id="btn-sense-theme" class="btn btn-tiny btn-ghost" title="Thème clair / sombre">☀ / ☾</button>
       </div>
     </header>
+
+    <section class="widgets-bar" id="widgets-bar">
+      <div class="widget-card widget-clock">
+        <div class="widget-time" id="w-time">--:--</div>
+        <div class="widget-sub" id="w-date">—</div>
+      </div>
+      <div class="widget-card">
+        <div class="widget-label">Météo locale</div>
+        <div class="widget-val" id="w-weather">—</div>
+        <div class="widget-sub" id="w-ws">Espace : Perso</div>
+      </div>
+      <div class="widget-card widget-wide">
+        <div class="widget-label">Prochains rendez-vous (.ics) &amp; Rappels</div>
+        <div class="widget-val-sm" id="w-agenda">Aucun rendez-vous chargé</div>
+        <div class="widget-sub" id="w-reminders"></div>
+      </div>
+    </section>
 
     <main class="grid">
       <section class="card mirror-card">
@@ -107,7 +126,7 @@
         </section>
 
         <section class="card voice-card">
-          <h2>Voix françaises (Piper GPLv3)</h2>
+          <h2>Voix locales (Piper GPLv3 &amp; Kokoro Apache-2.0)</h2>
           <div id="voice-list" class="voice-list"></div>
           <div class="row-gap mt8">
             <button id="btn-test-voice" class="btn btn-ghost">Tester la voix active</button>

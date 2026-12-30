@@ -1,0 +1,345 @@
+'use strict';
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * Actions locales encadrées (100 % locales, validation explicite avant écriture sensible) :
+ * - Rappels / minuteurs locaux (reminders.json)
+ * - Lecteur de calendriers RFC 5545 (.ics / webcal:// sans jamais exposer d'URL secrète)
+ * - Résumé sécurisé en lecture seule d'un dossier local
+ * - Préparation de brouillon Markdown avec confirmation obligatoire
+ */
+
+function loadReminders(remindersFile) {
+  try {
+    if (!remindersFile || !fs.existsSync(remindersFile)) return [];
+    const data = JSON.parse(fs.readFileSync(remindersFile, 'utf8'));
+    return Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : []);
+  } catch {
+    return [];
+  }
+}
+
+function saveReminders(remindersFile, items) {
+  fs.mkdirSync(path.dirname(remindersFile), { recursive: true });
+  const clean = Array.isArray(items) ? items.slice(0, 100) : [];
+  fs.writeFileSync(remindersFile, JSON.stringify({ items: clean }, null, 2), 'utf8');
+  return clean;
+}
+
+function addReminder(remindersFile, { text = '', delayMinutes = null, dueAt = null } = {}) {
+  const cleanText = String(text || '').trim().slice(0, 200);
+  if (!cleanText) return { ok: false, error: 'Le libellé du rappel est vide.' };
+
+  let targetMs = NaN;
+  if (dueAt) {
+    targetMs = new Date(dueAt).getTime();
+  } else if (delayMinutes !== null && delayMinutes !== undefined && Number.isFinite(Number(delayMinutes))) {
+    targetMs = Date.now() + Math.max(0.1, Number(delayMinutes)) * 60_000;
+  } else {
+    targetMs = Date.now() + 10 * 60_000;
+  }
+  if (!Number.isFinite(targetMs)) {
+    return { ok: false, error: 'Échéance de rappel invalide.' };
+  }
+
+  const items = loadReminders(remindersFile);
+  const item = {
+    id: crypto.randomUUID(),
+    text: cleanText,
+    dueAt: new Date(targetMs).toISOString(),
+    createdAt: new Date().toISOString(),
+    done: false,
+  };
+  items.push(item);
+  items.sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+  saveReminders(remindersFile, items);
+  return { ok: true, item, items };
+}
+
+function cancelReminder(remindersFile, id) {
+  const items = loadReminders(remindersFile);
+  const next = items.filter((r) => r.id !== id);
+  saveReminders(remindersFile, next);
+  return { ok: next.length < items.length, items: next };
+}
+
+function popDueReminders(remindersFile, nowMs = Date.now()) {
+  const items = loadReminders(remindersFile);
+  const due = [];
+  const remaining = [];
+  for (const r of items) {
+    const t = new Date(r.dueAt).getTime();
+    if (!r.done && Number.isFinite(t) && t <= nowMs) {
+      due.push({ ...r, done: true });
+    } else {
+      remaining.push(r);
+    }
+  }
+  if (due.length) {
+    saveReminders(remindersFile, remaining);
+  }
+  return { due, remaining };
+}
+
+function parseReminderIntent(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const mFr = raw.match(/(?:rappelle[-\s]?moi|rappel|minuteur|timer)\s+(?:dans|de|pour)?\s*(\d+)\s*(s|sec|secondes?|min|minutes?|h|heures?)(?:\s+(?:de|d'|pour)\s+(.+))?/i);
+  if (mFr) {
+    const amount = Number(mFr[1]);
+    const unit = mFr[2].toLowerCase();
+    let delayMinutes = amount;
+    if (unit.startsWith('s')) delayMinutes = amount / 60;
+    else if (unit.startsWith('h')) delayMinutes = amount * 60;
+    const label = (mFr[3] || `Minuteur ${amount} ${unit}`).trim().replace(/[.!?]+$/, '');
+    return { text: label, delayMinutes };
+  }
+  const mEn = raw.match(/remind me in\s+(\d+)\s*(s|sec|seconds?|min|minutes?|h|hours?)(?:\s+to\s+(.+))?/i);
+  if (mEn) {
+    const amount = Number(mEn[1]);
+    const unit = mEn[2].toLowerCase();
+    let delayMinutes = amount;
+    if (unit.startsWith('s')) delayMinutes = amount / 60;
+    else if (unit.startsWith('h')) delayMinutes = amount * 60;
+    const label = (mEn[3] || `Timer ${amount} ${unit}`).trim().replace(/[.!?]+$/, '');
+    return { text: label, delayMinutes };
+  }
+  return null;
+}
+
+function parseIcsDate(rawVal) {
+  const clean = String(rawVal || '').trim();
+  if (/^\d{8}$/.test(clean)) {
+    const y = Number(clean.slice(0, 4));
+    const m = Number(clean.slice(4, 6)) - 1;
+    const d = Number(clean.slice(6, 8));
+    return { date: new Date(y, m, d, 0, 0, 0), allDay: true };
+  }
+  const dtMatch = clean.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
+  if (dtMatch) {
+    const [, y, mo, d, h, mi, s, z] = dtMatch;
+    if (z === 'Z') {
+      return { date: new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)), allDay: false };
+    }
+    return { date: new Date(+y, +mo - 1, +d, +h, +mi, +s), allDay: false };
+  }
+  return null;
+}
+
+function unescapeIcsText(val) {
+  return String(val || '')
+    .replace(/\\n/gi, ' ')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+function parseIcsEvents(icsText, { startDate = null, endDate = null, calendarName = 'Calendrier' } = {}) {
+  const unfolded = String(icsText || '')
+    .replace(/\r\n[ \t]/g, '')
+    .replace(/\n[ \t]/g, '');
+  const lines = unfolded.split(/\r?\n/);
+  const events = [];
+  let cur = null;
+
+  const startMs = startDate ? new Date(startDate).getTime() : -Infinity;
+  const endMs = endDate ? new Date(endDate).getTime() : Infinity;
+
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') {
+      cur = { summary: '', dtstart: null, dtend: null, location: '', allDay: false };
+      continue;
+    }
+    if (line === 'END:VEVENT') {
+      if (cur && cur.dtstart && cur.summary) {
+        const ms = cur.dtstart.getTime();
+        if (ms >= startMs && ms <= endMs) {
+          events.push({
+            calendar: calendarName,
+            summary: cur.summary,
+            start: cur.dtstart.toISOString(),
+            end: cur.dtend ? cur.dtend.toISOString() : null,
+            allDay: cur.allDay,
+            location: cur.location || '',
+          });
+        }
+      }
+      cur = null;
+      continue;
+    }
+    if (!cur) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx < 0) continue;
+    const keyPart = line.slice(0, colonIdx).toUpperCase();
+    const valPart = line.slice(colonIdx + 1);
+    const propName = keyPart.split(';')[0];
+
+    if (propName === 'SUMMARY') cur.summary = unescapeIcsText(valPart);
+    else if (propName === 'LOCATION') cur.location = unescapeIcsText(valPart);
+    else if (propName === 'DTSTART') {
+      const parsed = parseIcsDate(valPart);
+      if (parsed) {
+        cur.dtstart = parsed.date;
+        cur.allDay = parsed.allDay;
+      }
+    } else if (propName === 'DTEND') {
+      const parsed = parseIcsDate(valPart);
+      if (parsed) cur.dtend = parsed.date;
+    }
+  }
+
+  return events.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+}
+
+async function getUpcomingCalendarEvents({ getSecret, offlineStrict = false, daysAhead = 2 } = {}) {
+  const sources = [
+    { key: 'CALENDAR_ICS_GOOGLE', label: 'Google' },
+    { key: 'CALENDAR_ICS_ICLOUD', label: 'iCloud' },
+    { key: 'CALENDAR_ICS_OUTLOOK', label: 'Outlook' },
+    { key: 'CALENDAR_ICS_AUTRE', label: 'Autre' },
+  ];
+
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+  const endWindow = new Date(startOfDay.getTime() + Math.max(1, daysAhead) * 24 * 60 * 60 * 1000);
+  const events = [];
+  const warnings = [];
+  let configuredCount = 0;
+
+  for (const src of sources) {
+    const rawVal = typeof getSecret === 'function' ? String(getSecret(src.key) || '').trim() : '';
+    if (!rawVal) continue;
+    configuredCount += 1;
+
+    try {
+      let icsContent = '';
+      if (/^(https?|webcal):\/\//i.test(rawVal)) {
+        if (offlineStrict) {
+          warnings.push(`${src.label} ignoré (mode hors-ligne strict)`);
+          continue;
+        }
+        const url = rawVal.replace(/^webcal:\/\//i, 'https://');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        try {
+          const resp = await fetch(url, { signal: controller.signal });
+          if (!resp.ok) {
+            warnings.push(`${src.label} inaccessible (HTTP ${resp.status})`);
+            continue;
+          }
+          icsContent = await resp.text();
+        } finally {
+          clearTimeout(timer);
+        }
+      } else if (fs.existsSync(rawVal)) {
+        icsContent = fs.readFileSync(rawVal, 'utf8');
+      } else {
+        warnings.push(`${src.label} : fichier introuvable`);
+        continue;
+      }
+
+      const parsed = parseIcsEvents(icsContent, {
+        startDate: startOfDay,
+        endDate: endWindow,
+        calendarName: src.label,
+      });
+      events.push(...parsed);
+    } catch {
+      warnings.push(`${src.label} : lecture impossible`);
+    }
+  }
+
+  events.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  return {
+    ok: true,
+    configuredCount,
+    events: events.slice(0, 20),
+    warnings,
+  };
+}
+
+async function scanFolderSummary(
+  folderPath,
+  { collectSupportedFiles, extractTextFromFile, maxFiles = 30, maxPreviewChars = 12000 } = {}
+) {
+  if (!folderPath || !fs.existsSync(folderPath)) {
+    return { ok: false, error: 'Dossier introuvable.' };
+  }
+  const files = collectSupportedFiles(folderPath, maxFiles);
+  if (!files.length) {
+    return { ok: false, error: 'Aucun fichier texte/PDF/DOCX pris en charge dans ce dossier.' };
+  }
+
+  const excerpts = [];
+  let totalChars = 0;
+  for (const file of files) {
+    if (totalChars >= maxPreviewChars) break;
+    try {
+      const txt = await extractTextFromFile(file);
+      const piece = String(txt || '').slice(0, Math.min(1800, maxPreviewChars - totalChars)).trim();
+      if (!piece) continue;
+      excerpts.push(`### ${path.basename(file)}\n${piece}`);
+      totalChars += piece.length;
+    } catch {
+      // ignorer les fichiers illisibles
+    }
+  }
+
+  return {
+    ok: true,
+    folderName: path.basename(folderPath),
+    fileCount: files.length,
+    sampleCount: excerpts.length,
+    previewText: excerpts.join('\n\n'),
+  };
+}
+
+function prepareDraft(draftsDir, { title = '', content = '', confirmed = false } = {}) {
+  const cleanTitle = String(title || '').trim().slice(0, 100);
+  const cleanContent = String(content || '').trim().slice(0, 40_000);
+  if (!cleanTitle || !cleanContent) {
+    return { ok: false, error: 'Titre et contenu requis pour le brouillon.' };
+  }
+
+  const slug = cleanTitle
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'brouillon';
+  const filename = `${slug}.md`;
+  const targetPath = path.join(draftsDir, filename);
+
+  if (!confirmed) {
+    return {
+      ok: false,
+      needsConfirmation: true,
+      filename,
+      targetPath,
+      preview: cleanContent.slice(0, 320),
+    };
+  }
+
+  fs.mkdirSync(draftsDir, { recursive: true });
+  const md = `# ${cleanTitle}\n\n${cleanContent}\n`;
+  fs.writeFileSync(targetPath, md, 'utf8');
+  return { ok: true, filename, path: targetPath };
+}
+
+module.exports = {
+  loadReminders,
+  saveReminders,
+  addReminder,
+  cancelReminder,
+  popDueReminders,
+  parseReminderIntent,
+  parseIcsEvents,
+  getUpcomingCalendarEvents,
+  scanFolderSummary,
+  prepareDraft,
+};

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' http://127.0.0.1:*;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orvion Mini-barre</title>
+  <style>
+    :root {
+      --bg: #0c1220;
+      --surface: #141d31;
+      --border: rgba(56, 189, 248, 0.35);
+      --text: #eef2f8;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+    html[data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: rgba(2, 132, 199, 0.32);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; gap: 10px;
+      border: 1px solid var(--border); overflow: hidden;
+    }
+    .qb-top { display: flex; gap: 8px; align-items: center; }
+    .qb-input {
+      flex: 1; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+    }
+    .btn {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: #0284c7; color: #fff; border-color: transparent; }
+    .btn.recording { background: #e11d48; color: #fff; border-color: transparent; }
+    .qb-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .qb-clip { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .qb-output {
+      flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; overflow-y: auto; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap;
+    }
+    .qb-foot { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="qb-top">
+    <input id="qb-prompt" class="qb-input" placeholder="Posez une question à Orvion… (Entrée = envoyer, Échap = fermer)" autofocus />
+    <button id="qb-mic" class="btn" title="Dicter en local (Whisper CPU via Orvion Sense)">🎙 Dictée</button>
+    <button id="qb-send" class="btn btn-primary">Envoyer</button>
+  </div>
+  <div class="qb-actions">
+    <button class="btn" data-clip-act="summarize">Résumer presse-papiers</button>
+    <button class="btn" data-clip-act="translate">Traduire FR/EN</button>
+    <button class="btn" data-clip-act="fix">Corriger</button>
+    <button class="btn" data-clip-act="explain">Expliquer</button>
+    <button id="qb-copy" class="btn" style="margin-left:auto">Copier réponse</button>
+  </div>
+  <div id="qb-clip-preview" class="qb-clip">Presse-papiers : lecture…</div>
+  <div id="qb-output" class="qb-output">Prêt. Alt+Espace ouvre ou referme cette barre par-dessus vos applications.</div>
+  <div class="qb-foot">
+    <span id="qb-status">100 % local</span>
+    <button id="qb-close" class="btn">Fermer (Échap)</button>
+  </div>
+  <script src="quickbar.js"></script>
+</body>
+</html>

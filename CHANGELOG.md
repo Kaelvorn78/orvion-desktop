@@ -5,6 +5,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-30
+
+### Ajouté
+- **Mini-barre globale Windows (`Alt+Space` / `Ctrl+Alt+Space`)** (`src/renderer/quickbar.html`, `quickbar.js`, bouton *Mini-barre* & System Tray) : barre flottante Spotlight/Raycast 100 % locale avec dictée vocale Whisper CPU, lecture du presse-papiers en 1 clic (*Résumer*, *Traduire FR/EN*, *Corriger*, *Expliquer*) et streaming LLM.
+- **Voix ultra-naturelles Kokoro-ONNX v1.0 (Apache-2.0, CPU, 0 Mo VRAM, issue `#7`)** : catalogue étendu (`kokoro:ff_siwis`, `kokoro:af_heart`, `kokoro:am_michael`) côté Node & Python (`modules/orvion-sense/orvion_sense/voices.py`, `tts.py`), téléchargement à la demande dans `%LOCALAPPDATA%\Orvion\sense\models\kokoro\`, badges moteur et dépendance optionnelle `kokoro`.
+- **Actions locales encadrées** (`src/core/actions.js`, `modules/orvion-sense/orvion_sense/actions.py`) : rappels/minuteurs locaux avec notification Windows, lecture RFC 5545 des agendas `.ics` du jour (sans exposer d'URL secrète), résumé sécurisé en lecture seule d'un dossier local, et création de brouillon Markdown soumise à confirmation explicite en 1 clic.
+- **RAG hybride sémantique (BM25 + embeddings Ollama optionnels)** (`src/core/rag.js`, `knowledge.py`) : vectorisation à la demande (`nomic-embed-text`, `bge-m3`, `mxbai-embed-large`), fusion `0.55` cosinus + `0.45` BM25 avec repli automatique sur BM25, bouton **Ouvrir** sur chaque source indexée et badges `Doc : ...` cliquables dans **Chat IA**.
+- **Espaces / Profils isolés (`Perso`, `Travail`, `Code`, personnalisés)** (`src/core/workspaces.js`) : sélecteur dans la barre latérale + pointeur `active_workspace.json` lu automatiquement par **Orvion Sense** pour isoler totalement mémoire longue et index RAG.
+- **Mode Kiosque / Widgets dans le miroir Orvion Sense + Thème clair/sombre (issue `#8`)** : `GET /api/widgets`, horloge, météo locale (respectant `offlineStrict`), prochains rendez-vous `.ics`, rappels actifs, mode Kiosque (`F` / `Échap`) et thème `[data-theme="light"]` complet synchronisé entre l'app bureau, la mini-barre et le miroir.
+
 ## [2.5.0] — 2026-12-30
 
 ### Ajouté

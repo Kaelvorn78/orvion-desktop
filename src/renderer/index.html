@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orvion v2.5</title>
+  <title>Orvion v2.6</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,8 +14,13 @@
         <img src="../../assets/icon.png" alt="Logo" class="brand-icon" />
         <div>
           <div class="brand-title">Orvion</div>
-          <div class="brand-sub" id="sidebar-tier">v2.5 · Analyse…</div>
+          <div class="brand-sub" id="sidebar-tier">v2.6 · Analyse…</div>
         </div>
+      </div>
+
+      <div class="workspace-row">
+        <select id="workspace-select" class="select select-xs" title="Espace isolé (mémoire & RAG)"></select>
+        <button id="btn-workspace-add" class="btn btn-sm btn-ghost" title="Nouvel espace">+</button>
       </div>
 
       <nav class="nav">
@@ -31,6 +36,7 @@
       <div class="sidebar-footer">
         <div class="mini-row" style="display:flex;gap:6px">
           <button id="btn-cmd-palette" class="btn btn-sm btn-ghost" style="flex:1" data-i18n="sidebar.cmd">Commandes (Ctrl+K)</button>
+          <button id="btn-theme-toggle" class="btn btn-sm btn-ghost lang-toggle" title="Thème clair / sombre">☀</button>
           <button id="btn-lang-toggle" class="btn btn-sm btn-ghost lang-toggle" title="Français / English">FR | en</button>
         </div>
         <label class="switch-inline small muted" style="margin:8px 0">
@@ -61,6 +67,7 @@
           </div>
           <div class="header-actions">
             <button id="btn-mode-max" class="btn btn-primary" data-i18n="dash.modeMax">Mode IA Max</button>
+            <button id="btn-quickbar" class="btn btn-ghost" data-i18n="dash.quickbar" title="Alt+Espace">Mini-barre</button>
             <button id="btn-mode-standby" class="btn btn-ghost" data-i18n="dash.modeStandby" title="Ctrl+Shift+O">Mode Veille</button>
             <button id="btn-mode-game" class="btn btn-warn" data-i18n="dash.modeGame">Mode Jeu (Libérer VRAM)</button>
             <button id="btn-mode-desk" class="btn btn-ghost" data-i18n="dash.modeDesk">Mode Bureau</button>
@@ -183,6 +190,21 @@
             </div>
           </div>
         </div>
+
+        <div class="card" id="actions-card">
+          <div class="settings-row" style="margin-bottom:8px">
+            <h3 class="card-title" style="margin:0" data-i18n="actions.title">Actions locales encadrées</h3>
+            <span class="badge info" data-i18n="actions.badge">Validation 1 clic</span>
+          </div>
+          <div class="quick-apps">
+            <button class="btn btn-sm btn-primary" id="btn-act-reminder" data-i18n="actions.reminder">Rappel / minuteur</button>
+            <button class="btn btn-sm btn-ghost" id="btn-act-calendar" data-i18n="actions.calendar">Agenda du jour (.ics)</button>
+            <button class="btn btn-sm btn-ghost" id="btn-act-folder" data-i18n="actions.folder">Résumer un dossier</button>
+            <button class="btn btn-sm btn-ghost" id="btn-act-draft" data-i18n="actions.draft">Préparer un brouillon</button>
+          </div>
+          <div id="actions-output" class="muted small mt8" style="white-space:pre-wrap"></div>
+          <div id="actions-reminders-list" class="knowledge-list mt8"></div>
+        </div>
         <div class="card expert-only" id="local-security-badge">
           <div class="settings-row">
             <span><strong>Confidentialité locale :</strong> tous les services écoutent sur <code>127.0.0.1</code> uniquement (aucun port exposé au Wi-Fi/Internet).</span>
@@ -236,7 +258,7 @@
         <header class="page-header">
           <div>
             <h1 data-i18n="voice.title">Voix &amp; Style de l'agent</h1>
-            <p class="muted" data-i18n="voice.subtitle">Choisissez parmi 5 voix françaises Piper 100 % libres (0 jeton HF, 0 Mo VRAM) et définissez la personnalité synchronisée sur Chat IA, Orvion Sense et Hermes Telegram.</p>
+            <p class="muted" data-i18n="voice.subtitle">Choisissez parmi 5 voix Piper (GPLv3) et 3 voix Kokoro-ONNX ultra-naturelles (Apache-2.0, CPU) synchronisées partout.</p>
           </div>
           <div class="header-actions">
             <button id="btn-save-voice-style" class="btn btn-primary" data-i18n="voice.applyAll">Appliquer partout</button>
@@ -425,6 +447,18 @@
               <button id="btn-rag-video" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragVideo">Analyser vidéo</button>
               <button id="btn-rag-clear" class="btn btn-danger btn-sm" data-i18n="knowledge.ragClear">Vider index</button>
             </div>
+            <div class="form-row mt8" style="align-items:center">
+              <label class="switch-inline small">
+                <input type="checkbox" id="chk-rag-embeddings" />
+                <span data-i18n="knowledge.ragHybrid">RAG hybride (Ollama embeddings)</span>
+              </label>
+              <select id="sel-rag-model" class="select select-xs">
+                <option value="nomic-embed-text">nomic-embed-text</option>
+                <option value="bge-m3">bge-m3</option>
+                <option value="mxbai-embed-large">mxbai-embed-large</option>
+              </select>
+              <button id="btn-rag-reindex" class="btn btn-ghost btn-sm" data-i18n="knowledge.ragReindex">Calculer embeddings</button>
+            </div>
             <div id="rag-docs-list" class="knowledge-list mt8"></div>
             <div class="form-row mt8">
               <input type="text" id="rag-search-input" class="input" placeholder="Tester une recherche dans vos documents…" data-i18n-placeholder="knowledge.ragSearchPlaceholder" />
@@ -608,7 +642,7 @@
   <!-- ONBOARDING / DISCLAIMER MODAL -->
   <div id="wizard-modal" class="modal hidden">
     <div class="modal-card">
-      <h2 id="wizard-title">Bienvenue dans Orvion v2.5</h2>
+      <h2 id="wizard-title">Bienvenue dans Orvion v2.6</h2>
       <div id="wizard-body"></div>
       <div class="modal-actions">
         <button id="wizard-cancel" class="btn btn-ghost">Fermer</button>
@@ -647,6 +681,18 @@
       <div class="modal-actions">
         <button id="confirm-cancel" class="btn btn-ghost">Annuler</button>
         <button id="confirm-ok" class="btn btn-primary">Confirmer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="input-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="input-modal-title">Saisie</h2>
+      <p id="input-modal-desc" class="muted small"></p>
+      <div id="input-modal-fields" class="mt8"></div>
+      <div class="modal-actions">
+        <button id="input-modal-cancel" class="btn btn-ghost">Annuler</button>
+        <button id="input-modal-ok" class="btn btn-primary">Valider</button>
       </div>
     </div>
   </div>

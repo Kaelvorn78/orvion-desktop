@@ -37,10 +37,19 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v2\.5/);
+    await expect(page).toHaveTitle(/Orvion v2\.6/);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
+    await expect(page.locator('#btn-quickbar')).toBeVisible();
     await expect(page.locator('#btn-mode-standby')).toBeVisible();
+    await expect(page.locator('#actions-card')).toBeVisible();
+    await expect(page.locator('#workspace-select')).toBeVisible();
     await expect(page.locator('#global-status')).toContainText('/ 4', { timeout: 15000 });
+
+    // Bascule thème sombre -> clair -> sombre
+    await page.click('#btn-theme-toggle');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.click('#btn-theme-toggle');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
     // Bascule FR -> EN -> FR
     await page.click('#btn-lang-toggle');
@@ -59,6 +68,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#btn-chat-screen')).toBeVisible();
     await page.click('.nav-btn[data-tab="knowledge"]');
     await expect(page.locator('#btn-rag-video')).toBeVisible();
+    await expect(page.locator('#chk-rag-embeddings')).toBeVisible();
     await page.fill('#memory-input', 'Test E2E : réponse courte.');
     await page.click('#btn-memory-add');
     await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');

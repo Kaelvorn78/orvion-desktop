@@ -181,6 +181,7 @@ async function refreshStatus(force = false) {
     if (window.orvionI18n && st.config && st.config.language) {
       window.orvionI18n.setLang(st.config.language);
     }
+    applyTheme((uiCfg && uiCfg.theme) || 'dark');
 
     if (st.config && !document.getElementById('custom-url').value) {
       document.getElementById('custom-url').value = st.config.endpointUrl || '';
@@ -694,6 +695,19 @@ document.getElementById('btn-lang-toggle').addEventListener('click', async () =>
   window.orvionI18n.setLang(next);
   currentConfig = await window.iaLocale.saveConfig({ language: next });
 });
+function applyTheme(theme) {
+  const mode = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', mode);
+  const btn = document.getElementById('btn-theme-toggle');
+  if (btn) btn.textContent = mode === 'light' ? '☾' : '☀';
+}
+document.getElementById('btn-theme-toggle').addEventListener('click', async () => {
+  const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  const next = cur === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  currentConfig = await window.iaLocale.saveConfig({ ui: { theme: next } });
+});
+document.getElementById('btn-quickbar').addEventListener('click', () => window.iaLocale.openQuickBar());
 document.getElementById('toggle-check-updates').addEventListener('change', async (e) => {
   await window.iaLocale.saveConfig({ ui: { checkUpdates: e.target.checked } });
   showToast(e.target.checked ? 'Vérification des mises à jour activée (opt-in).' : 'Vérification des mises à jour désactivée.');
@@ -825,9 +839,15 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     const srcWrap = document.createElement('div');
     srcWrap.className = 'rag-sources';
     res.ragSources.forEach((docName) => {
-      const b = document.createElement('span');
-      b.className = 'badge info';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'badge info rag-src-btn';
+      b.title = 'Ouvrir le fichier source';
       b.textContent = `Doc : ${docName}`;
+      b.addEventListener('click', async () => {
+        const or = await window.iaLocale.ragOpenSource(docName);
+        if (!or.ok) showToast(or.error || 'Ouverture impossible.');
+      });
       srcWrap.appendChild(b);
     });
     prev.appendChild(srcWrap);
@@ -1029,10 +1049,13 @@ function renderVoicesGrid() {
     const tLic = document.createElement('span');
     tLic.className = 'badge';
     tLic.textContent = v.license;
+    const tEng = document.createElement('span');
+    tEng.className = v.engine === 'kokoro' ? 'engine-badge' : 'badge';
+    tEng.textContent = v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
     const t2 = document.createElement('span');
     t2.className = `badge ${v.installed ? 'ok' : 'warn'}`;
     t2.textContent = v.installed ? 'Installée' : `${v.sizeMb} Mo`;
-    tags.append(t1, tLic, t2);
+    tags.append(tEng, t1, tLic, t2);
     top.append(nm, tags);
 
     const desc = document.createElement('div');
@@ -1477,7 +1500,12 @@ function renderMemoryList(mem) {
 
 function renderRagDocs(summary) {
   const badge = document.getElementById('rag-summary-badge');
-  badge.textContent = `${summary.docCount || 0} doc · ${summary.chunkCount || 0} fragments`;
+  const embTag = summary.embeddedChunks ? ` · ${summary.embeddedChunks} emb` : '';
+  badge.textContent = `${summary.docCount || 0} doc · ${summary.chunkCount || 0} fragments${embTag}`;
+  const chkEmb = document.getElementById('chk-rag-embeddings');
+  const selMod = document.getElementById('sel-rag-model');
+  if (chkEmb && typeof summary.embeddingsEnabled === 'boolean') chkEmb.checked = summary.embeddingsEnabled;
+  if (selMod && summary.embeddingModel) selMod.value = summary.embeddingModel;
   const box = document.getElementById('rag-docs-list');
   box.textContent = '';
   const docs = (summary && summary.docs) || [];
@@ -1498,6 +1526,16 @@ function renderRagDocs(summary) {
     meta.className = 'muted small';
     meta.textContent = `${doc.chunkCount} fragment(s) · ${Math.max(1, Math.round((doc.size || 0) / 1024))} Ko`;
     left.append(nm, meta);
+    const acts = document.createElement('div');
+    acts.style.display = 'flex';
+    acts.style.gap = '4px';
+    const openBtn = document.createElement('button');
+    openBtn.className = 'btn btn-sm btn-ghost';
+    openBtn.textContent = 'Ouvrir';
+    openBtn.addEventListener('click', async () => {
+      const or = await window.iaLocale.ragOpenSource(doc.id);
+      if (!or.ok) showToast(or.error || 'Ouverture impossible.');
+    });
     const del = document.createElement('button');
     del.className = 'btn btn-sm btn-ghost';
     del.textContent = '×';
@@ -1505,7 +1543,8 @@ function renderRagDocs(summary) {
       const r = await window.iaLocale.ragRemoveDoc(doc.id);
       renderRagDocs(r.summary);
     });
-    row.append(left, del);
+    acts.append(openBtn, del);
+    row.append(left, acts);
     box.appendChild(row);
   }
 }
@@ -1597,7 +1636,14 @@ document.getElementById('btn-rag-search').addEventListener('click', async () => 
     ex.className = 'muted small';
     ex.textContent = h.excerpt.slice(0, 220);
     wrap.append(title, ex);
-    item.appendChild(wrap);
+    const openBtn = document.createElement('button');
+    openBtn.className = 'btn btn-sm btn-ghost';
+    openBtn.textContent = 'Ouvrir';
+    openBtn.addEventListener('click', async () => {
+      const or = await window.iaLocale.ragOpenSource(h.docId || h.docName);
+      if (!or.ok) showToast(or.error || 'Ouverture impossible.');
+    });
+    item.append(wrap, openBtn);
     box.appendChild(item);
   }
 });
@@ -1616,7 +1662,214 @@ ragDrop.addEventListener('drop', async (e) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Reusable sandbox-safe Input Modal + Workspaces + Hybrid RAG + Local Actions
+// ---------------------------------------------------------------------------
+function askForm(title, desc, fields) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('input-modal');
+    document.getElementById('input-modal-title').textContent = title;
+    document.getElementById('input-modal-desc').textContent = desc || '';
+    const container = document.getElementById('input-modal-fields');
+    container.textContent = '';
+    const inputs = {};
+    for (const f of fields) {
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      const lbl = document.createElement('label');
+      lbl.textContent = f.label;
+      let ctrl;
+      if (f.type === 'textarea') {
+        ctrl = document.createElement('textarea');
+        ctrl.rows = 4;
+      } else {
+        ctrl = document.createElement('input');
+        ctrl.type = f.type || 'text';
+      }
+      ctrl.className = 'input';
+      ctrl.placeholder = f.placeholder || '';
+      ctrl.value = f.value || '';
+      inputs[f.id] = ctrl;
+      wrap.append(lbl, ctrl);
+      container.appendChild(wrap);
+    }
+    const okBtn = document.getElementById('input-modal-ok');
+    const cancelBtn = document.getElementById('input-modal-cancel');
+    const cleanup = (val) => {
+      modal.classList.add('hidden');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      resolve(val);
+    };
+    okBtn.onclick = () => {
+      const out = {};
+      for (const [k, el] of Object.entries(inputs)) out[k] = el.value;
+      cleanup(out);
+    };
+    cancelBtn.onclick = () => cleanup(null);
+    modal.classList.remove('hidden');
+    const first = Object.values(inputs)[0];
+    if (first) first.focus();
+  });
+}
+
+async function refreshWorkspaces() {
+  const data = await window.iaLocale.workspacesList();
+  const sel = document.getElementById('workspace-select');
+  if (!sel || !data) return;
+  sel.textContent = '';
+  for (const ws of data.workspaces || []) {
+    const opt = document.createElement('option');
+    opt.value = ws.id;
+    opt.textContent = `${ws.icon || '📁'} ${ws.name}`;
+    sel.appendChild(opt);
+  }
+  if (data.active && data.active.id) sel.value = data.active.id;
+}
+
+document.getElementById('workspace-select').addEventListener('change', async (e) => {
+  const res = await window.iaLocale.workspacesSwitch(e.target.value);
+  if (res && res.ok) {
+    renderMemoryList(res.memory);
+    renderRagDocs(res.rag);
+    showToast(`Espace actif : ${res.active.icon || ''} ${res.active.name} (mémoire & RAG isolés).`);
+  }
+});
+document.getElementById('btn-workspace-add').addEventListener('click', async () => {
+  const vals = await askForm('Nouvel espace isolé', 'Chaque espace dispose de sa propre mémoire longue et de son propre index RAG.', [
+    { id: 'name', label: 'Nom de l’espace', placeholder: 'Ex. Client Alpha, Santé, Recherche…' },
+    { id: 'icon', label: 'Icône (optionnel)', value: '📁' },
+  ]);
+  if (!vals || !vals.name.trim()) return;
+  const res = await window.iaLocale.workspacesCreate(vals.name.trim(), vals.icon.trim() || '📁');
+  if (!res.ok) return showToast(res.error);
+  await refreshWorkspaces();
+  loadKnowledgeTab();
+  showToast(`Espace « ${res.active.name} » créé et activé.`);
+});
+
+async function saveRagOptions() {
+  const embeddingsEnabled = document.getElementById('chk-rag-embeddings').checked;
+  const embeddingModel = document.getElementById('sel-rag-model').value;
+  await window.iaLocale.ragSetOptions({ embeddingsEnabled, embeddingModel });
+  showToast(embeddingsEnabled ? `RAG hybride activé (${embeddingModel}).` : 'RAG BM25 seul activé.');
+}
+document.getElementById('chk-rag-embeddings').addEventListener('change', saveRagOptions);
+document.getElementById('sel-rag-model').addEventListener('change', saveRagOptions);
+document.getElementById('btn-rag-reindex').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-rag-reindex');
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Calcul…';
+  const r = await window.iaLocale.ragReindexEmbeddings();
+  btn.disabled = false;
+  btn.textContent = orig;
+  if (r && r.ok) {
+    renderRagDocs(r.summary);
+    showToast(`${r.updated} fragment(s) vectorisés avec ${r.model}.`);
+  } else {
+    showToast((r && r.error) || 'Calcul des embeddings impossible.');
+  }
+});
+
+async function refreshRemindersUi() {
+  const box = document.getElementById('actions-reminders-list');
+  if (!box) return;
+  const items = await window.iaLocale.actionsRemindersList();
+  box.textContent = '';
+  for (const r of items || []) {
+    const row = document.createElement('div');
+    row.className = 'knowledge-item';
+    const left = document.createElement('div');
+    const dt = new Date(r.dueAt);
+    left.textContent = `⏰ ${r.text} — ${dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+    const del = document.createElement('button');
+    del.className = 'btn btn-sm btn-ghost';
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      await window.iaLocale.actionsReminderCancel(r.id);
+      refreshRemindersUi();
+    });
+    row.append(left, del);
+    box.appendChild(row);
+  }
+}
+
+document.getElementById('btn-act-reminder').addEventListener('click', async () => {
+  const vals = await askForm('Nouveau rappel / minuteur local', 'Notification Windows locale à l’échéance.', [
+    { id: 'text', label: 'Message', placeholder: 'Ex. Vérifier le four / Rappeler Alice' },
+    { id: 'minutes', label: 'Dans combien de minutes ?', type: 'number', value: '10' },
+  ]);
+  if (!vals || !vals.text.trim()) return;
+  const r = await window.iaLocale.actionsReminderAdd({ text: vals.text.trim(), delayMinutes: Number(vals.minutes) || 10 });
+  if (r && r.ok) {
+    showToast(`Rappel programmé : ${r.item.text}`);
+    refreshRemindersUi();
+  } else showToast((r && r.error) || 'Impossible de créer le rappel.');
+});
+
+document.getElementById('btn-act-calendar').addEventListener('click', async () => {
+  const out = document.getElementById('actions-output');
+  out.textContent = 'Lecture des calendriers .ics…';
+  const r = await window.iaLocale.actionsCalendarToday();
+  if (!r || !r.configuredCount) {
+    out.textContent = 'Aucun calendrier .ics configuré (onglet Telegram & Calendriers).';
+    return;
+  }
+  if (!r.events || !r.events.length) {
+    out.textContent = `Aucun rendez-vous prévu sur 48 h.${r.warnings && r.warnings.length ? ` (${r.warnings.join(', ')})` : ''}`;
+    return;
+  }
+  out.textContent = r.events
+    .slice(0, 6)
+    .map((e) => {
+      const hh = e.allDay ? 'Journée' : new Date(e.start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      return `• [${e.calendar}] ${hh} — ${e.summary}${e.location ? ` (${e.location})` : ''}`;
+    })
+    .join('\n');
+});
+
+document.getElementById('btn-act-folder').addEventListener('click', async () => {
+  const out = document.getElementById('actions-output');
+  out.textContent = 'Analyse sécurisée en lecture seule…';
+  const r = await window.iaLocale.actionsSummarizeFolder();
+  if (r && r.canceled) { out.textContent = ''; return; }
+  if (r && r.ok) {
+    out.textContent = `Synthèse de « ${r.folderName} » (${r.fileCount} fichiers) :\n${r.summary}`;
+  } else {
+    out.textContent = (r && r.error) || 'Erreur lors du résumé.';
+  }
+});
+
+document.getElementById('btn-act-draft').addEventListener('click', async () => {
+  const vals = await askForm('Préparer un brouillon Markdown', 'Aucune écriture disque avant votre validation explicite.', [
+    { id: 'title', label: 'Titre', placeholder: 'Ex. Compte-rendu réunion' },
+    { id: 'content', label: 'Contenu', type: 'textarea', placeholder: 'Écrivez votre brouillon…' },
+  ]);
+  if (!vals || !vals.title.trim() || !vals.content.trim()) return;
+  const preview = await window.iaLocale.actionsPrepareDraft({ title: vals.title, content: vals.content, confirmed: false });
+  if (preview && preview.needsConfirmation) {
+    const ok = await askConfirm(
+      'Confirmer la création du brouillon',
+      `Enregistrer « ${preview.filename} » dans votre dossier local Orvion\\drafts ?`
+    );
+    if (!ok) return;
+    const saved = await window.iaLocale.actionsPrepareDraft({ title: vals.title, content: vals.content, confirmed: true });
+    if (saved && saved.ok) {
+      document.getElementById('actions-output').textContent = `Brouillon enregistré : ${saved.filename}`;
+      showToast(`Brouillon « ${saved.filename} » enregistré.`);
+    }
+  }
+});
+
+window.iaLocale.onReminderDue((r) => {
+  showToast(`⏰ Rappel : ${r.text}`);
+  refreshRemindersUi();
+});
+
 newChat();
+refreshWorkspaces();
+refreshRemindersUi();
 refreshStatus(true).then(() => {
   if (currentConfig && currentConfig.ui && currentConfig.ui.checkUpdates && !currentConfig.ui.offlineStrict) {
     checkForUpdatesUi(false);
