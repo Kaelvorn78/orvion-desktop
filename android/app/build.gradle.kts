@@ -65,13 +65,28 @@ android {
     namespace = "io.github.kaelvorn78.orvion.mobile"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
+    ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "io.github.kaelvorn78.orvion.mobile.npuvoice.deploy"
+        applicationId = "io.github.kaelvorn78.orvion.mobile.npuvoice.ggufengine"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30005
-        versionName = "3.0.0-model-deployment-preview"
+        versionCode = 30006
+        versionName = "3.0.0-gguf-engine-preview"
         ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_static"
+                providers.gradleProperty("orvionLlamaSource").orNull?.let {
+                    arguments += "-DFETCHCONTENT_SOURCE_DIR_LLAMA=${file(it).canonicalPath}"
+                }
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
