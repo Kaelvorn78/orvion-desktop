@@ -261,8 +261,8 @@
                 <div class="card service-card">
                   <div class="service-top">
                     <div>
-                      <div class="service-name">Strata (LLM hybride)</div>
-                      <div class="service-endpoint">127.0.0.1:8080/v1</div>
+                      <div class="service-name" id="primary-engine-name">Strata (LLM hybride)</div>
+                      <div class="service-endpoint" id="primary-engine-endpoint">127.0.0.1:8080/v1</div>
                     </div>
                     <span class="badge" id="badge-strata">—</span>
                   </div>
@@ -419,6 +419,29 @@
         </header>
 
         <div class="card hw-banner" id="hw-banner">Analyse matérielle en cours…</div>
+
+        <div class="card hidden" id="mlx-card">
+          <h3 class="card-title">MLX natif · Apple Silicon</h3>
+          <p>Choisissez la priorité : Orvion classe les modèles compatibles selon la mémoire unifiée, le stockage et le type d’usage. Aucun abonnement ni API payante.</p>
+          <div class="form-row">
+            <label for="mlx-goal">Priorité</label>
+            <select id="mlx-goal" class="select">
+              <option value="balanced">Équilibre qualité / réactivité</option>
+              <option value="speed">Réactivité</option>
+              <option value="quality">Qualité / raisonnement</option>
+              <option value="code">Programmation</option>
+            </select>
+          </div>
+          <p class="muted small">Estimations matérielles, pas de promesse de vitesse. Profil texte uniquement.
+            Ne chargez pas deux gros modèles MLX/Ollama ensemble. Les modèles déjà téléchargés via Ollama restent disponibles.</p>
+          <p id="mlx-status" class="muted" aria-live="polite">Vérification…</p>
+          <div class="service-actions">
+            <button type="button" class="btn btn-ghost" id="btn-local-benchmark">Mesurer le moteur actif</button>
+            <button type="button" class="btn btn-ghost" id="btn-mlx-stop" disabled>Arrêter MLX</button>
+            <button type="button" class="btn btn-danger hidden" id="btn-mlx-cancel">Annuler l’installation</button>
+          </div>
+          <p class="muted small" id="mlx-progress" aria-live="polite"></p>
+        </div>
 
         <div class="filter-row">
           <label class="muted">Filtrer :</label>

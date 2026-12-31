@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('iaLocale', {
   ollamaPull: (tag) => ipcRenderer.invoke('ollama-pull', tag),
   ollamaRemove: (tag) => ipcRenderer.invoke('ollama-remove', tag),
   installOllama: () => ipcRenderer.invoke('install-ollama'),
+  localBenchmark: () => ipcRenderer.invoke('local-benchmark'),
+  mlxSetup: id => ipcRenderer.invoke('mlx-setup',id),
+  mlxCancel: () => ipcRenderer.invoke('mlx-cancel'),
+  mlxActivate: id => ipcRenderer.invoke('mlx-activate',id),
+  mlxStop: () => ipcRenderer.invoke('mlx-stop'),
+  onMlxProgress: cb => ipcRenderer.on('mlx-progress', (_e,data)=>cb(data)),
+
   onPullProgress: (cb) => ipcRenderer.on('pull-progress', (_e, data) => cb(data)),
 
   startAll: () => ipcRenderer.invoke('start-all'),

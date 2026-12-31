@@ -23,3 +23,26 @@ Données : ~/Library/Application Support/Orvion, venv Sense persistant. Le profi
 npm run build:mac
 ```
 Le workflow CI génère un DMG de préversion, sans publication GitHub Release. Une signature ad hoc ne vaut pas une notarisation Apple ; pour la diffusion, prévoir Developer ID et notarisation. Ne désactivez pas Gatekeeper. Valider sur le M3 Max : ouverture du bundle, connexion Ollama, chat, mémoire/RAG, puis Sense (micro/caméra), fermeture/réouverture et mémoire.
+
+## MLX natif : choix adaptatif du modèle
+Orvion conserve ses moteurs et son catalogue : Windows reste inchangé, Ollama (y compris les modèles déjà au format MLX) reste utilisable, et le Mac Apple Silicon peut sélectionner **MLX-LM 0.32.2** avec GPU Metal. Les recommandations ne prétendent pas démontrer qu'un moteur est toujours plus rapide : le débit dépend du modèle, de la quantification, du contexte et de la puce.
+
+Dans **Modèles & Matériel**, choisissez une priorité : équilibre, réactivité, qualité ou programmation. Le budget utilise la mémoire unifiée (pas une VRAM dédiée) et réserve le maximum de 6 Gio ou 25 % au système ; les poids, une réserve spécifique au modèle et le disque libre sont vérifiés avant installation et démarrage. Le classement est une heuristique explicite, pas un résultat de benchmark inventé.
+
+| Mémoire unifiée | Exemple de profil équilibré |
+|---|---|
+| 8 Gio | Qwen3 1.7B Q4, commandes simples |
+| 16 Gio | Qwen3.5 9B Q4 |
+| 24 Gio | Qwen3.5 9B ou Mistral Small 24B selon priorité et marge |
+| 32/36 Gio | Qwen3.6 35B-A3B Q4, MoE, 20 Gio de poids environ |
+| 48/64 Gio | Qwen3.6 35B-A3B ou alternative dense, selon priorité |
+| 96/128 Gio | Qwen3.5 122B-A10B Q4 si qualité prioritaire et marge suffisante |
+
+Le catalogue contient aussi Qwen2.5 Coder 7B/14B, Gemma 4 26B-A4B et Qwen3.6 27B. Les révisions Hugging Face sont explicitement épinglées ; seules les configurations, tokenizers et poids safetensors sont téléchargés. Modèles standard, mode texte dans cette préversion (pas de promesse de vision ou de tool calling natif). Les tailles sont arrondies en Gio, et les poids d'Ollama ne sont pas convertis ni dupliqués automatiquement.
+
+1. Installer uv sur le Mac si absent (voir https://docs.astral.sh/uv/getting-started/installation/). Le bouton du catalogue crée un environnement Python 3.12 ARM64 sous `~/Library/Application Support/Orvion/mlx` et télécharge uniquement le modèle sélectionné. Pas de téléchargement au lancement, ni en mode Hors-Ligne strict.
+2. Cliquer **Activer MLX & adapter**. Orvion lance un serveur MLX-LM local `127.0.0.1:11435/v1`, teste une génération courte, puis sélectionne ce moteur pour le chat et met à jour le point d'accès Sense. MLX-LM ne fournit pas un serveur sécurisé pour publication : ne jamais exposer ce port sur le réseau. Le serveur Orvion est limité au modèle local sélectionné, pas de code distant, ni adaptateurs/draft externes ; contexte initial 4K sur 8 Gio, 8K au-delà, sortie limitée à 2048 tokens, traitement unitaire, prefill par blocs de 512, cache borné.
+3. Sur 36 Gio, ne pas charger deux gros modèles. Si un modèle Ollama est déjà chargé, le décharger volontairement (par exemple `ollama stop qwen-mac:latest`) avant MLX ; Orvion ne termine pas le serveur Ollama externe. Revenir à Ollama depuis le catalogue arrête MLX. Chaque modèle peut être téléchargé séparément et conservé sur disque.
+4. Cliquez **Mesurer le moteur actif** pour mesurer le délai au premier texte, le temps total et le nombre de tokens/s effectifs d'après l'usage API sur un prompt commun. Arrêtez MLX avant de faire la même mesure sur Ollama. Ne comparez pas simultanément deux gros modèles dans l'Arena sur 36 Gio. Si l'API ne renvoie pas les tokens exacts, le débit est affiché comme indisponible.
+
+Sources : https://github.com/ml-explore/mlx-lm et https://registry.ollama.com/blog/mlx ; poids et révisions détaillés dans `src/core/mlx_catalog.js`. Ollama peut lui-même utiliser MLX ; seule une mesure sur le M3 Max peut départager les deux chemins. Vérifier sur le Mac réel : installation, lancement, chat français, benchmark séquentiel, passage MLX → Ollama, arrêt/libération mémoire. Ces tests matériels ne sont pas remplacés par les tests unitaires ou la CI.

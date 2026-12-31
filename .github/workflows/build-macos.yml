@@ -1,7 +1,5 @@
 name: CI & Build macOS ARM64 (preview)
 on:
-  push:
-    branches: ['feature/macos-arm64']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -34,6 +32,8 @@ jobs:
           find src scripts tests -name '*.js' -print0 | xargs -0 -n1 node --check
           python -m compileall -q modules/orvion-sense/orvion_sense
           bash -n modules/orvion-sense/scripts/setup.sh
+          node -e 'process.stdout.write(require("./src/core/mlx").SERVER_GUARD)' > /tmp/orvion_mlx_guard.py
+          python -m py_compile /tmp/orvion_mlx_guard.py
       - name: Core tests and Mac platform tests
         run: |
           npm run test:core

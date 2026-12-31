@@ -168,7 +168,14 @@ async function refreshStatus(force = false) {
     const setupBtn = document.getElementById('btn-setup-sense');
     if (setupBtn) setupBtn.classList.toggle('hidden', Boolean(sense.ready || !sense.installed));
 
-    const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
+    if (st.platform === 'darwin') {
+      document.getElementById('primary-engine-name').textContent = 'MLX natif (Apple Silicon)';
+      document.getElementById('primary-engine-endpoint').textContent = '127.0.0.1:11435/v1';
+      setBadge('badge-strata', Boolean(st.mlx?.up));
+      document.getElementById('detail-strata').textContent = st.mlx?.detail || (st.mlx?.ready ? 'MLX prêt' : 'Installer dans Modèles & Matériel');
+    }
+    renderMlxStatus(st.mlx, st.config);
+    const upCount = [st.platform === 'darwin' ? st.mlx?.up : st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
     document.getElementById('global-status').textContent = `${upCount} / 4 services actifs`;
     const svcBadge = document.getElementById('dash-cat-services-badge');
     if (svcBadge) {
@@ -275,6 +282,60 @@ async function refreshStatus(force = false) {
 }
 
 // ---------------------------------------------------------------------------
+// MLX uses the same local chat API as the other engines, but owns its
+// dedicated model, Python environment and process. No network install at launch.
+let mlxUiBusy = false;
+function renderMlxStatus(state, cfg) {
+  const card = document.getElementById('mlx-card');
+  if (!card) return;
+  card.classList.toggle('hidden', !state?.supported);
+  if (!state?.supported) return;
+  document.getElementById('mlx-goal').value = cfg?.mlxGoal || 'balanced';
+  document.getElementById('mlx-status').textContent = state.up
+    ? 'Actif · ' + (cfg?.engine === 'mlx' ? 'moteur sélectionné' : 'serveur prêt')
+    : state.detail || ((state.installedIds || []).length ? 'Modèles MLX installés : '+state.installedIds.length : 'Sélectionnez un modèle compatible dans le catalogue.');
+  document.getElementById('btn-mlx-stop').disabled = !(state.up || state.starting);
+  document.getElementById('btn-mlx-cancel').classList.toggle('hidden', !state.installing && !mlxUiBusy);
+}
+document.getElementById('mlx-goal').addEventListener('change', async e => {
+  currentConfig = await window.iaLocale.saveConfig({mlxGoal:e.target.value});
+  await loadCatalog(true);
+});
+async function installOrActivateMlx(m, button) {
+  if (mlxUiBusy) return;
+  if (!m.isInstalled && !(await askConfirm('Installer '+m.name, 'Télécharger ce modèle (~'+m.diskGB+' Gio) et MLX dans un environnement Orvion isolé ? Aucun abonnement requis.'))) return;
+  mlxUiBusy = true; button.disabled = true;
+  try {
+    let result;
+    if (!m.isInstalled) {
+      document.getElementById('btn-mlx-cancel').classList.remove('hidden');
+      result = await window.iaLocale.mlxSetup(m.id);
+    } else {
+      document.getElementById('mlx-progress').textContent = 'Chargement et test local du modèle…';
+      result = await window.iaLocale.mlxActivate(m.id);
+    }
+    showToast(result.ok ? result.message : result.error);
+    document.getElementById('mlx-progress').textContent = result.ok ? result.message : result.error;
+  } finally { mlxUiBusy = false; await refreshStatus(true); await loadCatalog(true); }
+}
+document.getElementById('btn-mlx-cancel').addEventListener('click', ()=>window.iaLocale.mlxCancel());
+document.getElementById('btn-local-benchmark').addEventListener('click', async e => {
+  const button=e.currentTarget, line=document.getElementById('mlx-progress');
+  button.disabled=true; line.textContent='Mesure locale : même prompt, un moteur à la fois…';
+  try {
+    const r=await window.iaLocale.localBenchmark();
+    if(!r.ok){line.textContent=r.error;return;}
+    const v=r.result;
+    line.textContent=r.engine.toUpperCase()+' · premier texte '+v.ttftMs+' ms · total '+v.elapsedMs+' ms · '+(v.tokensPerSecond===null?'débit non communiqué par le serveur':v.tokensPerSecond+' tokens/s effectifs (usage API)');
+  } finally {button.disabled=false;}
+});
+document.getElementById('btn-mlx-stop').addEventListener('click', async () => {
+  const result = await window.iaLocale.mlxStop();
+  showToast(result.ok ? result.message : result.error);
+  await refreshStatus(true);
+});
+window.iaLocale.onMlxProgress(d => { document.getElementById('mlx-progress').textContent = d.line || ''; });
+
 // Hardware & Adaptive LLM Catalog
 // ---------------------------------------------------------------------------
 async function loadCatalog(force = false) {
@@ -282,6 +343,7 @@ async function loadCatalog(force = false) {
   banner.textContent = 'Analyse matérielle et vérification des moteurs…';
   lastCatalog = await window.iaLocale.getHardwareCatalog(force);
   const { hw, installedEngines, ollamaModels } = lastCatalog;
+  renderMlxStatus(lastCatalog.mlx, currentConfig);
 
   banner.textContent = '';
   const left = document.createElement('div');
@@ -302,7 +364,7 @@ async function loadCatalog(force = false) {
     return sp;
   };
   right.append(
-    mkChip('Strata', installedEngines.strata),
+    hw.unifiedMemory ? mkChip('MLX', Boolean(lastCatalog.mlx?.installedIds?.length)) : mkChip('Strata', installedEngines.strata),
     mkChip(`Ollama (${ollamaModels.length})`, installedEngines.ollama),
     mkChip('Hermes', installedEngines.hermes),
     mkChip('Orvion Sense', installedEngines.orvionSense)
@@ -376,9 +438,10 @@ function renderCatalogCards() {
 
     const applyBtn = document.createElement('button');
     applyBtn.className = 'btn btn-sm btn-primary';
-    applyBtn.textContent = m.isInstalled ? 'Activer & adapter' : 'Appliquer ce profil';
+    applyBtn.textContent = m.engine==='mlx' ? (m.isInstalled ? 'Activer MLX & adapter' : 'Installer MLX + modèle') : (m.isInstalled ? 'Activer & adapter' : 'Appliquer ce profil');
     applyBtn.disabled = m.fit === 'incompatible';
     applyBtn.addEventListener('click', async () => {
+      if (m.engine==='mlx') return installOrActivateMlx(m,applyBtn);
       if (m.uncensored && !(await askConfirm(
         'Modèle non censuré',
         `Vous activez « ${m.name} », dont les garde-fous de refus sont réduits. Gardez un usage légal et vérifiez les réponses importantes.`

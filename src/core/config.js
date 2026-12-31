@@ -123,10 +123,12 @@ function getDefaultConfig(customPaths = null) {
     onboardingDone: false,
     profile: 'full', // 'chat' | 'telegram' | 'full'
     language: 'fr',
-    engine: p.platform === 'darwin' ? 'ollama' : 'strata', // 'strata' | 'ollama' | 'lmstudio' | 'custom'
+    engine: p.platform === 'darwin' ? 'ollama' : 'strata', // 'strata' | 'ollama' | 'mlx' | 'lmstudio' | 'custom'
     strataPreset: 'Qwen4-NonCensure',
     endpointUrl: p.platform === 'darwin' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:8080/v1',
     activeModel: '',
+    mlxProfileId: '',
+    mlxGoal: 'balanced',
     customApiKeyRef: '',
     adaptive: {
       context: p.platform === 'darwin' ? '8k' : '64k',

@@ -35,3 +35,70 @@ test('M3 Max 36 GiB is classified as unified memory, not 36 GiB of VRAM', () => 
   assert.ok(recs.filter(m=>m.engine==='strata').every(m=>m.fit==='incompatible'));
   assert.ok(recs.every(m=>m.recommendedParams.context==='8k'));
 });
+
+const { MLX_PROFILES,chooseMlxProfile,getMlxProfile } = require('../src/core/mlx_catalog');
+const { supportsMlx,mlxServerArgs,MLX_VERSION,getMlxPaths,isMlxReady,SERVER_GUARD }=require('../src/core/mlx');
+const { measureInference }=require('../src/core/benchmark');
+const http=require('node:http');
+const machine=(ram,free=100)=>({platform:'darwin',arch:'arm64',totalRamGB:ram,disk:{freeGB:free},gpu:null});
+
+test('native MLX recommendations vary with memory, disk, objective and existing models',()=>{
+  assert.equal(chooseMlxProfile(machine(8)).id,'mlx-qwen3-1.7b');
+  assert.equal(chooseMlxProfile(machine(16)).id,'mlx-qwen35-9b');
+  assert.equal(chooseMlxProfile(machine(36)).id,'mlx-qwen36-35b');
+  assert.equal(chooseMlxProfile(machine(36),[],'speed').id,'mlx-qwen3-1.7b');
+  assert.equal(chooseMlxProfile(machine(128),[],'quality').id,'mlx-qwen35-122b');
+  assert.notEqual(chooseMlxProfile(machine(36,8)).id,'mlx-qwen36-35b');
+  assert.equal(chooseMlxProfile(machine(36,2),['mlx-qwen36-35b']).id,'mlx-qwen36-35b');
+  assert.equal(chooseMlxProfile({...machine(36),arch:'x64'}),null);
+  const recs=getRecommendations(machine(36), {mlxGoal:'balanced',ollamaModels:['qwen-mac:latest'],ollamaDetails:{'qwen-mac:latest':{sizeGB:21.5,format:'mlx'}}});
+  assert.equal(recs[0].id,'mlx-qwen36-35b');
+  assert.equal(recs.find(m=>m.pullTag==='qwen-mac:latest').fit,'good');
+  assert.ok(recs.some(m=>m.id==='mlx-qwen35-122b'&&m.fit==='incompatible'));
+  assert.ok(!getRecommendations({platform:'win32',arch:'x64',totalRamGB:36,disk:{freeGB:100},gpu:null}).some(m=>m.engine==='mlx'));
+  assert.equal(MLX_PROFILES.length,new Set(MLX_PROFILES.map(p=>p.id)).size);
+  assert.ok(MLX_PROFILES.every(p=>/^[a-f0-9]{40}$/.test(p.revision)));
+});
+
+test('MLX environment is isolated, model readiness requires pinned marker and all shards',()=>{
+  assert.equal(supportsMlx('darwin','arm64',8),true);
+  assert.equal(supportsMlx('linux','arm64',128),false);
+  assert.equal(supportsMlx('darwin','x64',128),false);
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'orvion-mlx-'));
+  try {
+    const model=getMlxProfile('mlx-qwen36-35b');
+    const p=getMlxPaths(temp,model.id);
+    assert.notEqual(p.model,getMlxPaths(temp,'mlx-qwen35-4b').model);
+    fs.mkdirSync(path.dirname(p.python),{recursive:true});fs.writeFileSync(p.python,'test',{mode:0o700});
+    fs.mkdirSync(p.model,{recursive:true});
+    const marker={model:model.repo,revision:model.revision,version:MLX_VERSION};
+    fs.writeFileSync(p.marker,JSON.stringify(marker));
+    for (const f of ['config.json','tokenizer.json','tokenizer_config.json'])fs.writeFileSync(path.join(p.model,f),'{}');
+    fs.writeFileSync(path.join(p.model,'model.safetensors.index.json'),JSON.stringify({weight_map:{x:'model-1.safetensors',y:'model-2.safetensors'}}));
+    fs.writeFileSync(path.join(p.model,'model-1.safetensors'),'data');
+    assert.equal(isMlxReady(p,model),false);
+    fs.writeFileSync(path.join(p.model,'model-2.safetensors'),'data');
+    assert.equal(isMlxReady(p,model),true);
+    fs.writeFileSync(p.marker,JSON.stringify({...marker,revision:'wrong'}));
+    assert.equal(isMlxReady(p,model),false);
+    const args=mlxServerArgs(p.model);
+    assert.equal(args[args.indexOf('--host')+1],'127.0.0.1');
+    assert.equal(args[args.indexOf('--port')+1],'11435');
+    assert.equal(args[args.indexOf('--decode-concurrency')+1],'1');
+    assert.equal(args.includes('--trust-remote-code'),false);
+    assert.equal(args[1],SERVER_GUARD);
+  } finally { fs.rmSync(temp,{recursive:true,force:true}); }
+});
+
+test('benchmark reports API token usage, not number of streaming chunks',async()=>{
+  const server=http.createServer((req,res)=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.write('data: {"choices":[{"delta":{"content":"Un texte"}}]}\n\n');
+    res.end('data: {"choices":[],"usage":{"completion_tokens":17}}\n\ndata: [DONE]\n\n');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const b=await measureInference('http://127.0.0.1:'+server.address().port+'/v1','mock');
+    assert.equal(b.tokens,17);assert.ok(b.tokensPerSecond>0);assert.ok(b.ttftMs>=0);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

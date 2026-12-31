@@ -133,6 +133,10 @@ const { downloadStrataPack } = require('./core/strata_dl');
 const PATHS = getDefaultPaths();
 const IS_MAC = process.platform === 'darwin';
 const { venvPython, macExecutable } = require('./core/platform');
+const { MlxEngine, MLX_ENDPOINT } = require('./core/mlx');
+const mlxEngine = new MlxEngine(PATHS.orvionDataDir);
+const { measureInference } = require('./core/benchmark');
+let benchmarking = false;
 let macOllamaChild = null;
 let macSenseChild = null;
 function launchOllama() {
@@ -170,6 +174,7 @@ const desiredServices = new Set();
 const watchdogState = {
   strata: { misses: 0, restarts: 0, nextRetryAt: 0 },
   ollama: { misses: 0, restarts: 0, nextRetryAt: 0 },
+  mlx: { misses: 0, restarts: 0, nextRetryAt: 0 },
   hermes: { misses: 0, restarts: 0, nextRetryAt: 0 },
   orvionSense: { misses: 0, restarts: 0, nextRetryAt: 0 },
 };
@@ -357,7 +362,7 @@ function getSensePaths() {
 }
 
 function getActiveLlmService() {
-  if (IS_MAC) return config && config.engine === 'ollama' ? 'ollama' : null;
+  if (IS_MAC) return config && ['ollama','mlx'].includes(config.engine) ? config.engine : null;
   return config && config.engine === 'ollama' ? 'ollama' : 'strata';
 }
 
@@ -618,6 +623,7 @@ function readLastSpeed() {
 }
 
 function getEngineEndpoint(cfg) {
+  if (cfg.engine === 'mlx') return mlxEngine.status().up ? MLX_ENDPOINT : 'http://127.0.0.1:0/v1';
   if (cfg.endpointUrl && cfg.endpointUrl.trim()) return cfg.endpointUrl.trim().replace(/\/+$/, '');
   const p = cfg.ports || {};
   if (cfg.engine === 'ollama') return `http://127.0.0.1:${p.ollama || 11434}/v1`;
@@ -632,7 +638,7 @@ async function getOllamaModels(force = false) {
     const port = (config.ports || {}).ollama || 11434;
     const tags = await fetchJson(`http://127.0.0.1:${port}/api/tags`, 2000);
     const models = tags.ok && Array.isArray(tags.data?.models) ? tags.data.models.map(m => m.name).filter(Boolean) : [];
-    ollamaModelsCache = { ts: now, value: models };
+    ollamaModelsCache = { ts: now, value: models, details: tags.ok ? Object.fromEntries((tags.data?.models || []).map(m=>[m.name,{sizeGB:Number(m.size||0)/1024**3,format:String(m.details?.format||'')}])) : {} };
     return models;
   }
   if (!fs.existsSync(PATHS.ollamaCmd)) {
@@ -782,6 +788,8 @@ async function applyOperationalMode(mode) {
     // Libère immédiatement la VRAM (LLM et Orvion Sense arrêtés)
     desiredServices.delete('strata');
     desiredServices.delete('ollama');
+    desiredServices.delete('mlx');
+    if (IS_MAC) await mlxEngine.stopAndWait();
     desiredServices.delete('orvionSense');
     const senseStop = await stopOrvionSense();
     if (fs.existsSync(PATHS.strataCmd)) {
@@ -799,7 +807,10 @@ async function applyOperationalMode(mode) {
     if (llm) desiredServices.add(llm);
     if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
     await stopOrvionSense();
-    if (llm === 'ollama') {
+    if (llm === 'mlx') {
+      const result = await mlxEngine.start(config.mlxProfileId,p.ollama);
+      if (!result.ok) return result;
+    } else if (llm === 'ollama') {
       if (fs.existsSync(PATHS.ollamaCmd) && !(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500)).ok) {
         launchOllama();
       }
@@ -830,6 +841,9 @@ function startWatchdogLoop() {
       }],
       ['ollama', async () => (await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 2000)).ok, () => {
         if (fs.existsSync(PATHS.ollamaCmd)) launchOllama();
+      }],
+      ['mlx', async () => mlxEngine.status().up || mlxEngine.status().starting, () => {
+        if (IS_MAC && config.engine === 'mlx') mlxEngine.start(config.mlxProfileId,p.ollama);
       }],
       ['hermes', async () => (await getHermesStatus(true)).up, () => {
         if (fs.existsSync(PATHS.hermesCmd)) spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -968,7 +982,11 @@ async function startAllServices() {
   const llm = getActiveLlmService();
   const started = [];
 
-  if (llm === 'ollama') {
+  if (llm === 'mlx') {
+    const result = await mlxEngine.start(config.mlxProfileId,p.ollama);
+    if (!result.ok) return result;
+    started.push('MLX');
+  } else if (llm === 'ollama') {
     if (fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && (await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok)) {
       if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
         launchOllama();
@@ -1011,6 +1029,7 @@ async function startAllServices() {
 }
 
 async function stopAllServices() {
+  if (IS_MAC) await mlxEngine.stopAndWait();
   const p = config.ports || {};
   const senseStop = await stopOrvionSense();
   if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) {
@@ -1134,13 +1153,15 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     : null;
 
   const senseUp = orvionSense.ok && Boolean(orvionSense.data && orvionSense.data.ok);
-  const upCount = [strata.ok, ollama.ok, hermes.up, senseUp].filter(Boolean).length;
+  const mlx = mlxEngine.status();
+  const upCount = [IS_MAC ? mlx.up : strata.ok, ollama.ok, hermes.up, senseUp].filter(Boolean).length;
   updateTray(upCount, 4);
 
   const sp = getSensePaths();
   return {
     timestamp: new Date().toLocaleTimeString('fr-FR'),
     platform: process.platform,
+    mlx,
     strata: {
       up: strata.ok,
       modelId: strataModelId,
@@ -1178,10 +1199,12 @@ ipcMain.handle('get-status', async (_e, force = false) => {
 ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
   const [hw, ollamaModels] = await Promise.all([getHardwareSpec(force), getOllamaModels(force)]);
   const strataPackInstalled = detectStrataPackInstalled();
-  const recommendations = getRecommendations(hw, { ollamaModels, strataPackInstalled });
+  const mlx = mlxEngine.status();
+  const recommendations = getRecommendations(hw, { ollamaModels, strataPackInstalled, mlxModels:mlx.installedIds, mlxGoal:config.mlxGoal, ollamaDetails:ollamaModelsCache.details });
   const sp = getSensePaths();
   return {
     hw,
+    mlx,
     installedEngines: {
       strata: fs.existsSync(PATHS.strataCmd),
       ollama: fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && ollamaModels.length > 0),
@@ -1194,8 +1217,58 @@ ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
   };
 });
 
+// The install is explicit and never runs in offline-strict mode or on Windows.
+ipcMain.handle('local-benchmark', async () => {
+  if (!IS_MAC || !['mlx','ollama'].includes(config.engine)) return {ok:false,error:'Sélectionnez MLX ou Ollama sur Mac.'};
+  if (benchmarking || activeChatAbort) return {ok:false,error:'Une inférence est déjà en cours.'};
+  if (config.engine==='mlx' && !mlxEngine.status().up) return {ok:false,error:'Activez d’abord MLX.'};
+  if (config.engine==='ollama' && mlxEngine.status().up) return {ok:false,error:'Arrêtez MLX avant de mesurer Ollama.'};
+  if (!config.activeModel) return {ok:false,error:'Sélectionnez un modèle.'};
+  benchmarking=true;
+  try {
+    const baseUrl=config.engine==='mlx'?MLX_ENDPOINT:'http://127.0.0.1:'+Number(config.ports?.ollama||11434)+'/v1';
+    const result=await measureInference(baseUrl,config.activeModel);
+    return {ok:true,engine:config.engine,result};
+  } catch(err) { return {ok:false,error:err.message}; }
+  finally { benchmarking=false; }
+});
+ipcMain.handle('mlx-setup', async (_e,id) => {
+  if (config.ui?.offlineStrict) return {ok:false,error:'Mode hors-ligne strict actif : installation réseau interdite.'};
+  return mlxEngine.setup(id,line => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mlx-progress', {line: redactSecrets(line)});
+  });
+});
+ipcMain.handle('mlx-cancel', () => { mlxEngine.cancelSetup(); return {ok:true}; });
+ipcMain.handle('mlx-activate', async (_e,id) => {
+  if (benchmarking) return {ok:false,error:'Attendez la fin du benchmark.'};
+  if (!IS_MAC) return {ok:false,error:'MLX nécessite Apple Silicon.'};
+  const result = await mlxEngine.start(id,config.ports?.ollama);
+  if (!result.ok) return result;
+  config.engine = 'mlx';
+  config.mlxProfileId = id;
+  config.endpointUrl = MLX_ENDPOINT;
+  config.activeModel = fs.realpathSync(mlxEngine.paths.model);
+  config.adaptive = {...config.adaptive,context: (await getHardwareSpec(false)).totalRamGB<=8?'4k':'8k',kv:'fp16',vision:'cpu',asrDevice:'cpu'};
+  desiredServices.delete('ollama'); desiredServices.delete('strata'); desiredServices.add('mlx');
+  saveConfig(userDataDir(),config);
+  await syncOrvionSenseConfig({llm_base_url:MLX_ENDPOINT,llm_model:config.activeModel,asr_device:'cpu'});
+  return result;
+});
+ipcMain.handle('mlx-stop', async () => {
+  desiredServices.delete('mlx');
+  const stopped = await mlxEngine.stopAndWait();
+  return stopped ? {ok:true,message:'MLX arrêté. Sélectionnez Ollama dans le catalogue si souhaité.'}
+    : {ok:false,error:'Arrêt MLX encore en cours.'};
+});
+
 ipcMain.handle('apply-model-selection', async (_e, modelInfo) => {
+  if (benchmarking) return {ok:false,error:'Attendez la fin du benchmark.'};
+  if (IS_MAC && config.engine === 'mlx' && modelInfo.engine !== 'mlx') {
+    desiredServices.delete('mlx');
+    if (!(await mlxEngine.stopAndWait())) return {ok:false,error:'Attendez l’arrêt de MLX avant de changer de moteur.'};
+  }
   if (IS_MAC && modelInfo.engine === 'strata') return { ok: false, error: 'Strata Windows non porté.' };
+  if (!['ollama','strata','custom'].includes(modelInfo.engine)) return {ok:false,error:'Moteur non pris en charge.'};
   const hw = await getHardwareSpec(false);
   const adapted = modelInfo.recommendedParams || config.adaptive;
   const p = config.ports || {};
@@ -3399,10 +3472,12 @@ ipcMain.handle('chat-stream-abort', () => {
 });
 
 ipcMain.handle('chat-stream-start', async (_e, payload) => {
+  if (benchmarking) return {ok:false,error:'Benchmark local en cours.'};
   if (activeChatAbort) activeChatAbort.abort();
   const controller = new AbortController();
   activeChatAbort = controller;
 
+  if (config.engine === 'mlx' && !mlxEngine.status().up) { activeChatAbort = null; return {ok:false,error:'Activez MLX dans Modèles & Matériel, ou choisissez Ollama.'}; }
   const baseUrl = getEngineEndpoint(config);
   const send = (ch, data) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ch, data);
@@ -3429,6 +3504,10 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
   }
   const userMessages = (payload.messages || []).filter((m) => m && m.role !== 'system').map((m) => ({ ...m }));
 
+  if (config.engine === 'mlx' && userMessages.some(m => Array.isArray(m.content) && m.content.some(p=>p?.type === 'image_url'))) {
+    activeChatAbort = null;
+    return {ok:false,error:'Cette préversion MLX est textuelle. Sélectionnez un moteur multimodal pour les images.'};
+  }
   let ragSources = [];
   if (payload.useRag !== false && userMessages.length) {
     const lastIdx = userMessages.length - 1;
@@ -3471,7 +3550,8 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
     stream: true,
     stream_options: { include_usage: true },
   };
-  if (effort !== 'auto') body.reasoning_effort = effort === 'off' ? 'none' : effort;
+  if (config.engine === 'mlx') body.chat_template_kwargs = {enable_thinking: !['off'].includes(effort)};
+  else if (effort !== 'auto') body.reasoning_effort = effort === 'off' ? 'none' : effort;
 
   const startMs = Date.now();
   let fullText = '';
@@ -3579,6 +3659,9 @@ function migrateLegacyUserData() {
 app.whenReady().then(() => {
   migrateLegacyUserData();
   config = loadConfig(userDataDir(), PATHS);
+  if (!IS_MAC && config.engine === 'mlx') {
+    config.engine = 'strata'; config.endpointUrl = 'http://127.0.0.1:8080/v1'; config.activeModel = '';
+  }
   if (IS_MAC && config.engine === 'strata') {
     config.engine = 'ollama';
     config.endpointUrl = 'http://127.0.0.1:11434/v1';
@@ -3593,6 +3676,10 @@ app.whenReady().then(() => {
   try { writeActiveWorkspacePointer(PATHS.orvionDataDir, ws, wsPaths); } catch { /* ignore */ }
   createTray();
   createWindow();
+  if (IS_MAC && config.engine === 'mlx') {
+    desiredServices.add('mlx');
+    mlxEngine.start(config.mlxProfileId,config.ports?.ollama).then(r=>{if (!r.ok) mlxEngine.detail = r.error;});
+  }
   startWatchdogLoop();
   try {
     globalShortcut.register('CommandOrControl+Shift+O', () => {
@@ -4214,6 +4301,7 @@ app.on('will-quit', () => {
   if (reminderTimer) clearInterval(reminderTimer);
   try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
   if (IS_MAC) {
+    mlxEngine.cancelSetup(); mlxEngine.stop();
     // Only children started in this Orvion session; never terminate external Ollama.
     for (const child of [macSenseChild, macOllamaChild]) { try { if (child && child.exitCode === null) child.kill('SIGTERM'); } catch { /* ignore */ } }
   }
