@@ -67,11 +67,11 @@ android {
     buildToolsVersion = "35.0.0"
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "io.github.kaelvorn78.orvion.mobile.npuvoice.ggufengine"
+        applicationId = "io.github.kaelvorn78.orvion.mobile.localassistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30006
-        versionName = "3.0.0-gguf-engine-preview"
+        versionCode = 30007
+        versionName = "3.0.0-local-assistant-preview"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake {

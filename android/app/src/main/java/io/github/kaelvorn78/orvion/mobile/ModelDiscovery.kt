@@ -73,7 +73,7 @@ internal class ModelDiscovery(private val context:Context) {
                     val flags=if(c.isNull(4))0 else c.getInt(4)
                     if(mime==Document.MIME_TYPE_DIR)directories.add(doc)
                     else if(flags and Document.FLAG_VIRTUAL_DOCUMENT == 0 &&
-                        DeploymentPolicy.candidates(name,size).isNotEmpty()){
+                        DeploymentPolicy.isCandidate(name,size)){
                         val uri=DocumentsContract.buildDocumentUriUsingTree(tree,doc)
                         found.add(FoundModel(uri.toString(),name,size,tree.toString()))
                     }
@@ -100,7 +100,7 @@ internal class ModelDiscovery(private val context:Context) {
                     if(!c.moveToFirst())null else {
                         val name=c.getString(0)?:return@use null
                         val size=if(c.isNull(1))null else c.getLong(1)
-                        if(DeploymentPolicy.candidates(name,size).isEmpty())null else FoundModel(uri.toString(),name,size,"")
+                        if(!DeploymentPolicy.isCandidate(name,size))null else FoundModel(uri.toString(),name,size,"")
                     }
                 }
             }.getOrNull()
