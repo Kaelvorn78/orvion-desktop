@@ -132,3 +132,21 @@ test('Mac audio control is strictly allowlisted and tested without changing syst
   assert.equal(called[0].file,'/usr/bin/osascript');
   assert.equal((await macosControlAction('volume_up',{platform:'win32',runner})).ok,false);
 });
+
+test('natural local diagnostic intent is independent of audio mode and excludes remote devices',()=>{
+  const {isLocalDiagnosticIntent,formatDiagnostic}=require('../src/core/system_diagnostic');
+  for(const q of ["Donne-moi l’état de mon Mac","Donne-moi l'état de mon PC","Quel est l'état de santé de mon ordinateur ?","Combien de RAM libre ?","Affiche la charge CPU","Diagnostic système"]){
+    assert.equal(isLocalDiagnosticIntent(q),true,q);
+  }
+  for(const q of ["Donne-moi l’état de mon Synology","État de mon PC distant","Comment vérifier la RAM de mon PC ?","Explique le fonctionnement du GPU","Écris un script diagnostic de mon ordinateur","Ne donne pas l'état de mon PC"]){
+    assert.equal(isLocalDiagnosticIntent(q),false,q);
+  }
+  const msg=formatDiagnostic({metrics:{logicalCores:14,totalRamGB:36,freeRamGB:7.2,disk:{freeGB:320,totalGB:1000},gpu:null},
+    cpuPct:23,cpuModel:'Apple M3 Max',platform:'darwin',arch:'arm64',battery:{pct:80,charging:true},services:{Ollama:true,MLX:false}});
+  assert.match(msg,/Apple M3 Max/);
+  assert.match(msg,/23 %/);
+  assert.match(msg,/36 Gio/);
+  assert.match(msg,/320 Gio libres/);
+  assert.match(msg,/température et VRAM dédiée non mesurées/);
+  assert.match(msg,/Ollama : actif/);
+});

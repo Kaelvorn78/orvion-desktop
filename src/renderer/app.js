@@ -1221,7 +1221,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
       return;
     }
   }
-  if (document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
+  if (!dirRes?.localDiagnostic && document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
     const cmdRes = await window.iaLocale.chatAudioCommand(userText, false);
     if (cmdRes && cmdRes.matched) {
       if (cmdRes.action === 'screen_vision') {
@@ -1342,8 +1342,9 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   }
   currentChat.messages.push({ role: 'assistant', content: finalTxt });
   activeStreamEl = null;
-  document.getElementById('chat-meta').textContent = res.aborted
-    ? 'Génération interrompue.'
+  document.getElementById('chat-meta').textContent = res.localDiagnostic
+    ? 'Diagnostic local • mesures réelles'
+    : res.aborted ? 'Génération interrompue.'
     : `${res.tokens} tokens en ${res.elapsedSec} s (${res.tokPerSec || '—'} tok/s)`;
 
   const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });

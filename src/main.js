@@ -138,6 +138,7 @@ const mlxEngine = new MlxEngine(PATHS.orvionDataDir);
 const { measureInference } = require('./core/benchmark');
 const { findMacFrenchVoice, synthesizeMacVoice } = require('./core/macos_voice');
 const { macosControlAction } = require('./core/macos_control');
+const { isLocalDiagnosticIntent, collectDiagnostic } = require('./core/system_diagnostic');
 let benchmarking = false;
 let macOllamaChild = null;
 let macSenseChild = null;
@@ -1114,6 +1115,19 @@ ipcMain.handle('save-config', async (_e, patch) => {
   }
   return config;
 });
+
+async function localDiagnosticReport() {
+  const p=config?.ports || {};
+  const [ollama,sense,strata]=await Promise.all([
+    fetchOk('http://127.0.0.1:'+(p.ollama||11434)+'/api/tags',1500),
+    fetchJson('http://127.0.0.1:'+(p.orvionSense||8790)+'/health',1500),
+    IS_MAC ? Promise.resolve(null) : fetchOk('http://127.0.0.1:'+(p.strata||8080)+'/v1/models',1500),
+  ]);
+  const services={Ollama:ollama.ok,'Orvion Sense':Boolean(sense.ok&&sense.data?.service==='orvion-sense')};
+  if(IS_MAC)services.MLX=mlxEngine.status().up;
+  else if(strata)services.Strata=strata.ok;
+  return collectDiagnostic({dataDir:PATHS.orvionDataDir,services});
+}
 
 ipcMain.handle('get-system-metrics', async () => {
   const now = Date.now();
@@ -2554,6 +2568,10 @@ ipcMain.handle('quickbar-abort', () => {
   return { ok: true };
 });
 ipcMain.handle('quickbar-ask', async (_e, promptText) => {
+  if(isLocalDiagnosticIntent(promptText)) {
+    try{return {ok:true,reply:await localDiagnosticReport(),model:'Orvion · diagnostic local'};}
+    catch(err){return {ok:false,error:'Mesure locale indisponible : '+err.message};}
+  }
   if (quickBarAbort) quickBarAbort.abort();
   const controller = new AbortController();
   quickBarAbort = controller;
@@ -3141,6 +3159,10 @@ ipcMain.handle('capture-primary-screen', async () => {
 });
 
 ipcMain.handle('windows-control-action', async (_e, action, arg = '', confirmed = false) => {
+  if(action==='pc_status') {
+    try {const reply=await localDiagnosticReport();return {ok:true,executed:true,message:reply,spoken_reply:reply};}
+    catch(err){return {ok:false,error:err.message};}
+  }
   if (action === 'standby_on') return openStandbyWindow();
   if (action === 'standby_off') return closeStandbyWindow();
   if (action === 'minority_on') return openMinorityWindow();
@@ -3288,6 +3310,10 @@ ipcMain.handle('sense-wake-check', async (_e, audioBase64, mimeType = 'audio/web
 });
 
 ipcMain.handle('chat-audio-command', async (_e, text, confirmed = false) => {
+  if(isLocalDiagnosticIntent(text)) {
+    try{return {ok:true,matched:true,action:'pc_status',message:await localDiagnosticReport()};}
+    catch(err){return {ok:false,matched:true,action:'pc_status',message:err.message};}
+  }
   const parsed = parseAudioControlCommand(text);
   if (!parsed) {
     const matchedRoutine = matchRoutineByVoice(text, loadRoutines(userDataDir()));
@@ -3473,8 +3499,9 @@ ipcMain.handle('save-chat', (_e, chat) => upsertChat(userDataDir(), chat));
 ipcMain.handle('delete-chat', (_e, id) => deleteChat(userDataDir(), id));
 
 ipcMain.handle('chat-parse-directive', (_e, text, agentMode) => ({
-  directive: parseChatAgentDirective(text, Boolean(agentMode)),
-  faceIntent: isFaceIdentifyIntent(text),
+  localDiagnostic: isLocalDiagnosticIntent(text),
+  directive: isLocalDiagnosticIntent(text) ? null : parseChatAgentDirective(text, Boolean(agentMode)),
+  faceIntent: isLocalDiagnosticIntent(text) ? false : isFaceIdentifyIntent(text),
   confirmIntent: parseConfirmationReply(text),
 }));
 
@@ -3488,6 +3515,12 @@ ipcMain.handle('chat-stream-abort', () => {
 });
 
 ipcMain.handle('chat-stream-start', async (_e, payload) => {
+  const latest = (payload.messages || []).filter(m=>m?.role==='user').at(-1)?.content;
+  const question=typeof latest==='string'?latest:Array.isArray(latest)?latest.filter(p=>p?.type==='text').map(p=>p.text).join(' '):'';
+  if(isLocalDiagnosticIntent(question)) {
+    try {const reply=await localDiagnosticReport();return {ok:true,reply,model:'Orvion · diagnostic local',localDiagnostic:true,ragSources:[],tokens:0};}
+    catch(err){return {ok:false,error:'Mesure locale indisponible : '+err.message};}
+  }
   if (benchmarking) return {ok:false,error:'Benchmark local en cours.'};
   if (activeChatAbort) activeChatAbort.abort();
   const controller = new AbortController();
@@ -3515,6 +3548,7 @@ ipcMain.handle('chat-stream-start', async (_e, payload) => {
   const basePrompt = payload.oralMode ? buildSenseSystemPrompt(config.style) : buildSystemPrompt(config.style);
   const recognizedUser = String(payload.recognizedUser || '').replace(/[\r\n<>`]/g, '').trim().slice(0, 64);
   let sysPrompt = memCtx ? `${basePrompt}\n\n${memCtx}` : basePrompt;
+  sysPrompt += '\nTu fais partie de l’application Orvion. Le modèle ne voit pas directement les capteurs de la machine ; Orvion peut fournir ses mesures via un diagnostic local. N’invente jamais de mesures ni de type de serveur.';
   if (recognizedUser) {
     sysPrompt += `\n\nInterlocuteur actuellement reconnu devant la caméra : ${recognizedUser}. Tu peux t’adresser à cette personne par son prénom naturellement si pertinent.`;
   }

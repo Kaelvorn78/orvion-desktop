@@ -53,3 +53,6 @@ Le moteur vocal système français est disponible dans Voix & Style, sans poids 
 Le contrôle Windows, la dictée système et les gestes système ne sont pas automatiquement activés sur Mac ; leur portage natif et la validation avec permissions spécifiques restent une étape séparée.
 
 Le panneau Audio/vidéo utilise désormais les commandes locales macOS : volume +/- et muet, état du Mac et ouverture Edge. Les contrôles sont limités à une liste blanche, le pilotage par phrases est opt-in, les touches média et gestes système restent désactivés tant que leur portage n’est pas validé.
+
+### Diagnostic local dans le Chat IA
+Les demandes naturelles « Donne-moi l'état de mon Mac », « Quel est l'état de santé de mon ordinateur ? » ou « Combien de RAM libre ? » sont traitées directement par Orvion sans LLM, indépendamment du mode Agent ou du pilotage audio. Le rapport lit CPU, mémoire unifiée, stockage, batterie et services locaux, précise les télémétries indisponibles et ne prétend pas diagnostiquer la santé matérielle. Un NAS, un VPS ou un autre ordinateur ne sont jamais confondus avec le Mac local. Le bouton État Mac et la barre rapide utilisent les mêmes mesures.

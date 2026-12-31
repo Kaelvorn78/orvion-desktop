@@ -52,6 +52,19 @@ test('macOS ARM64 preview: existing Ollama, model catalogue and local chat', asy
     }));
     expect(chat.ok).toBe(true);
     expect(chat.reply).toBe('Bonjour Mac');
+    // Real diagnostic must bypass the LLM, even with agent mode requested.
+    const route = await page.evaluate(() => window.iaLocale.chatParseDirective("Donne-moi l’état de mon Mac", true));
+    expect(route.localDiagnostic).toBe(true);
+    expect(route.directive).toBeNull();
+    const diagnostic = await page.evaluate(() => window.iaLocale.chatStreamStart({
+      messages:[{role:'user',content:"Donne-moi l’état de mon Mac"}], useRag:false
+    }));
+    expect(diagnostic.ok).toBe(true);
+    expect(diagnostic.model).toBe('Orvion · diagnostic local');
+    expect(diagnostic.reply).toContain('Mémoire unifiée');
+    expect(diagnostic.reply).toContain('Mesures locales effectuées');
+    expect(diagnostic.reply).not.toContain('Bonjour Mac');
+
   } finally {
     if (app) await app.close();
     if (server.listening) await new Promise(resolve=>server.close(resolve));
