@@ -31,7 +31,9 @@ class GgufClient(private val context:Context) {
     fun ensureNoOutstanding(){
         check(!uncertain.get()&&active.get()==null){"Arrêt GGUF non confirmé ou inférence en cours : termine Orvion puis relance-le."}
     }
-    fun cancel(){active.get()?.stop()}
+    private val cancellation=AtomicBoolean(false)
+    fun prepare(){ensureNoOutstanding();cancellation.set(false)}
+    fun cancel(){cancellation.set(true);active.get()?.stop()}
     private fun resources():DeviceResources{
         val am=context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi=ActivityManager.MemoryInfo();am.getMemoryInfo(mi)
@@ -63,6 +65,7 @@ class GgufClient(private val context:Context) {
     fun infer(file:File,sha256:String,history:List<Turn>,contextTokens:Int=2048,maxTokens:Int=384):Reply{
         check(Looper.myLooper()!=Looper.getMainLooper()){"GGUF doit tourner hors UI."}
         ensureNoOutstanding()
+        check(!cancellation.get()){"Inférence GGUF annulée."}
         require(available(context)){"Moteur GGUF natif absent."}
         require(GgufPolicy.validSha(sha256)&&GgufPolicy.validRequest(history,contextTokens,maxTokens)){"Requête GGUF invalide ou trop longue."}
         val dir=File(context.filesDir,"gguf").canonicalFile
@@ -71,7 +74,9 @@ class GgufClient(private val context:Context) {
         val started=SystemClock.elapsedRealtime()
         val run=Run()
         check(active.compareAndSet(null,run)){"GGUF déjà occupé."}
+        if(cancellation.get())run.stop()
         try{
+            run.check()
             ParcelFileDescriptor.open(expected,ParcelFileDescriptor.MODE_READ_ONLY).use{pfd->
                 val bytes=pfd.statSize
                 GgufPolicy.fit(bytes,contextTokens,resources())?.let{error(it)}
