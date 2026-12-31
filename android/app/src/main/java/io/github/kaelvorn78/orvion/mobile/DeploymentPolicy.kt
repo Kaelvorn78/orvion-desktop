@@ -25,8 +25,10 @@ internal object DeploymentPolicy {
         if(!name.lowercase(Locale.ROOT).endsWith(".litertlm")||size==null||size<=0)return emptyList()
         return catalog.filter{it.bytes==size}
     }
+    fun isGguf(name:String,size:Long?)=name.lowercase(Locale.ROOT).endsWith(".gguf")&&size!=null&&GgufCatalogPolicy.validSize(size)
+    fun isCandidate(name:String,size:Long?)=candidates(name,size).isNotEmpty()||isGguf(name,size)
     fun cacheEligible(entry:FoundModel,grantedRoots:Set<String>)=
-        entry.root in grantedRoots && candidates(entry.name,entry.size).isNotEmpty()
+        entry.root in grantedRoots && isCandidate(entry.name,entry.size)
     fun unique(entries:List<FoundModel>)=entries.distinctBy{it.uri}.take(MAX_RESULTS)
     fun downloadUri(p:ModelProfile):URI {
         require(p.repo.matches(Regex("[A-Za-z0-9._-]+")) && p.revision.matches(Regex("[a-f0-9]{40}")) &&

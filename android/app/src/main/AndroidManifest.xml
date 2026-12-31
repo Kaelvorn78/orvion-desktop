@@ -5,7 +5,7 @@
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
-    <application android:theme="@style/OrvionTheme" android:label="Orvion Déploiement" android:icon="@drawable/ic_orvion" android:allowBackup="false" android:usesCleartextTraffic="true">
+    <application android:theme="@style/OrvionTheme" android:label="Orvion Interface" android:icon="@drawable/ic_orvion" android:allowBackup="false" android:usesCleartextTraffic="true">
         <uses-native-library android:name="libvndksupport.so" android:required="false"/>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
