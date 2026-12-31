@@ -142,10 +142,12 @@ function renderBriefingSummary(cfg) {
   document.getElementById('briefing-location-summary').textContent = `Météo : ${city} · Gare : ${st}`;
 }
 
+let lastStatusPlatform='';
 async function refreshStatus(force = false) {
   try {
     const st = await window.iaLocale.getStatus(force);
     currentConfig = st.config;
+    lastStatusPlatform=st.platform;
 
     setBadge('badge-strata', st.strata.up);
     document.getElementById('detail-strata').textContent = st.strata.up
@@ -254,12 +256,30 @@ async function refreshStatus(force = false) {
     }
 
     if (st.platform === 'darwin') {
-      for (const selector of ['[data-svc="strata"]', '[data-svc="hermes"]', '#btn-open-strata-desktop', '#btn-dictation', '#btn-mode-minority', '#chat-voice-ctrl', '#chat-gestures', '#chat-gesture-target', '#chat-audio-ctrl', '#btn-rag-ocr-image', 'option[value="strata"]', 'option[value="both"]']) {
+      for (const selector of ['[data-svc="strata"]', '[data-svc="hermes"]', '#btn-open-strata-desktop', '#btn-dictation', '#btn-mode-minority', '#chat-gestures', '#chat-gesture-target', '#btn-chat-minority', '#btn-rag-ocr-image', 'option[value="strata"]', 'option[value="both"]']) {
         for (const node of document.querySelectorAll(selector)) {
           node.disabled = true;
           node.title = 'Disponible après adaptation native macOS';
           if (node.type === 'checkbox') node.checked = false;
         }
+      }
+      const audioLabel=document.getElementById('chat-audio-label');
+      if(audioLabel) audioLabel.textContent='Audio macOS :';
+      const gestureLabel=document.querySelector('[data-i18n="chat.gestures"]');
+      if(gestureLabel) gestureLabel.textContent='Gestes système (à porter)';
+      const gestureTarget=document.getElementById('chat-gesture-target');
+      if(gestureTarget) gestureTarget.classList.add('hidden');
+      for(const b of document.querySelectorAll('#chat-audio-ctrl [data-win-act^="media_"]')){
+        b.disabled=true;b.title='Touches multimédia système : portage macOS à venir';
+      }
+      const stateBtn=document.querySelector('[data-win-act="pc_status"]');
+      if(stateBtn) stateBtn.textContent='💻 État Mac';
+      const voiceCtrl=document.getElementById('chat-voice-ctrl');
+      if(voiceCtrl && !voiceCtrl.dataset.macInit){voiceCtrl.checked=false;voiceCtrl.dataset.macInit='1';}
+      const camSend=document.getElementById('chat-send-cam');
+      if(camSend){
+        camSend.disabled=st.config?.engine==='mlx';
+        if(camSend.disabled){camSend.checked=false;camSend.title='MLX-LM texte : choisissez un LLM multimodal pour joindre une image.';}
       }
       const mode = document.querySelector('option[value="both"]');
       if (mode && mode.parentElement.value === 'both') mode.parentElement.value = 'mic';
@@ -2517,6 +2537,7 @@ document.querySelectorAll('#chat-audio-ctrl [data-win-act]').forEach((btn) => {
 const voiceHelpBtn = document.getElementById('btn-chat-voice-help');
 if (voiceHelpBtn) {
   voiceHelpBtn.addEventListener('click', () => {
+    if(lastStatusPlatform==='darwin'){appendMessageBubble('assistant','**Commandes natives macOS** : Monte / baisse / coupe le son, ouvre Edge, état du Mac. Activez volontairement Pilotage audio pour utiliser les commandes écrites ou vocales. Gestes et touches média restent désactivés dans cette préversion.');return;}
     const helpMd = [
       '**Commandes vocales & écrites — PC, Windows & Edge**',
       '- **Système** : *« État du PC »*, *« Recherche Windows »*, *« Paramètres rapides »*, *« Notifications Windows »*, *« Capture d\'écran »*, *« Historique presse-papiers »*, *« Panneau émojis »*',
@@ -3111,10 +3132,10 @@ function renderVoicesGrid() {
     tLic.textContent = v.license;
     const tEng = document.createElement('span');
     tEng.className = v.engine === 'kokoro' ? 'engine-badge' : 'badge';
-    tEng.textContent = v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
+    tEng.textContent = v.engine === 'macos' ? 'macOS' : v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
     const t2 = document.createElement('span');
     t2.className = `badge ${v.installed ? 'ok' : 'warn'}`;
-    t2.textContent = v.installed ? 'Installée' : `${v.sizeMb} Mo`;
+    t2.textContent = v.installed ? 'Installée' : v.engine === 'macos' ? 'À installer dans macOS' : `${v.sizeMb} Mo`;
     tags.append(tEng, t1, tLic, t2);
     top.append(nm, tags);
 

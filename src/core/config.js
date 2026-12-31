@@ -21,6 +21,8 @@ function getDefaultPaths(platform = process.platform) {
     const appData = path.join(home, 'Library', 'Application Support');
     const data = macDataRoot(home);
     const sense = path.join(data, 'sense');
+    // Runtime packages are distinct from managed app data; never write into the app bundle.
+    const senseRuntime = process.env.ORVION_SENSE_RUNTIME_DIR || path.join(home, '.local', 'share', 'orvion', 'sense');
     const hermesHome = path.join(home, '.hermes');
     const unsupported = path.join(data, 'unsupported-windows');
     const dir = resolveOrvionSenseDir();
@@ -48,7 +50,7 @@ function getDefaultPaths(platform = process.platform) {
       orvionSenseDir: dir,
       orvionSenseStart: path.join(dir, 'scripts', 'setup.sh'),
       orvionSenseStop: path.join(dir, 'scripts', 'stop.ps1'),
-      orvionSenseDataDir: sense, orvionSenseVenvDir: path.join(sense, '.venv'),
+      orvionSenseDataDir: sense, orvionSenseVenvDir: path.join(senseRuntime, '.venv'),
       orvionSenseConfig: path.join(sense, 'config.toml'),
       orvionSenseModelsDir: path.join(sense, 'models'),
       orvionSenseLog: path.join(sense, 'logs', 'orvion-sense.log'),
@@ -153,7 +155,7 @@ function getDefaultConfig(customPaths = null) {
       lineId: '',
     },
     voice: {
-      activeVoice: 'fr_FR-siwis-medium',
+      activeVoice: p.platform === 'darwin' ? 'macos:fr-FR' : 'fr_FR-siwis-medium',
       lengthScale: 1.0,
       wakeWord: 'orvion',
       asrModel: 'small',

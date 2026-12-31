@@ -210,7 +210,7 @@ async function main() {
 
     // 11. Kokoro voices catalog + hybrid RAG cosine fusion + findDocumentPath
     assert.strictEqual(KOKORO_VOICES.length, 3);
-    assert.strictEqual(ALL_VOICES.length, 8);
+    assert.strictEqual(ALL_VOICES.length, process.platform === 'darwin' ? 9 : 8);
     assert.strictEqual(resolvePiperVoice('kokoro:ff_siwis').engine, 'kokoro');
     for (const v of KOKORO_VOICES) assert.strictEqual(v.license, 'Apache-2.0');
     assert.ok(cosineSimilarity([1, 0], [1, 0]) > 0.99);

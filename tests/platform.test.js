@@ -111,3 +111,24 @@ test('Mac installer uses a dedicated 512px icon without replacing Windows assets
   assert.equal(icon.readUInt32BE(16),512);
   assert.equal(icon.readUInt32BE(20),512);
 });
+
+test('Mac Sense separates Python runtime and user model data',()=>{
+  const paths=getDefaultPaths('darwin');
+  assert.ok(paths.orvionSenseVenvDir.endsWith(path.join('sense','.venv')));
+  assert.notEqual(path.dirname(paths.orvionSenseVenvDir),paths.orvionSenseDataDir);
+  const c=require('../src/core/config').getDefaultConfig(paths);
+  assert.equal(c.voice.activeVoice,'macos:fr-FR');
+});
+
+test('Mac audio control is strictly allowlisted and tested without changing system volume',async()=>{
+  const {macosControlAction}=require('../src/core/macos_control');
+  const called=[];
+  const runner=async (file,args)=>{called.push({file,args});return {stdout:'40\n'};};
+  assert.equal((await macosControlAction('volume_up',{platform:'darwin',dryRun:true,runner})).executed,false);
+  assert.equal(called.length,0);
+  assert.equal((await macosControlAction('shell_exec',{platform:'darwin',runner})).ok,false);
+  assert.equal(called.length,0);
+  assert.equal((await macosControlAction('volume_up',{platform:'darwin',runner})).spoken_reply,'Volume : 40 %');
+  assert.equal(called[0].file,'/usr/bin/osascript');
+  assert.equal((await macosControlAction('volume_up',{platform:'win32',runner})).ok,false);
+});

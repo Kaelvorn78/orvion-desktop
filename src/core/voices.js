@@ -106,7 +106,12 @@ const KOKORO_VOICES = [
   },
 ];
 
-const ALL_VOICES = [...PIPER_VOICES, ...KOKORO_VOICES];
+const MACOS_VOICES = process.platform === 'darwin' ? [{
+  id:'macos:fr-FR', voiceId:'macos:fr-FR', speakerId:null, engine:'macos', lang:'fr-fr',
+  name:'Voix française macOS', gender:'male', tag:'Native', license:'Système Apple (non redistribuée)',
+  sizeMb:0, desc:'Voix locale déjà installée dans macOS, sans téléchargement de modèle.',
+}] : [];
+const ALL_VOICES = [...MACOS_VOICES, ...PIPER_VOICES, ...KOKORO_VOICES];
 
 // Alias de compatibilité pour les modules/tests existants
 const FRENCH_VOICES = PIPER_VOICES;

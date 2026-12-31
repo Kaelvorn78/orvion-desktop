@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from .voices import ALL_VOICES
+from .macos_voice import synthesize as synthesize_macos
 
 
 def _pcm_float_to_wav_bytes(samples: Any, sample_rate: int) -> bytes:
@@ -110,7 +111,10 @@ class TtsEngine:
         t0 = time.perf_counter()
 
         with self._lock:
-            if spec.engine == "kokoro":
+            if spec.engine == "macos":
+                wav_bytes = synthesize_macos(clean, length_scale)
+                self._loaded_voice_id = voice_id
+            elif spec.engine == "kokoro":
                 kokoro = self._ensure_kokoro_loaded(voice_id)
                 speed = max(0.5, min(2.0, round(1.0 / max(0.5, min(2.0, float(length_scale))), 3)))
                 samples, sr = kokoro.create(

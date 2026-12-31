@@ -51,7 +51,7 @@ class SenseConfig:
     asr_hotwords: str = ""
     asr_vad_threshold: float = 0.42
     wake_word: str = "orvion"
-    tts_voice: str = "fr_FR-siwis-medium"
+    tts_voice: str = "macos:fr-FR" if sys.platform == "darwin" else "fr_FR-siwis-medium"
     tts_speaker_id: int | None = None
     tts_length_scale: float = 1.0
     motion_threshold: float = 0.045
@@ -122,7 +122,7 @@ def load_config(path: Path | None = None) -> SenseConfig:
     if not (1024 <= int(cfg.port) <= 65535):
         cfg.port = 8790
     cfg.port = int(cfg.port)
-    cfg.asr_device = "cuda" if cfg.asr_device == "cuda" else "cpu"
+    cfg.asr_device = "cuda" if sys.platform != "darwin" and cfg.asr_device == "cuda" else "cpu"
     cfg.asr_beam_size = max(1, min(5, int(cfg.asr_beam_size or 3)))
     cfg.asr_vad_threshold = max(0.15, min(0.85, float(cfg.asr_vad_threshold or 0.42)))
     cfg.llm_base_url = cfg.llm_base_url.rstrip("/")

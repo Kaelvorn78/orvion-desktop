@@ -258,6 +258,10 @@ def test_windows_voice_control_and_whitelist() -> None:
         assert len(r_list.json()["actions"]) >= 10
 
         r_ok = client.post("/api/control/execute", json={"action": "volume_up"})
+        if sys.platform == "darwin":
+            assert r_ok.status_code == 403
+            assert r_list.json()["enabled"] is False
+            return
         assert r_ok.status_code == 200
         assert r_ok.json()["executed"] is True
 
@@ -320,7 +324,7 @@ def test_kokoro_widgets_actions_and_workspace_pointer(tmp_path: Path) -> None:
         r_voices = client.get("/api/voices")
         assert r_voices.status_code == 200
         assert len(r_voices.json()["kokoro_voices"]) == 3
-        assert len(r_voices.json()["all_voices"]) == 7
+        assert len(r_voices.json()["all_voices"]) == (8 if sys.platform=="darwin" else 7)
 
         r_kokoro_tts = client.post("/api/tts", json={"text": "Test Kokoro", "voice": "kokoro:ff_siwis"})
         assert r_kokoro_tts.status_code == 409
@@ -726,3 +730,25 @@ def test_pc_windows_voice_control_and_power_guards() -> None:
     long_multiline = ("Ligne de dictée universelle Orvion. " * 14).strip() + "\nDeuxième ligne validée."
     assert len(long_multiline) > 500
     assert execute_action("type_text", arg=long_multiline, dry_run=True)["ok"] is True
+
+def test_macos_native_voice_and_silent_asr(tmp_path):
+    import pytest
+    if sys.platform != "darwin":
+        pytest.skip("voix système macOS")
+    import wave
+    from orvion_sense.macos_voice import find_french_voice, synthesize
+    from orvion_sense.asr import AsrEngine
+    voice = find_french_voice()
+    if voice is not None:
+        wav_bytes = synthesize("Bonjour, test local Orvion.", 1.0)
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+            assert wav.getnframes() > 0
+            assert wav.getframerate() == 22050
+    # ASR preprocesses silence without loading or downloading a Whisper model.
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 16000)
+    engine = AsrEngine("tiny","cpu","int8",tmp_path)
+    assert engine.transcribe_bytes(wav_buf.getvalue(), local_files_only=True)["text"] == ""
+    assert not engine.loaded

@@ -43,7 +43,7 @@ from .vision import (
     extract_video_keyframes_and_audio,
     prepare_vision_data_url,
 )
-from .voices import ALL_VOICES, FRENCH_PIPER_VOICES, KOKORO_VOICES, download_voice, list_voices_with_status
+from .voices import ALL_VOICES, FRENCH_PIPER_VOICES, KOKORO_VOICES, MACOS_VOICES, download_voice, list_voices_with_status
 from .windows_control import execute_action, execute_pointer_event, is_dry_run_env, list_actions, parse_voice_command
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
@@ -186,7 +186,7 @@ async def health() -> dict[str, Any]:
 @app.get("/api/status")
 async def status() -> dict[str, Any]:
     llm_state = await llm_client.probe(cfg)
-    voices = list_voices_with_status(Path(cfg.models_dir))
+    voices = list_voices_with_status(Path(cfg.models_dir), include_kokoro=True)
     return {
         "ok": True,
         "version": __version__,
@@ -260,11 +260,13 @@ async def api_knowledge_status() -> dict[str, Any]:
 async def get_voices() -> dict[str, Any]:
     piper_list = list_voices_with_status(Path(cfg.models_dir), include_kokoro=False)
     kokoro_list = [spec.to_status_dict(Path(cfg.models_dir)) for spec in KOKORO_VOICES.values()]
+    macos_list = [spec.to_status_dict(Path(cfg.models_dir)) for spec in MACOS_VOICES.values()]
     return {
         "active": cfg.tts_voice,
         "voices": piper_list,
         "kokoro_voices": kokoro_list,
-        "all_voices": piper_list + kokoro_list,
+        "macos_voices": macos_list,
+        "all_voices": piper_list + kokoro_list + macos_list,
     }
 
 
@@ -334,7 +336,7 @@ async def update_config(payload: ConfigUpdateRequest) -> dict[str, Any]:
         updates['windows_control_enabled'] = False
         updates['gestures_enabled'] = False
     if "asr_device" in updates:
-        updates["asr_device"] = "cuda" if updates["asr_device"] == "cuda" else "cpu"
+        updates["asr_device"] = "cuda" if sys.platform != "darwin" and updates["asr_device"] == "cuda" else "cpu"
     if "asr_model" in updates and updates["asr_model"] not in WHISPER_MODELS:
         raise HTTPException(status_code=400, detail=f"Modèle Whisper inconnu : {updates['asr_model']}")
     if "wake_word" in updates:

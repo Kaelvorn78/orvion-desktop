@@ -136,6 +136,8 @@ const { venvPython, macExecutable } = require('./core/platform');
 const { MlxEngine, MLX_ENDPOINT } = require('./core/mlx');
 const mlxEngine = new MlxEngine(PATHS.orvionDataDir);
 const { measureInference } = require('./core/benchmark');
+const { findMacFrenchVoice, synthesizeMacVoice } = require('./core/macos_voice');
+const { macosControlAction } = require('./core/macos_control');
 let benchmarking = false;
 let macOllamaChild = null;
 let macSenseChild = null;
@@ -361,6 +363,10 @@ function getSensePaths() {
   };
 }
 
+function senseRuntimeReady(sp) {
+  return fs.existsSync(sp.venvPy) && (!IS_MAC || fs.existsSync(path.join(sp.targetVenvDir, '.orvion-sense-ready')));
+}
+
 function getActiveLlmService() {
   if (IS_MAC) return config && ['ollama','mlx'].includes(config.engine) ? config.engine : null;
   return config && config.engine === 'ollama' ? 'ollama' : 'strata';
@@ -381,7 +387,7 @@ function startOrvionSense() {
   if (!fs.existsSync(sp.start)) {
     return { ok: false, error: 'Module Orvion Sense introuvable.' };
   }
-  if (!fs.existsSync(sp.venvPy)) {
+  if (!senseRuntimeReady(sp)) {
     return { ok: false, error: 'Environnement Orvion Sense non installé. Cliquez sur « Installer Sense ».' };
   }
   try {
@@ -402,8 +408,9 @@ function startOrvionSense() {
           ORVION_SENSE_CONFIG: PATHS.orvionSenseConfig,
           ORVION_SENSE_MODELS_DIR: PATHS.orvionSenseModelsDir,
           ORVION_HERMES_ENV: PATHS.hermesEnv,
-          ORVION_SENSE_LLM_URL: config.endpointUrl || 'http://127.0.0.1:11434/v1',
+          ORVION_SENSE_LLM_URL: getEngineEndpoint(config),
           ORVION_SENSE_LLM_MODEL: config.activeModel || '',
+          ORVION_SENSE_TTS_VOICE: resolvePiperVoice(config.voice?.activeVoice).voiceId,
         } : {}),
         HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
         PYTHONUTF8: '1',
@@ -781,7 +788,7 @@ async function applyOperationalMode(mode) {
     desiredServices.clear();
     if (llm) desiredServices.add(llm);
     if (!IS_MAC && fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
-    if (fs.existsSync(sp.venvPy)) desiredServices.add('orvionSense');
+    if (senseRuntimeReady(sp)) desiredServices.add('orvionSense');
     return startAllServices();
   }
   if (mode === 'game') {
@@ -1015,7 +1022,7 @@ async function startAllServices() {
   }
 
   const sp = getSensePaths();
-  if (fs.existsSync(sp.venvPy)) {
+  if (senseRuntimeReady(sp)) {
     if (!(await fetchOk(`http://127.0.0.1:${p.orvionSense || 8790}/health`, 1200)).ok) {
       startOrvionSense();
     }
@@ -1180,7 +1187,7 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     orvionSense: {
       up: senseUp,
       installed: fs.existsSync(sp.start),
-      ready: fs.existsSync(sp.venvPy),
+      ready: senseRuntimeReady(sp),
       version: orvionSense.ok && orvionSense.data ? orvionSense.data.version : null,
       license: orvionSense.ok && orvionSense.data ? orvionSense.data.license : 'GPL-3.0-only',
     },
@@ -1209,7 +1216,7 @@ ipcMain.handle('get-hardware-catalog', async (_e, force = false) => {
       strata: fs.existsSync(PATHS.strataCmd),
       ollama: fs.existsSync(PATHS.ollamaCmd) || (IS_MAC && ollamaModels.length > 0),
       hermes: fs.existsSync(PATHS.hermesCmd),
-      orvionSense: fs.existsSync(sp.venvPy),
+      orvionSense: senseRuntimeReady(sp),
     },
     ollamaModels,
     strataPackInstalled,
@@ -1382,7 +1389,7 @@ ipcMain.handle('run-doctor', async () => {
     config,
     hwSpec,
     envStatus,
-    senseReady: fs.existsSync(sp.venvPy),
+    senseReady: senseRuntimeReady(sp),
     media,
   });
 });
@@ -1847,7 +1854,7 @@ ipcMain.handle('export-diagnostic', async (_e, mode = 'copy') => {
     `Disque: ${hw.disk ? `${hw.disk.freeGB} / ${hw.disk.totalGB} Go libres` : 'inconnu'}`,
     `Moteur actif: ${config.engine} | Endpoint: ${getEngineEndpoint(config)}`,
     `Profil adaptatif: ctx=${config.adaptive.context}, kv=${config.adaptive.kv}, vision=${config.adaptive.vision}, asr=${config.adaptive.asrDevice}`,
-    `Orvion Sense (.venv): ${fs.existsSync(sp.venvPy) ? 'prêt' : 'absent'} | Voix: ${(config.voice && config.voice.activeVoice) || 'fr_FR-siwis-medium'} | Whisper: ${(config.voice && config.voice.asrModel) || 'base'}`,
+    `Orvion Sense (.venv): ${senseRuntimeReady(sp) ? 'prêt' : 'absent'} | Voix: ${(config.voice && config.voice.activeVoice) || 'fr_FR-siwis-medium'} | Whisper: ${(config.voice && config.voice.asrModel) || 'base'}`,
     `Hermes: ${hermes.detail}`,
     `Clés présentes (masquées): ${Object.entries(envSt).filter(([, v]) => v.configured).map(([k]) => k).join(', ') || 'aucune'}`,
     '',
@@ -1883,7 +1890,9 @@ ipcMain.handle('get-voices-style', async () => {
     fs.existsSync(path.join(kokoroDir, 'kokoro-v1.0.int8.onnx')) &&
     fs.statSync(path.join(kokoroDir, 'kokoro-v1.0.int8.onnx')).size > 100000 &&
     fs.existsSync(path.join(kokoroDir, 'voices-v1.0.bin'));
+  const macVoiceAvailable = IS_MAC ? Boolean(await findMacFrenchVoice()) : false;
   const voices = ALL_VOICES.map((v) => {
+    if (v.engine === 'macos') return {...v, installed:macVoiceAvailable};
     if (v.engine === 'kokoro') {
       return { ...v, engine: 'kokoro', installed: kokoroModelOk };
     }
@@ -1909,7 +1918,7 @@ ipcMain.handle('get-voices-style', async () => {
       micDeviceId: String((config.voice && config.voice.micDeviceId) || ''),
     },
     style: config.style,
-    senseReady: fs.existsSync(sp.venvPy),
+    senseReady: senseRuntimeReady(sp),
     senseUp: Boolean(senseHealth.ok && senseHealth.data && senseHealth.data.ok),
     hermesInstalled: fs.existsSync(PATHS.hermesHome),
   };
@@ -1921,6 +1930,7 @@ ipcMain.handle('download-sense-voice', async (_e, voiceId) => {
   }
   const spec = ALL_VOICES.find((v) => v.voiceId === voiceId || v.id === voiceId);
   if (!spec) return { ok: false, error: `Voix inconnue : ${voiceId}` };
+  if (spec.engine === 'macos') return {ok:false,error:'Les voix macOS se gèrent dans Réglages Système > Accessibilité.'};
 
   const port = (config.ports && config.ports.orvionSense) || 8790;
   try {
@@ -1941,7 +1951,7 @@ ipcMain.handle('download-sense-voice', async (_e, voiceId) => {
   }
 
   const sp = getSensePaths();
-  if (!fs.existsSync(sp.venvPy)) {
+  if (!senseRuntimeReady(sp)) {
     return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
   }
   const pyCode = [
@@ -2033,7 +2043,12 @@ ipcMain.handle('preview-voice', async (_e, voiceKey, sampleText, lengthScaleArg)
     sampleText || 'Bonjour ! Je suis Orvion, ton assistant IA local et libre.'
   ).slice(0, 600);
   if (!cleanText) return { ok: false, error: 'Aucun texte à synthétiser.' };
-
+  if (IS_MAC && resolved.engine === 'macos') {
+    try {
+      const buf = await synthesizeMacVoice(cleanText,lengthScale);
+      return {ok:true,dataUrl:'data:audio/wav;base64,'+buf.toString('base64')};
+    } catch(err) { return {ok:false,error:err.message}; }
+  }
   const port = (config.ports && config.ports.orvionSense) || 8790;
   try {
     const controller = new AbortController();
@@ -2067,7 +2082,7 @@ ipcMain.handle('preview-voice', async (_e, voiceKey, sampleText, lengthScaleArg)
   }
 
   const sp = getSensePaths();
-  if (!fs.existsSync(sp.venvPy)) {
+  if (!senseRuntimeReady(sp)) {
     return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
   }
   const pyCode = [
@@ -2209,7 +2224,7 @@ ipcMain.handle('memory-toggle', (_e, enabled) => {
 // ---------------------------------------------------------------------------
 async function extractPdfViaSensePython(filePath) {
   const sp = getSensePaths();
-  if (!fs.existsSync(sp.venvPy)) return '';
+  if (!senseRuntimeReady(sp)) return '';
   const pyCode = [
     'import sys',
     'from pypdf import PdfReader',
@@ -2743,7 +2758,7 @@ ipcMain.handle('setup-mediapipe-gestures', async () => {
     return { ok: false, error: 'Mode Hors-Ligne strict actif : installation bloquée.' };
   }
   const sp = getSensePaths();
-  if (!fs.existsSync(sp.venvPy)) {
+  if (!senseRuntimeReady(sp)) {
     return { ok: false, error: 'Installez d’abord Orvion Sense depuis le Tableau de bord.' };
   }
   const rUv = await execFilePromise('uv', ['pip', 'install', '--python', sp.venvPy, 'mediapipe'], {
@@ -3130,6 +3145,7 @@ ipcMain.handle('windows-control-action', async (_e, action, arg = '', confirmed 
   if (action === 'standby_off') return closeStandbyWindow();
   if (action === 'minority_on') return openMinorityWindow();
   if (action === 'minority_off') return closeMinorityWindow();
+  if (IS_MAC) return macosControlAction(action);
   const port = (config && config.ports && config.ports.orvionSense) || 8790;
   try {
     const controller = new AbortController();
@@ -3211,7 +3227,7 @@ ipcMain.handle('sense-preload-asr', async (_e, modelName = '') => {
   }
 
   const sp = getSensePaths();
-  if (!fs.existsSync(sp.venvPy)) {
+  if (!senseRuntimeReady(sp)) {
     return { ok: false, error: 'Orvion Sense n’est pas encore installé. Cliquez sur « Installer Sense ».' };
   }
   const pyCode = [
