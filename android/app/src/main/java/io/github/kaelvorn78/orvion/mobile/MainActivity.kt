@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
@@ -137,15 +138,26 @@ class MainActivity:Activity(){
         modelActions.addView(button("Importer"){chooseFile()},LinearLayout.LayoutParams(0,-2,1f))
         modelActions.addView(button("Supprimer"){removeModel()},LinearLayout.LayoutParams(0,-2,1f))
         localPanel.addView(modelActions)
+        localPanel.addView(button("Importer un modèle déjà téléchargé"){chooseExistingFile()})
+        localPanel.addView(label("Fichier local accessible .litertlm : identification par taille + SHA-256, aucune re-télécharge. Une copie privée seulement si absente.",13f,muted))
         localPanel.addView(button("Mesurer ce modèle (prompt commun)"){runBenchmark()})
         remotePanel=column().apply{visibility=View.GONE};root.addView(remotePanel)
-        remotePanel.addView(label("Inférence calculée sur le Mac / PC choisi. Aucun poids 35B chargé sur Android.",14f,muted))
-        endpoint=EditText(this).apply{hint="http://100.x.x.x:11434/v1 ou https://…/v1";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setSingleLine()}
+        remotePanel.addView(label("Réutilise les modèles déjà installés sur ton Mac ou PC via son serveur privé compatible /v1. Aucun poids téléchargé sur Android. Seul le texte envoyé volontairement quitte le téléphone.",14f,muted))
+        endpoint=EditText(this).apply{hint="http://100.x.x.x:11434/v1 ou https://…/v1";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setSingleLine();setText(prefs.getString("last_remote_endpoint",""))}
         controls.add(endpoint);remotePanel.addView(endpoint)
-        remotePanel.addView(button("Vérifier et lister les modèles"){probeRemote()})
+        remotePanel.addView(button("Connecter et lister les modèles installés"){probeRemote()})
+        remotePanel.addView(label("Adresse mémorisée après une connexion réussie ; aucune connexion au démarrage.",13f,muted))
+        remotePanel.addView(button("Oublier ce serveur (déconnexion)"){forgetRemote()})
         remoteSpinner=Spinner(this);controls.add(remoteSpinner);remotePanel.addView(remoteSpinner)
         remoteSpinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
-            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(turns.isNotEmpty()){resetDisplay();setStatus("Modèle distant changé ; conversation réinitialisée.")}}
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){
+                if(turns.isNotEmpty()){resetDisplay();setStatus("Modèle distant changé ; conversation réinitialisée.")}
+                val chosen=remoteModels.getOrNull(position)
+                if(confirmedEndpoint.isNotEmpty()&&chosen!=null&&
+                    runCatching{PrivateEndpoint.normalize(endpoint.text.toString())}.getOrNull()==confirmedEndpoint){
+                    prefs.edit().putString("last_remote_endpoint",confirmedEndpoint).putString("last_remote_model",chosen).apply()
+                }
+            }
             override fun onNothingSelected(parent:AdapterView<*>?){}
         }
         status=label("",14f,accent);root.addView(status)
@@ -211,13 +223,63 @@ class MainActivity:Activity(){
             .setNegativeButton("Annuler",null).setPositiveButton("Choisir"){_,_->
                 importing=p
                 @Suppress("DEPRECATION")
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},100)
+                startActivityForResult(localDocumentIntent(),100)
             }.show()
+    }
+    private fun localDocumentIntent()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
+        type="*/*";addCategory(Intent.CATEGORY_OPENABLE)
+        putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    private fun chooseExistingFile(){
+        AlertDialog.Builder(this).setTitle("Choisir un fichier déjà présent")
+            .setMessage("Sélectionne dans les fichiers locaux un modèle .litertlm du catalogue. Orvion vérifie sa taille et son SHA-256, sans téléchargement. Les modèles privés d’une autre application ne sont pas accessibles sans export autorisé.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Choisir"){_,_->
+                @Suppress("DEPRECATION")
+                startActivityForResult(localDocumentIntent(),102)
+            }.show()
+    }
+    private fun importExistingFile(uri:Uri){
+        if(uri.scheme!="content"){setStatus("Fichier local inaccessible via le sélecteur Android.");return}
+        runTask("Identification du modèle déjà téléchargé…",{
+            val metadata=runCatching{
+                contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use{c->
+                    if(c.moveToFirst()){
+                        val ni=c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val si=c.getColumnIndex(OpenableColumns.SIZE)
+                        Pair(if(ni>=0&&!c.isNull(ni))c.getString(ni) else null,
+                            if(si>=0&&!c.isNull(si))c.getLong(si).takeIf{it>0} else null)
+                    }else null
+                }
+            }.getOrNull()
+            store.importExisting(metadata?.first,metadata?.second,
+                open={contentResolver.openInputStream(uri)?:error("Fichier inaccessible.")},
+                beforeCopy={p->
+                    val reason=ModelCatalog.fit(p,resourcesNow(),false)
+                    require(reason==null){reason?:"Modèle identifié, mais ressources insuffisantes."}
+                    npuClient.ensureNoOutstanding()
+                },
+                onProgress={stage,pct->runOnUiThread{if(!disposed)setStatus("${stage.label} : $pct %")}})
+        }){result->
+            renderProfiles()
+            val p=result.profile
+            val note=if(result.reused)"Copie privée déjà vérifiée : aucun doublon créé." else "Copie privée importée et vérifiée, sans téléchargement."
+            val hidden=if(p.backend==Compute.GPU&&!gpu)" Active le profil GPU volontairement."
+                else if(p.backend==Compute.NPU&&!npuOptIn)" Active le profil NPU volontairement." else " Choisis ce profil dans le catalogue."
+            val warning=ModelCatalog.fit(p,resourcesNow(),true)?.let{" Utilisation indisponible : $it."}.orEmpty()
+            setStatus("${p.name} reconnu. $note$hidden$warning")
+        }
     }
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode!=100||resultCode!=RESULT_OK)return
+        if(requestCode==102){
+            if(resultCode!=RESULT_OK){setStatus("Import annulé.");return}
+            data?.data?.let(::importExistingFile)?:setStatus("Aucun fichier sélectionné.")
+            return
+        }
+        if(requestCode!=100)return
+        if(resultCode!=RESULT_OK){importing=null;setStatus("Import annulé.");return}
         val p=importing?:return;val uri=data?.data?:return;importing=null
         if(filesDir.usableSpace<p.bytes+GIB){setStatus("Espace disque insuffisant.");return}
         runTask("Import et vérification SHA-256…",{
@@ -239,13 +301,29 @@ class MainActivity:Activity(){
         remotePanel.visibility=if(remote)View.VISIBLE else View.GONE
         setStatus(if(remote)"Mode distant choisi. Configure ton serveur privé." else "Mode local : aucune donnée de chat envoyée au réseau.")
     }
+    private fun forgetRemote(){
+        confirmedEndpoint="";remoteModels=emptyList()
+        prefs.edit().remove("last_remote_endpoint").remove("last_remote_model").apply()
+        endpoint.text.clear();remoteSpinner.adapter=adapter(emptyList());clearSession()
+        setStatus("Serveur oublié. Aucune connexion active.")
+    }
     private fun probeRemote(){
         val candidate=runCatching{PrivateEndpoint.normalize(endpoint.text.toString())}.getOrElse{setStatus(it.message?:"Adresse invalide");return}
         val warning=if(PrivateEndpoint.isPlainHttp(candidate))"HTTP sans TLS : utilise uniquement ton LAN de confiance ou Tailscale." else "HTTPS protège le transport ; le serveur peut lire les messages."
         AlertDialog.Builder(this).setTitle("Connexion distante").setMessage("Le serveur $candidate recevra tes messages dans ce mode. $warning").setNegativeButton("Annuler",null)
             .setPositiveButton("Se connecter"){_,_->
-                confirmedEndpoint="";remoteModels=emptyList();clearSession()
-                runTask("Connexion…",{RemoteClient(candidate).models()}){models->confirmedEndpoint=candidate;remoteModels=models;remoteSpinner.adapter=adapter(models);setStatus("${models.size} modèle(s) du serveur. Choisis celui adapté à l’ordinateur.")}
+                val oldEndpoint=prefs.getString("last_remote_endpoint",null)
+                val oldModel=prefs.getString("last_remote_model",null)
+                confirmedEndpoint="";remoteModels=emptyList();remoteSpinner.adapter=adapter(emptyList());clearSession()
+                runTask("Connexion…",{RemoteClient(candidate).models()}){models->
+                    val restored=RemoteReusePolicy.restoredIndex(oldEndpoint,oldModel,candidate,models)
+                    confirmedEndpoint=candidate;remoteModels=models
+                    prefs.edit().putString("last_remote_endpoint",candidate)
+                        .putString("last_remote_model",models.getOrNull(restored)).apply()
+                    remoteSpinner.adapter=adapter(models)
+                    if(models.isNotEmpty())remoteSpinner.setSelection(restored)
+                    setStatus("${models.size} modèle(s) déjà disponibles sur le serveur. Aucun poids téléchargé.")
+                }
             }.show()
     }
     private fun sendQuestion(){

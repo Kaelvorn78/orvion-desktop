@@ -16,5 +16,29 @@ class ModelStore(private val directory:File){
             require(partial.renameTo(file(p))){"Impossible de finaliser le modèle."}
         }finally{partial.delete()}
     }
+
+    /**
+     * Recognize the user's chosen local document, then copy only if its exact
+     * known bytes are not already stored. Reopen and verify again on copy:
+     * provider metadata and the first pass cannot authorize changed bytes.
+     */
+    internal fun importExisting(name:String?, reportedSize:Long?,
+        open:()->InputStream, profiles:List<ModelProfile> = ModelCatalog.profiles,
+        beforeCopy:(ModelProfile)->Unit, onProgress:(ImportStage,Int)->Unit):ExistingImportResult {
+        val candidates=ExistingModelPolicy.candidates(name,reportedSize,profiles)
+        val fingerprint=ExistingModelPolicy.fingerprint(open(),candidates.maxOf{it.bytes}){
+            onProgress(ImportStage.IDENTIFY,it)
+        }
+        val profile=ExistingModelPolicy.identify(fingerprint,candidates)
+        if(present(profile)){
+            val installed=ExistingModelPolicy.fingerprint(file(profile).inputStream(),profile.bytes){
+                onProgress(ImportStage.VERIFY_INSTALLED,it)
+            }
+            if(installed==fingerprint)return ExistingImportResult(profile,true)
+        }
+        beforeCopy(profile)
+        importModel(profile,open()){onProgress(ImportStage.COPY,it)}
+        return ExistingImportResult(profile,false)
+    }
     fun remove(p:ModelProfile)=!file(p).exists()||file(p).delete()
 }

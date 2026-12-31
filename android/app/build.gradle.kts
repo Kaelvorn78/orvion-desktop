@@ -66,11 +66,11 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "io.github.kaelvorn78.orvion.mobile.npuvoice"
+        applicationId = "io.github.kaelvorn78.orvion.mobile.npuvoice.models"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30002
-        versionName = "3.0.0-npu-voice-preview"
+        versionCode = 30003
+        versionName = "3.0.0-existing-models-preview"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {
