@@ -11,14 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.14.3'
+          cache-provider: basic
+          cache-read-only: true
       - name: Install Android SDK 35
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Unit tests and debug APK
@@ -28,12 +32,19 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "$APK"
+          mapfile -t ABIS < <(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF > 2 {print $2}' | sort -u)
+          if [[ ${#ABIS[@]} -ne 1 || ${ABIS[0]:-} != arm64-v8a ]]; then
+            printf 'Unexpected APK ABIs: %s\n' "${ABIS[*]}"
+            exit 1
+          fi
           mkdir -p dist-android
           cp "$APK" dist-android/Orvion-3.0.0-android-arm64-preview.apk
           cd dist-android
           sha256sum ./*.apk > SHA256SUMS-android.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orvion-android-arm64-preview
           path: dist-android/*
           if-no-files-found: error
+          retention-days: 14
