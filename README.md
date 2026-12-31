@@ -1,18 +1,44 @@
-# Orvion
+<p align="center"><img src="assets/icon.png" alt="Orvion" width="100"></p>
 
-[![CI & Build Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-3.0.0-0284c7)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b)
-![License](https://img.shields.io/badge/license-GPLv3-blue)
-![Electron](https://img.shields.io/badge/Electron-45-38bdf8)
+# Orvion 3
+
+**Votre IA locale, optimisée pour votre machine.**
+
+[![Dernière version](https://img.shields.io/badge/version-3.0.0-0284c7)](https://github.com/Kaelvorn78/orvion-desktop/releases/latest)
+![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20stable-0078D4)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20preview-64748b)](https://github.com/Kaelvorn78/orvion-desktop/pull/12)
+[![Android](https://img.shields.io/badge/Android-ARM64%20%7C%20preview-3DDC84)](https://github.com/Kaelvorn78/orvion-desktop/pull/13)
+[![Licence GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+[![CI Windows](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml/badge.svg)](https://github.com/Kaelvorn78/orvion-desktop/actions/workflows/build.yml)
 
 **Français** · [English](README.en.md)
 
-Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettant d'installer, adapter à son matériel et piloter une pile complète d'intelligence artificielle privée : **LLM locaux (Strata, Ollama, LM Studio, API compatible OpenAI)**, **mémoire longue locale & RAG hors-ligne (TXT/MD/PDF/DOCX)**, **bot Telegram & briefing matinal**, et **Orvion Sense** (**voix Piper FR, écoute Whisper CPU, mot d'activation local, miroir WebRTC et recherche web à la demande** — sans dépendance non commerciale ni jeton Hugging Face).
+Orvion est une application libre (GNU GPLv3) qui réunit les outils d'intelligence artificielle locale dans une interface unique. Son objectif : exploiter au mieux **le matériel dont vous disposez**, plutôt que d'imposer un seul moteur, un seul modèle ou une configuration identique à tous.
 
-> **Documentation complète** : consultez le [Guide d'utilisation PDF](docs/Guide-Utilisation-Orvion.pdf), la [version Markdown](docs/GUIDE.md), la [FAQ](docs/FAQ.md) et le guide [Signature & WinGet](docs/RELEASE_SIGNING.md).
+Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations et supervision des services : tout est accessible depuis le tableau de bord. Aucun abonnement ni API payante n'est nécessaire pour l'inférence locale. Les services distants et la recherche web restent des options explicites.
 
-## Aperçu
+**[Télécharger Orvion pour Windows](https://github.com/Kaelvorn78/orvion-desktop/releases/latest)** · **[Guide d'utilisation](docs/GUIDE.md)** · **[FAQ](docs/FAQ.md)** · **[Développement en cours](https://github.com/Kaelvorn78/orvion-desktop/pulls)**
+
+## Une intelligence qui s'adapte à votre matériel
+
+| Étape | Ce qu'Orvion fait |
+|---|---|
+| 1. Détecter | Processeur, RAM disponible, GPU et VRAM ou mémoire unifiée, stockage ; contraintes thermiques sur Android. |
+| 2. Sélectionner | Recommander un moteur compatible et classer les modèles selon les ressources et l'objectif : équilibre, réactivité, code ou qualité. |
+| 3. Optimiser | Proposer quantification, fenêtre de contexte et réglages adaptés. Préserver une marge mémoire pour le système. |
+| 4. Mesurer | Comparer les modèles via l'Arena et les mesures de génération disponibles, sans promettre un débit théorique ni imposer un moteur unique. |
+
+## Plateformes et disponibilité
+
+| Plateforme | Moteurs et technologies | État |
+|---|---|---|
+| **Windows 10 / 11 x64** | Electron / Node.js, Python, Strata, Ollama, LM Studio et API compatibles OpenAI ; GPU NVIDIA, AMD, Intel Arc ou CPU. | **Version 3.0.0 publiée** : [Releases](https://github.com/Kaelvorn78/orvion-desktop/releases/latest). |
+| **macOS 15+ Apple Silicon (ARM64)** | Electron natif, MLX-LM avec Metal, Ollama, Orvion Sense et synthèse vocale native macOS. | **Préversion** : DMG compilé localement et tests réalisés sur M3 Max / macOS 27.3. [Portage #12](https://github.com/Kaelvorn78/orvion-desktop/pull/12). |
+| **Android 10+ ARM64** | Kotlin natif, Google AI Edge LiteRT-LM (CPU, GPU expérimental), modèles locaux quantifiés ; option de serveur privé Mac/PC. | **Préversion en développement** : compilation Kotlin et tests unitaires validés ; APK et inférence sur appareil non encore validés. [Portage #13](https://github.com/Kaelvorn78/orvion-desktop/pull/13). |
+
+> Les portages macOS et Android sont sur des branches dédiées. Ils ne sont pas inclus dans la release Windows 3.0.0. Les fonctionnalités et l'accélération dépendent de la plateforme, du moteur et du modèle.
+
+## Aperçu de l'interface Windows
 
 ### Démo continue (47 s — 100 % locale, sans coupure)
 
@@ -30,13 +56,25 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
 
 ---
 
-## Fonctionnalités clés
+## Ce que vous pouvez faire
+
+| Fonction | Utilisation |
+|---|---|
+| **Chat IA et Arena** | Discuter avec plusieurs LLM locaux, comparer les réponses, streamer le texte, analyser des images avec un modèle compatible. |
+| **Orvion Sense** | Reconnaissance vocale Whisper, synthèse Piper/Kokoro et voix macOS dans le portage ; contrôle caméra et micro à la demande. |
+| **Mémoire et RAG** | Indexer les documents TXT, MD, PDF, DOCX et code, interroger vos sources locales et retrouver vos conversations. |
+| **Agent supervisé et MCP** | Utiliser des outils locaux avec validation humaine, routines, recherche web facultative et Hermes dans la version Windows. |
+| **Supervision** | Voir les ressources réelles, adapter les modèles, démarrer ou arrêter les services ; diagnostic d'état du Mac sans LLM dans la préversion macOS. |
+| **Productivité et interface** | Modes de travail, profils, espaces isolés, palette de commandes, export de conversations, tableau de bord modulable, FR/EN. |
+
+<details>
+<summary><strong>Liste détaillée des fonctionnalités de la version Windows 3.0.0</strong></summary>
 
 - **100 % GPLv3, zéro jeton HF** : **Orvion Sense** (`modules/orvion-sense`) s'installe en **1 clic** depuis le tableau de bord (*Installer Sense*, barre de progression en direct + installation auto d'`uv` si absent + `.venv` persistant dans `%LOCALAPPDATA%\Orvion\sense\.venv`).
 - **Mémoire longue locale & RAG hors-ligne** :
   - **Mémoire éditable** (`%LOCALAPPDATA%\Orvion\memory.json`) partagée entre **Chat IA**, **Orvion Sense** et **Hermes Telegram (`SOUL.md`)**, activable/supprimable en 1 clic.
   - **RAG local BM25** (`.txt`, `.md`, `.pdf`, `.docx`, code) : glisser-déposer de fichiers ou dossiers, recherche instantanée sans cloud, citations `Doc : ...` dans le Chat et `rag_sources` dans Orvion Sense.
-- **Adaptation matérielle universelle** : détecte automatiquement GPU/VRAM (**NVIDIA**, **AMD**, **Intel Arc**, ou **CPU seul**), RAM, threads CPU et disque libre, puis note chaque modèle (*Optimal*, *Fluide*, *Limite*, *Incompatible*) avec ses réglages auto-adaptés (`context`, `KV`, `vision`, `asrDevice`).
+- **Adaptation matérielle Windows** : détecte automatiquement GPU/VRAM (**NVIDIA**, **AMD**, **Intel Arc**, ou **CPU seul**), RAM, threads CPU et disque libre, puis note chaque modèle (*Optimal*, *Fluide*, *Limite*, *Incompatible*) avec ses réglages auto-adaptés (`context`, `KV`, `vision`, `asrDevice`).
 - **Interface bilingue FR / EN** : bascule instantanée `FR | EN` dans la barre latérale (préférence persistée).
 - **Modes en 1 clic** (tableau de bord et zone de notification Windows) :
   - **Mode IA Max** : LLM actif (Strata ou Ollama) + Hermes Telegram + Orvion Sense.
@@ -62,22 +100,28 @@ Application bureau Windows **100 % locale et 100 % libre (GNU GPLv3)** permettan
 - **Mini-barre globale (`Alt+Espace`), Mode Direct temps réel & *Dis « Orvion »*** : dictée WAV 16 kHz mono + pre-roll 450 ms + VAD adaptatif (`Whisper Small` CPU multithreadé + filtre anti-hallucinations), voix **Piper** (GPLv3) & **Kokoro-ONNX** (Apache-2.0), streaming vocal phrase par phrase avec barge-in, **RAG hybride**, **espaces isolés** (`Perso` / `Travail` / `Code`), et **thème clair/sombre**.
 - **UX professionnelle & sécurité Electron durcie (v2.9.0)** : rendu streaming throttlé `requestAnimationFrame` (60 fps), recherche instantanée dans les discussions, 4 cartes de démarrage rapide, raccourcis **Confidentialité Caméra / Micro**, notification de mise à jour **opt-in**, gardes `will-navigate` / `setWindowOpenHandler` / `will-attach-webview` sur toutes les fenêtres, permissions de session strictes, `crash.log` avec rotation 5 Mo et masquage automatique des secrets, Watchdog, sauvegardes + rollback, **DPAPI**, ACL `.env`, **PIN** (`scrypt`), **Mode Hors-Ligne strict** et **`Ctrl+K`**.
 
+</details>
+
 ## Architecture
 
 ```text
-┌──────────────────────────────────────────────────────────────┐
-│                     Orvion (Electron)                        │
-│  Dashboard · Models · Voice · Chat · Memory/RAG · Doctor     │
-└─────┬─────────────────┬─────────────────┬────────────────────┘
-      │                 │                 │
-      ▼                 ▼                 ▼
-Strata / Ollama   Hermes Agent      Orvion Sense (8790)
-(LLM local        (Telegram + Cron  100 % GPLv3 · 0 Mo VRAM
- 8080 / 11434)     + SOUL.md mem)   Whisper + Piper + WebRTC
-                                    + Web search + Shared RAG
+        Orvion : interface · sélection · orchestration · supervision
+                                  |
+                 Détection des ressources et recommandations
+                   /              |                 \
+           Windows x64       macOS ARM64        Android ARM64
+          Strata / Ollama     MLX-LM / Ollama    LiteRT-LM CPU/GPU*
+            Electron            Electron             Kotlin
+                |                  |
+       Orvion Sense / Python    Sense / voix native
+       Hermes / RAG / MCP       Diagnostic local
+
+       * Accélération GPU expérimentale sur Android.
 ```
 
-## Prérequis
+La version de bureau conserve un socle commun Electron/Node.js et des modules Python lorsque ce choix est adapté. Les tâches d'inférence utilisent les moteurs spécialisés de chaque plateforme ; Android s'appuie sur Kotlin et un runtime natif. Le choix du langage et du moteur d'inférence dépend du matériel et de la tâche : JavaScript/Node.js pour l'interface et l'orchestration, Python pour les modules spécialisés, Kotlin pour Android et les runtimes natifs pour le calcul accéléré.
+
+## Installation Windows (v3.0.0)
 
 - **Windows 10 / 11 (64 bits)**
 - **Node.js 20+** et **npm** (uniquement pour compiler depuis les sources)
@@ -86,17 +130,17 @@ Strata / Ollama   Hermes Agent      Orvion Sense (8790)
   - **GPU NVIDIA** (recommandé dès 8 Go VRAM ; 16 Go+ idéal pour `Qwen4-35B-A3B Compact` sur Strata)
   - **GPU AMD / Intel Arc / CPU seul** (via **Ollama** avec modèles quantisés légers)
 
-## Installation rapide
+### Installation rapide
 
-### Pour les utilisateurs (installateur `.exe`)
+#### Pour les utilisateurs (installateur `.exe`)
 1. Téléchargez `Orvion-Setup-3.0.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois pour créer l'environnement Python local persistant (`%LOCALAPPDATA%\Orvion\sense\.venv`).
 
-> **Note Windows SmartScreen** : tant que la signature gratuite **SignPath Foundation** n'est pas encore activée (voir [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)), Windows peut afficher *« Windows a protégé votre ordinateur »*. Cliquez sur **Informations complémentaires → Exécuter quand même** après avoir vérifié `SHA256SUMS.txt`.
+> **Note Windows SmartScreen** : tant que la signature gratuite **SignPath Foundation** n'est pas encore activée (voir [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)), Windows peut afficher *« Windows a protégé votre ordinateur »*. Vérifiez la provenance et le fichier `SHA256SUMS.txt` avant toute décision d'exécution.
 
-### Pour les développeurs (depuis les sources)
+#### Pour les développeurs (depuis les sources)
 
 ```powershell
 git clone https://github.com/Kaelvorn78/orvion-desktop.git
@@ -116,51 +160,35 @@ npm run build
 # Résultat : dist/Orvion-Setup-3.0.0.exe
 ```
 
-## Structure du dépôt
+## Essayer les portages en préversion
 
-```text
-orvion-desktop/
-├── .github/
-│   ├── CODEOWNERS          # Revue obligatoire sur les fichiers sensibles
-│   ├── dependabot.yml      # Mises à jour automatiques npm & GitHub Actions
-│   ├── ISSUE_TEMPLATE/     # Modèles de tickets (bug & fonctionnalité)
-│   ├── PULL_REQUEST_TEMPLATE.md
-│   └── workflows/build.yml # CI Windows (JS + pytest + Playwright E2E + NSIS + SignPath optionnel + SHA256SUMS)
-├── assets/                 # Icône de l'application (PNG & ICO)
-├── docs/
-│   ├── screenshots/        # Captures d'écran propres (zéro PII)
-│   ├── FAQ.md              # Foire aux questions et dépannage
-│   ├── GUIDE.md            # Guide complet (source Markdown)
-│   ├── RELEASE_SIGNING.md  # Guide SignPath Foundation & WinGet
-│   └── Guide-Utilisation-Orvion.pdf
-├── modules/
-│   └── orvion-sense/       # Module voix, vision, WebRTC, recherche web & RAG/mémoire (100 % GPLv3)
-├── scripts/
-│   ├── capture-screenshots.js
-│   ├── make-icon.py
-│   ├── make-pdf.ps1
-│   ├── make-winget-manifest.ps1
-│   └── test-core.js
-├── src/
-│   ├── core/               # config, hardware, catalog, voices, memory, rag, security, doctor, strata_dl, env_store, chats
-│   ├── renderer/           # index.html, styles.css, i18n.js, markdown.js, app.js
-│   ├── main.js
-│   └── preload.js
-├── tests/e2e/              # Tests E2E Playwright (Electron)
-├── CHANGELOG.md
-├── CODE_OF_CONDUCT.md
-├── CONTRIBUTING.md
-├── LICENSE
-├── SECURITY.md
-└── package.json
+### macOS (Apple Silicon)
+
+[Consulter le code et l'état du portage](https://github.com/Kaelvorn78/orvion-desktop/pull/12). La branche `feature/macos-arm64` produit un DMG ARM64 sur un Mac, sans GitHub Actions obligatoire ni compte Apple Developer payant.
+
+```bash
+git clone --branch feature/macos-arm64 https://github.com/Kaelvorn78/orvion-desktop.git
+cd orvion-desktop
+npm ci
+node node_modules/electron/install.js
+npm run test:core
+npm run test:platform
+npm run build:mac -- --config.mac.identity=- --config.mac.notarize=false
+# dist/Orvion-3.0.0-mac-arm64.dmg (signature locale, non notarié)
 ```
 
-## Sécurité et vie privée
+Le portage intègre un catalogue MLX adaptatif et conserve Ollama ; l'inférence MLX réelle reste à mesurer sur les modèles et les machines ciblés. Sense a été testé en local (ASR Whisper, synthèse française native et API vision sur données de test). Les autorisations micro/caméra et les opérations sensibles restent contrôlées par macOS. La parité avec les fonctions spécifiques à Windows (AirControl, dictée système, OCR WinRT, audio WASAPI, Hermes) n'est pas acquise.
 
-- Écoute exclusivement sur `127.0.0.1` par défaut (garde anti-rebinding DNS sur Orvion Sense).
-- Aucune télémétrie ni envoi de vos conversations à des serveurs tiers.
-- Les modèles non censurés (*abliterated*) doivent être utilisés de manière légale et responsable.
-- Voir [SECURITY.md](SECURITY.md) pour signaler une vulnérabilité et [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) pour la politique de signature **SignPath Foundation** *(free code signing provided by SignPath.io, certificate by SignPath Foundation)*.
+### Android
+
+[Consulter le guide Android](https://github.com/Kaelvorn78/orvion-desktop/blob/feature/android-arm64/docs/ANDROID.md) et le [portage #13](https://github.com/Kaelvorn78/orvion-desktop/pull/13). La branche propose un moteur local LiteRT-LM, un catalogue adapté à la RAM et à la température, et l'import explicite de modèles .litertlm avec vérification SHA-256. Les poids ne sont pas distribués avec l'application. L'option distante vers un serveur choisi par l'utilisateur est distincte du mode local ; elle ne se déclenche jamais automatiquement.
+
+## Confidentialité et sécurité
+
+- En mode local, les conversations et les documents restent sur l'appareil. Les services locaux écoutent sur la boucle locale par défaut.
+- Un serveur distant explicitement choisi reçoit les requêtes qui lui sont envoyées ; la recherche web utilise Internet. Le mode hors-ligne strict est prévu pour les fonctionnalités compatibles.
+- Pas de télémétrie intégrée ; les accès et licences des moteurs/modèles tiers peuvent différer.
+- Voir [SECURITY.md](SECURITY.md), la [politique de signature](CODE_SIGNING_POLICY.md) et le [guide signature / WinGet](docs/RELEASE_SIGNING.md). Vérifier l'origine et l'intégrité de tout installateur.
 
 ## Écosystème & projets tiers (non redistribués)
 
@@ -176,6 +204,8 @@ orvion-desktop/
 | **FastAPI / Pillow / ddgs / pypdf** | API locale, vision RAM-only, recherche web & PDF | https://fastapi.tiangolo.com · https://python-pillow.org | MIT / MIT-CMU / BSD-3-Clause |
 | **Open-Meteo** | Données météo pour le briefing | https://open-meteo.com | Voir conditions Open-Meteo |
 | **enretardchef.fr** | Horaires / trafic Île-de-France | https://enretardchef.fr | Données IDFM (ODbL) |
+
+Les portages ajoutent [MLX-LM](https://github.com/ml-explore/mlx-lm) (macOS) et [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (Android). Les licences des modèles et bibliothèques restent applicables.
 
 ## Contribuer
 
