@@ -21,6 +21,7 @@ import java.util.Locale
 class MainActivity:Activity(){
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var local:LocalEngine
+    private lateinit var npuClient:NpuClient
     private lateinit var store:ModelStore
     private lateinit var root:LinearLayout
     private lateinit var hardware:TextView
@@ -42,6 +43,7 @@ class MainActivity:Activity(){
     private var confirmedEndpoint=""
     private var goal=Goal.BALANCED
     private var gpu=false
+    private var npuOptIn=false
     private var importing:ModelProfile?=null
     private var selectedId:String?=null
     private var busy=false
@@ -55,6 +57,7 @@ class MainActivity:Activity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         local=LocalEngine(File(cacheDir,"models"));store=ModelStore(File(filesDir,"models"))
+        npuClient=NpuClient(applicationContext)
         goal=runCatching{Goal.valueOf(prefs.getString("goal",Goal.BALANCED.name)!!)}.getOrDefault(Goal.BALANCED)
         selectedId=prefs.getString("profile",null)
         createScreen()
@@ -76,7 +79,7 @@ class MainActivity:Activity(){
             v.setPadding(bars.left,bars.top,bars.right,maxOf(bars.bottom,ime.bottom));i
         }
         scroll.addView(root);setContentView(scroll)
-        root.addView(label("ORVION  •  3.0",28f,accent));root.addView(label("Assistant IA · modèles adaptatifs Android",14f,muted))
+        root.addView(label("ORVION  •  NPU EXPÉRIMENTAL",28f,accent));root.addView(label("Assistant IA · modèles adaptatifs Android",14f,muted))
         hardware=label("",13f,muted);root.addView(hardware)
         val modes=LinearLayout(this)
         modes.addView(button("Sur ce téléphone"){chooseMode(false)},LinearLayout.LayoutParams(0,-2,1f))
@@ -91,6 +94,18 @@ class MainActivity:Activity(){
         }
         gpuToggle=CheckBox(this).apply{text="Variantes GPU expérimentales";setTextColor(muted);setOnCheckedChangeListener{_,checked->gpu=checked;renderProfiles()}}
         controls.add(gpuToggle);localPanel.addView(gpuToggle)
+        val npuToggle=CheckBox(this).apply{
+            text="Afficher le profil Qualcomm NPU expérimental"
+            setTextColor(muted)
+            setOnCheckedChangeListener{_,checked->npuOptIn=checked;renderProfiles()}
+        }
+        controls.add(npuToggle);localPanel.addView(npuToggle)
+        localPanel.addView(button("Diagnostic NPU"){
+            val unavailable=NpuRuntime.unavailable(this)
+            AlertDialog.Builder(this).setTitle("NPU Qualcomm — diagnostic")
+                .setMessage("SoC : ${NpuRuntime.soc().ifBlank{"non détecté"}}\n"+(unavailable?:"Bibliothèques présentes : intégrité et inférence restent à valider lors de l’essai séparé.")+"\nAucune preuve d’accélération matérielle tant que les traces de délégation ne sont pas examinées.")
+                .setPositiveButton("Fermer",null).show()
+        })
         localPanel.addView(button("Réévaluer les ressources"){renderProfiles()})
         profilesSpinner=Spinner(this);controls.add(profilesSpinner);localPanel.addView(profilesSpinner)
         modelInfo=label("",13f,muted);localPanel.addView(modelInfo)
@@ -100,7 +115,7 @@ class MainActivity:Activity(){
                 val old=selectedId
                 selectedId=p.id
                 if(old!=null&&old!=p.id){clearSession();setStatus("Modèle changé ; conversation réinitialisée.")}
-                prefs.edit().putString("profile",p.id).apply();showProfile()
+                if(p.backend!=Compute.NPU)prefs.edit().putString("profile",p.id).apply();showProfile()
             }
             override fun onNothingSelected(parent:AdapterView<*>?){}
         }
@@ -109,6 +124,7 @@ class MainActivity:Activity(){
         modelActions.addView(button("Importer"){chooseFile()},LinearLayout.LayoutParams(0,-2,1f))
         modelActions.addView(button("Supprimer"){removeModel()},LinearLayout.LayoutParams(0,-2,1f))
         localPanel.addView(modelActions)
+        localPanel.addView(button("Mesurer ce modèle (prompt commun)"){runBenchmark()})
         remotePanel=column().apply{visibility=View.GONE};root.addView(remotePanel)
         remotePanel.addView(label("Inférence calculée sur le Mac / PC choisi. Aucun poids 35B chargé sur Android.",14f,muted))
         endpoint=EditText(this).apply{hint="http://100.x.x.x:11434/v1 ou https://…/v1";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setSingleLine()}
@@ -130,18 +146,18 @@ class MainActivity:Activity(){
         val am=getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi=ActivityManager.MemoryInfo();am.getMemoryInfo(mi)
         val tm=(getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE
-        return DeviceResources(mi.totalMem,mi.availMem,filesDir.usableSpace,Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a"),am.isLowRamDevice,tm)
+        return DeviceResources(mi.totalMem,mi.availMem,filesDir.usableSpace,Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a"),am.isLowRamDevice,tm,NpuRuntime.soc(),NpuRuntime.unavailable(this))
     }
     private fun gib(b:Long)=String.format(Locale.FRANCE,"%.1f Gio",b.toDouble()/GIB)
     private fun selected()=profiles.getOrNull(profilesSpinner.selectedItemPosition)
     private fun renderProfiles(){
         if(busy||!::profilesSpinner.isInitialized)return
-        val r=resourcesNow();val installed=store.installed();val ranked=ModelCatalog.ranked(r,goal,installed,gpu)
+        val r=resourcesNow();val installed=store.installed();val ranked=ModelCatalog.ranked(r,goal,installed,gpu,npuOptIn)
         hardware.text="${Build.MANUFACTURER} ${Build.MODEL} • RAM ${gib(r.totalRam)} • budget IA ${gib(r.budget)} • stockage libre ${gib(r.freeDisk)}"
-        profiles=(ranked+ModelCatalog.profiles.filter{it.backend==Compute.CPU||gpu}).distinctBy{it.id}
+        profiles=(ranked+ModelCatalog.profiles.filter{ModelCatalog.visible(it,gpu,npuOptIn)}).distinctBy{it.id}
         val old=selectedId
         profilesSpinner.adapter=adapter(profiles.map{p->p.name+(if(ranked.firstOrNull()?.id==p.id)" ★" else "")+(if(p.id in installed)" ✓" else "")})
-        val index=profiles.indexOfFirst{it.id==old}.takeIf{it>=0}?:0
+        val index=profiles.indexOfFirst{it.id==old}.takeIf{it>=0}?:profiles.indexOfFirst{it.backend!=Compute.NPU}.coerceAtLeast(0)
         if(profiles.isNotEmpty()){profilesSpinner.setSelection(index);selectedId=profiles[index].id}
         if(old!=null&&old!=selectedId&&::transcript.isInitialized)clearSession()
         showProfile()
@@ -211,15 +227,66 @@ class MainActivity:Activity(){
             val p=selected()?:return
             if(!store.present(p)){setStatus("Importe le modèle sélectionné.");return}
             if(resourcesNow().thermalSevere){setStatus("Téléphone trop chaud. Attends son refroidissement.");return}
-            val go={
+            if(p.backend==Compute.NPU){
+                val reason=ModelCatalog.fit(p,resourcesNow(),true)
+                if(!npuOptIn||reason!=null){setStatus(reason?:"Active volontairement le profil NPU.");return}
+                confirmAccelerator(p){
+                    question.text.clear();append("Toi",prompt)
+                    runTask("Essai NPU isolé (une seule question)…",{
+                        local.close()
+                        npuClient.infer(p,prompt)
+                    }){r->append("Orvion (backend NPU demandé)",r.text)
+                        setStatus("Chargement : ${r.loadMs} ms · génération : ${r.generationMs} ms. Délégation matérielle non confirmée.")}
+                }
+            }else confirmAccelerator(p){
                 question.text.clear();append("Toi",prompt)
                 runTask("Inférence locale ${p.backend}…",{
+                    npuClient.ensureNoOutstanding()
                     if(!local.hasModel(p)){val reason=ModelCatalog.fit(p,resourcesNow(),true);require(reason==null){reason?:"Mémoire insuffisante."}}
                     local.chat(p,store.file(p),prompt)
                 }){appendReply(it)}
             }
-            if(p.backend==Compute.GPU)AlertDialog.Builder(this).setTitle("GPU expérimental").setMessage("Compatibilité du pilote non garantie ; aucun basculement CPU automatique.").setNegativeButton("Annuler",null).setPositiveButton("Tester"){_,_->go()}.show()
-            else go()
+        }
+    }
+    private fun confirmAccelerator(p:ModelProfile,action:()->Unit){
+        when(p.backend){
+            Compute.CPU->action()
+            Compute.GPU->AlertDialog.Builder(this).setTitle("GPU expérimental").setMessage("Compatibilité du pilote non garantie ; aucun basculement CPU automatique.").setNegativeButton("Annuler",null).setPositiveButton("Tester"){_,_->action()}.show()
+            Compute.NPU->AlertDialog.Builder(this).setTitle("Essai Qualcomm NPU")
+                .setMessage("Essai explicite dans un processus séparé : une seule question, pas de repli CPU/GPU ou réseau. Un pilote peut échouer ou provoquer un arrêt natif. Aucun gain de vitesse ou énergie n’est garanti.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Tester"){_,_->action()}.show()
+        }
+    }
+    private fun runBenchmark(){
+        if(remote){setStatus("Mesure locale uniquement.");return}
+        val p=selected()?:return
+        if(!store.present(p)){setStatus("Importe d’abord le modèle choisi.");return}
+        if(resourcesNow().thermalSevere){setStatus("Téléphone trop chaud.");return}
+        if(p.backend==Compute.NPU&&!npuOptIn){setStatus("Le NPU demande un choix explicite.");return}
+        confirmAccelerator(p){
+            resetDisplay()
+            append("Prompt de mesure",NpuPolicy.BENCHMARK_PROMPT)
+            runTask("Mesure séquentielle du modèle choisi…",{
+                npuClient.ensureNoOutstanding()
+                local.close()
+                val reason=ModelCatalog.fit(p,resourcesNow(),true)
+                require(reason==null){reason?:"Marge mémoire insuffisante."}
+                if(p.backend==Compute.NPU){
+                    val r=npuClient.infer(p,NpuPolicy.BENCHMARK_PROMPT)
+                    Pair(r.text,"Backend NPU demandé · chargement ${r.loadMs} ms · génération ${r.generationMs} ms. Délégation matérielle non confirmée.")
+                }else {
+                    val t=System.nanoTime()
+                    try{
+                        val r=local.chat(p,store.file(p),NpuPolicy.BENCHMARK_PROMPT)
+                        val elapsed=(System.nanoTime()-t)/1000000
+                        Pair(r.text,"${p.backend} · chargement + génération ${elapsed} ms · génération ${r.elapsedMs} ms")
+                    }finally{local.close()}
+                }
+            }){r->
+                append("Résultat ${p.name}",r.first)
+                append("Mesure",r.second+"; cache disque non effacé. Variantes de quantification différentes ; aucune mesure d’énergie.")
+                setStatus("Mesure terminée. Choisis l’autre variante pour une comparaison séquentielle.")
+            }
         }
     }
     private fun append(who:String,text:String){transcript.append("\n\n$who\n$text")}

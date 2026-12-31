@@ -1,9 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:theme="@style/OrvionTheme" android:label="Orvion" android:icon="@drawable/ic_orvion" android:allowBackup="false" android:usesCleartextTraffic="true">
+    <application android:theme="@style/OrvionTheme" android:label="Orvion NPU expérimental" android:icon="@drawable/ic_orvion" android:allowBackup="false" android:usesCleartextTraffic="true">
         <uses-native-library android:name="libvndksupport.so" android:required="false"/>
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
-        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+        <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
+        <service android:name=".NpuWorkerService" android:exported="false" android:process=":npu"/>
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
