@@ -1,0 +1,56 @@
+name: CI & Build Android assistant UX (diagnostic preview)
+on:
+  pull_request:
+    branches: [feature/android-model-deployment]
+    paths: ['android/**', '.github/workflows/build-android-assistant-ux.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.14.3'
+          cache-provider: basic
+          cache-read-only: true
+      - name: Install Android SDK 35
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Unit tests and debug APK
+        working-directory: android
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify signature, package and checksum
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "$APK"
+          mapfile -t ABIS < <(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF > 2 {print $2}' | sort -u)
+          if [[ ${#ABIS[@]} -ne 1 || ${ABIS[0]:-} != arm64-v8a ]]; then
+            printf 'Unexpected APK ABIs: %s\n' "${ABIS[*]}"
+            exit 1
+          fi
+          if unzip -Z1 "$APK" | grep -Eq 'libQnn[^/]*\.so$|libLiteRtDispatch_Qualcomm\.so$|orvion-npu-runtime.properties$'; then
+            echo "Public CI APK must not include private QAIRT/dispatch material" >&2
+            exit 1
+          fi
+          mkdir -p dist-android
+          cp "$APK" dist-android/Orvion-3.0.0-android-assistant-ux-diagnostic-preview.apk
+          cd dist-android
+          sha256sum ./*.apk > SHA256SUMS-android-assistant-ux.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orvion-android-assistant-ux-diagnostic-preview
+          path: dist-android/*
+          if-no-files-found: error
+          retention-days: 14

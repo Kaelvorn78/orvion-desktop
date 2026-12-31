@@ -1,0 +1,9 @@
+# Orvion Android — nouvelle expérience Chat, Modèles, Réglages
+
+Interface originale Orvion inspirée des usages des assistants locaux : navigation persistante, conversation à bulles, saisie/voix locale, état LOCAL/DISTANT et modèle courant, progression des opérations. Le chat reste une session locale en mémoire, sans historique persistant ni partage entre modèles/serveurs. Les dossiers SAF, modèles LiteRT-LM, CPU/GPU/NPU, confirmation accélérateurs, menu Mac/PC privé et synthèse française restent disponibles.
+
+Dans Modèles, le catalogue GGUF permet d'importer un fichier local accessible (4 Gio max) ou rechercher les résultats publics sur l'API officielle Hugging Face. Le téléchargement est limité aux dépôts non gated dont la licence permissive est confirmée, au commit épinglé, aux fichiers monofichier avec taille exacte et SHA-256 LFS. Aucun token, téléchargement automatique, contournement de licence ou téléchargement de modèle pendant les tests. La validation d'en-tête et l'empreinte d'un fichier local ne prouvent pas sa provenance ; n'importer que des fichiers de confiance. Les fichiers stockés sont adressés par SHA-256 en répertoire privé, dédupliqués et révérifiés avant usage. Les GGUF peuvent également apparaître parmi les candidats SAF autorisés.
+
+Cette branche UX ne contient pas encore le runtime GGUF : elle ne prétend pas pouvoir charger les modèles GGUF ; le moteur isolé est développé séparément. Le menu refuse la sélection pour inférence tant que l'intégration n'est pas faite. Les estimations de mémoire sont conservatrices, pas une mesure des performances. Aucun accès aux dossiers privés d'autres applications. Les modèles distants restent sur les ordinateurs ; pas de scan réseau.
+
+Tests synthétiques : en-tête, licences et révision, chemin et empreinte, déduplication, annulation et candidats SAF. Les tests UI physiques sur Galaxy et les téléchargements de poids réels restent nécessaires.
