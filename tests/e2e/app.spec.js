@@ -103,6 +103,10 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     // Bascule FR -> EN -> FR
     await page.click('#btn-lang-toggle');
     await expect(page.locator('#tab-dashboard h1')).toHaveText('Dashboard');
+    await expect(page.locator('#cmd-modal h2')).toHaveText('Command Palette (Ctrl+K)');
+    await expect(page.locator('#prompts-modal h2')).toHaveText('Prompt Library & Slash Commands');
+    await expect(page.locator('#tab-briefing h1')).toHaveText('Telegram, Calendars & Briefing');
+    await expect(page.locator('#tab-logs h1')).toHaveText('Logs & Diagnostics');
     await page.click('#btn-lang-toggle');
     await expect(page.locator('#tab-dashboard h1')).toHaveText('Tableau de bord');
 

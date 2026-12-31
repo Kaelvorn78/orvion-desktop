@@ -17,6 +17,12 @@ let toastTimer = null;
 let wizardStep = 0;
 let activeConfirmResolver = null;
 let chatPendingAgent = null;
+let lastAppliedLang = null;
+
+const tr = (key, fallback = '') => (window.orvionI18n ? window.orvionI18n.t(key, fallback) : (fallback || key));
+const isEn = () => Boolean(window.orvionI18n && window.orvionI18n.isEn && window.orvionI18n.isEn());
+const memUnit = () => (isEn() ? 'GB' : 'Go');
+const mbUnit = () => (isEn() ? 'MB' : 'Mo');
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -52,10 +58,12 @@ function askConfirm(title, text) {
   });
 }
 
-function setBadge(id, isUp, labelUp = 'Actif', labelDown = 'Arrêté') {
+function setBadge(id, isUp, labelUp = null, labelDown = null) {
   const el = document.getElementById(id);
   if (!el) return;
-  el.textContent = isUp ? labelUp : labelDown;
+  const upTxt = labelUp != null ? labelUp : tr('dash.status.active', 'Actif');
+  const downTxt = labelDown != null ? labelDown : tr('dash.status.stopped', 'Arrêté');
+  el.textContent = isUp ? upTxt : downTxt;
   el.className = `badge ${isUp ? 'ok' : 'off'}`;
 }
 
@@ -64,13 +72,13 @@ function renderEnvBadges(env) {
     const el = document.getElementById(`st-${key}`);
     if (!el) continue;
     if (info.configured && info.valid) {
-      el.textContent = 'Configuré';
+      el.textContent = tr('env.configured', 'Configuré');
       el.className = 'badge-inline ok';
     } else if (info.configured && !info.valid) {
-      el.textContent = 'Format invalide';
+      el.textContent = tr('env.invalid', 'Format invalide');
       el.className = 'badge-inline warn';
     } else {
-      el.textContent = 'Non renseigné';
+      el.textContent = tr('env.unset', 'Non renseigné');
       el.className = 'badge-inline';
     }
   }
@@ -89,19 +97,19 @@ function renderHardwareSummary(media, fromWebRtc = false) {
     div.append(s, val);
     box.appendChild(div);
   };
-  if (!media) return addLine('Périphériques', 'Indisponible');
+  if (!media) return addLine(tr('dash.hw.devices', 'Périphériques'), tr('dash.hw.unavailable', 'Indisponible'));
   addLine(
-    'Caméra active',
-    media.cameras.length ? media.cameras.join(', ') : 'Aucune détectée (rebranchez votre webcam)',
+    tr('dash.hw.cam', 'Caméra active'),
+    media.cameras.length ? media.cameras.join(', ') : tr('dash.hw.camMissing', 'Aucune détectée (rebranchez votre webcam)'),
     media.cameras.length ? '#4ade80' : '#fbbf24'
   );
   addLine(
-    'Micro actif',
-    media.mics.length ? media.mics.join(', ') : 'Aucun détecté (rebranchez micro/casque)',
+    tr('dash.hw.mic', 'Micro actif'),
+    media.mics.length ? media.mics.join(', ') : tr('dash.hw.micMissing', 'Aucun détecté (rebranchez micro/casque)'),
     media.mics.length ? '#4ade80' : '#fbbf24'
   );
   if (media.knownMissing && media.knownMissing.length) {
-    addLine('Connus débranchés', media.knownMissing.slice(0, 3).join(', '), '#94a3b8');
+    addLine(tr('dash.hw.unplugged', 'Connus débranchés'), media.knownMissing.slice(0, 3).join(', '), '#94a3b8');
   }
   const privWrap = document.getElementById('hw-privacy-actions');
   if (privWrap) {
@@ -137,42 +145,50 @@ function renderHardwareSummary(media, fromWebRtc = false) {
 
 function renderBriefingSummary(cfg) {
   const b = (cfg && cfg.briefing) || {};
-  const city = b.weatherPrimary ? b.weatherPrimary.name : 'Non définie';
-  const st = b.stationName ? `${b.stationName}${b.lineId ? ` (Ligne ${b.lineId})` : ''}` : 'Non définie';
-  document.getElementById('briefing-location-summary').textContent = `Météo : ${city} · Gare : ${st}`;
+  const unset = tr('briefing.locUnset', 'Non définie');
+  const city = b.weatherPrimary ? b.weatherPrimary.name : unset;
+  const st = b.stationName ? `${b.stationName}${b.lineId ? ` (${isEn() ? 'Line' : 'Ligne'} ${b.lineId})` : ''}` : unset;
+  document.getElementById('briefing-location-summary').textContent = tr('briefing.locSummary', 'Météo : {city} · Gare : {station}')
+    .replace('{city}', city)
+    .replace('{station}', st);
 }
 
 async function refreshStatus(force = false) {
   try {
     const st = await window.iaLocale.getStatus(force);
     currentConfig = st.config;
+    if (window.orvionI18n && st.config && st.config.language && st.config.language !== lastAppliedLang) {
+      lastAppliedLang = st.config.language;
+      window.orvionI18n.setLang(st.config.language);
+      refreshDynamicI18nViews();
+    }
 
     setBadge('badge-strata', st.strata.up);
     document.getElementById('detail-strata').textContent = st.strata.up
-      ? `Modèle : ${st.strata.modelId || 'actif'}`
-      : (st.strata.installed ? 'Prêt à démarrer' : 'Strata non installé');
+      ? `${tr('dash.detail.model', 'Modèle :')} ${st.strata.modelId || tr('dash.status.active', 'actif')}`
+      : (st.strata.installed ? tr('dash.detail.readyStart', 'Prêt à démarrer') : tr('dash.detail.strataMissing', 'Strata non installé'));
 
     setBadge('badge-ollama', st.ollama.up);
     document.getElementById('detail-ollama').textContent = st.ollama.up
-      ? `${st.ollama.count} modèle(s) disponible(s)`
-      : (st.ollama.installed ? 'Prêt à démarrer' : 'Ollama non installé');
+      ? tr('dash.detail.ollamaModels', '{n} modèle(s) disponible(s)').replace('{n}', st.ollama.count)
+      : (st.ollama.installed ? tr('dash.detail.readyStart', 'Prêt à démarrer') : tr('dash.detail.ollamaMissing', 'Ollama non installé'));
 
     setBadge('badge-hermes', st.hermes.up);
-    document.getElementById('detail-hermes').textContent = st.hermes.installed ? st.hermes.detail : 'Hermes non installé';
+    document.getElementById('detail-hermes').textContent = st.hermes.installed ? st.hermes.detail : tr('dash.detail.hermesMissing', 'Hermes non installé');
 
     const sense = st.orvionSense || { up: false, installed: false, ready: false };
     setBadge('badge-orvion-sense', sense.up);
     document.getElementById('detail-orvion-sense').textContent = sense.up
-      ? `Actif · ${sense.license || 'GPL-3.0-only'} (port 8790)`
-      : (sense.ready ? 'Prêt à démarrer (100 % GPLv3)' : (sense.installed ? 'Environnement à installer (1 clic)' : 'Module absent'));
+      ? tr('dash.detail.senseActive', 'Actif · {lic} (port 8790)').replace('{lic}', sense.license || 'GPL-3.0-only')
+      : (sense.ready ? tr('dash.detail.senseReady', 'Prêt à démarrer (100 % GPLv3)') : (sense.installed ? tr('dash.detail.senseSetup', 'Environnement à installer (1 clic)') : tr('dash.detail.senseMissing', 'Module absent')));
     const setupBtn = document.getElementById('btn-setup-sense');
     if (setupBtn) setupBtn.classList.toggle('hidden', Boolean(sense.ready || !sense.installed));
 
     const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
-    document.getElementById('global-status').textContent = `${upCount} / 4 services actifs`;
+    document.getElementById('global-status').textContent = tr('dash.status.servicesCount', '{n} / 4 services actifs').replace('{n}', upCount);
     const svcBadge = document.getElementById('dash-cat-services-badge');
     if (svcBadge) {
-      svcBadge.textContent = `${upCount} / 4 actifs`;
+      svcBadge.textContent = tr('dash.status.activeBadge', '{n} / 4 actifs').replace('{n}', upCount);
       svcBadge.className = `badge ${upCount >= 2 ? 'ok' : (upCount === 1 ? 'warn' : 'off')}`;
     }
     const dot = document.getElementById('global-status-dot');
@@ -180,12 +196,12 @@ async function refreshStatus(force = false) {
       dot.classList.remove('ok', 'warn', 'off');
       dot.classList.add(upCount >= 2 ? 'ok' : (upCount === 1 ? 'warn' : 'off'));
     }
-    document.getElementById('last-update').textContent = `Mis à jour : ${st.timestamp}`;
+    document.getElementById('last-update').textContent = `${tr('dash.status.updated', 'Mis à jour :')} ${st.timestamp}`;
 
     const hw = st.hwSpec;
     if (hw) {
-      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v2.10';
-      document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} Go`;
+      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v3.0.0';
+      document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} ${memUnit()}`;
       const ramBar = document.getElementById('ram-bar');
       if (ramBar && hw.totalRamGB > 0) {
         const usedPct = Math.min(100, Math.max(0, Math.round(((hw.totalRamGB - hw.freeRamGB) / hw.totalRamGB) * 100)));
@@ -196,7 +212,7 @@ async function refreshStatus(force = false) {
         cpuBadge.textContent = `CPU ${hw.cpuPct}%`;
       }
       document.getElementById('disk-info').textContent = hw.disk
-        ? `Disque libre : ${hw.disk.freeGB} / ${hw.disk.totalGB} Go`
+        ? `${tr('dash.disk.free', 'Disque libre :')} ${hw.disk.freeGB} / ${hw.disk.totalGB} ${memUnit()}`
         : `${hw.logicalCores} threads CPU`;
 
       if (hw.gpu && hw.gpu.totalMiB > 0) {
@@ -204,12 +220,12 @@ async function refreshStatus(force = false) {
         const totalGb = (hw.gpu.totalMiB / 1024).toFixed(1);
         const pct = Math.min(100, Math.round((hw.gpu.usedMiB / hw.gpu.totalMiB) * 100));
         document.getElementById('gpu-vram').textContent = hw.gpu.exact
-          ? `${usedGb} / ${totalGb} Go`
-          : `~${totalGb} Go`;
+          ? `${usedGb} / ${totalGb} ${memUnit()}`
+          : `~${totalGb} ${memUnit()}`;
         document.getElementById('gpu-bar').style.width = `${pct}%`;
         document.getElementById('gpu-name').textContent = `${hw.gpu.name} (${hw.gpu.vendor.toUpperCase()})`;
       } else {
-        document.getElementById('gpu-vram').textContent = 'CPU seul';
+        document.getElementById('gpu-vram').textContent = tr('dash.gpu.cpuOnly', 'CPU seul');
         document.getElementById('gpu-bar').style.width = '0%';
         document.getElementById('gpu-name').textContent = hw.cpuModel;
       }
@@ -220,7 +236,7 @@ async function refreshStatus(force = false) {
       : '—';
 
     document.getElementById('toggle-autostart').checked = Boolean(st.autostart);
-    document.getElementById('autostart-label').textContent = st.autostart ? 'Auto Windows activé' : 'Auto Windows désactivé';
+    document.getElementById('autostart-label').textContent = st.autostart ? tr('dash.autostart.on', 'Auto Windows activé') : tr('dash.autostart.off', 'Auto Windows désactivé');
     const uiCfg = (st.config && st.config.ui) || {};
     document.getElementById('toggle-tray').checked = Boolean(uiCfg.minimizeToTray);
     document.getElementById('toggle-watchdog').checked = Boolean(uiCfg.watchdogEnabled);
@@ -229,9 +245,6 @@ async function refreshStatus(force = false) {
     if (updChk) updChk.checked = Boolean(uiCfg.checkUpdates);
     document.getElementById('toggle-simple-mode').checked = Boolean(uiCfg.simpleMode);
     document.body.classList.toggle('simple-mode', Boolean(uiCfg.simpleMode));
-    if (window.orvionI18n && st.config && st.config.language) {
-      window.orvionI18n.setLang(st.config.language);
-    }
     applyTheme((uiCfg && uiCfg.theme) || 'dark');
     if (typeof applyDashboardPrefs === 'function') {
       applyDashboardPrefs(uiCfg, false);
@@ -250,7 +263,7 @@ async function refreshStatus(force = false) {
       openWizard();
     }
   } catch {
-    document.getElementById('global-status').textContent = 'Erreur statut';
+    document.getElementById('global-status').textContent = tr('dash.status.error', 'Erreur statut');
     const dot = document.getElementById('global-status-dot');
     if (dot) {
       dot.classList.remove('ok', 'warn');
@@ -264,18 +277,25 @@ async function refreshStatus(force = false) {
 // ---------------------------------------------------------------------------
 async function loadCatalog(force = false) {
   const banner = document.getElementById('hw-banner');
-  banner.textContent = 'Analyse matérielle et vérification des moteurs…';
+  banner.textContent = tr('models.banner.scanning', 'Analyse matérielle et vérification des moteurs…');
   lastCatalog = await window.iaLocale.getHardwareCatalog(force);
+  renderCatalogBanner();
+  renderCatalogCards();
+}
+
+function renderCatalogBanner() {
+  if (!lastCatalog) return;
+  const banner = document.getElementById('hw-banner');
   const { hw, installedEngines, ollamaModels } = lastCatalog;
 
   banner.textContent = '';
   const left = document.createElement('div');
-  const gText = hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} Go VRAM)` : 'Pas de GPU dédié';
+  const gText = hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} ${memUnit()} VRAM)` : tr('models.banner.noGpu', 'Pas de GPU dédié');
   const strong = document.createElement('strong');
-  strong.textContent = `Profil détecté : ${hw.tier.label}`;
+  strong.textContent = `${tr('models.banner.detected', 'Profil détecté :')} ${hw.tier.label}`;
   const sub = document.createElement('div');
   sub.className = 'muted small';
-  sub.textContent = `${gText} · ${hw.cpuModel} (${hw.logicalCores} threads) · RAM ${hw.totalRamGB} Go · Disque libre ${hw.disk ? hw.disk.freeGB : '?'} Go`;
+  sub.textContent = `${gText} · ${hw.cpuModel} (${hw.logicalCores} threads) · RAM ${hw.totalRamGB} ${memUnit()} · ${tr('models.banner.freeDisk', 'Disque libre')} ${hw.disk ? hw.disk.freeGB : '?'} ${memUnit()}`;
   left.append(strong, sub);
 
   const right = document.createElement('div');
@@ -293,7 +313,6 @@ async function loadCatalog(force = false) {
     mkChip('Orvion Sense', installedEngines.orvionSense)
   );
   banner.append(left, right);
-  renderCatalogCards();
 }
 
 function renderCatalogCards() {
@@ -303,10 +322,10 @@ function renderCatalogCards() {
   grid.textContent = '';
 
   const fitMap = {
-    optimal: ['Optimal', 'ok'],
-    good: ['Fluide', 'info'],
-    tight: ['Limite', 'warn'],
-    incompatible: ['Incompatible', 'off'],
+    optimal: [tr('models.fit.optimal', 'Optimal'), 'ok'],
+    good: [tr('models.fit.good', 'Fluide'), 'info'],
+    tight: [tr('models.fit.tight', 'Limite'), 'warn'],
+    incompatible: [tr('models.fit.incompatible', 'Incompatible'), 'off'],
   };
 
   let items = lastCatalog.recommendations;
@@ -326,7 +345,7 @@ function renderCatalogCards() {
     nm.textContent = m.name;
     const ep = document.createElement('div');
     ep.className = 'service-endpoint';
-    ep.textContent = `${m.engine.toUpperCase()} · ${m.params} · ~${m.diskGB} Go disque`;
+    ep.textContent = `${m.engine.toUpperCase()} · ${m.params} · ~${m.diskGB} ${memUnit()} ${tr('models.card.disk', 'disque')}`;
     titleWrap.append(nm, ep);
 
     const [fitLabel, fitCls] = fitMap[m.fit] || ['—', ''];
@@ -348,20 +367,24 @@ function renderCatalogCards() {
       return s;
     };
     meta.append(mkTag(m.speedEstimate, 'info'));
-    meta.append(mkTag(m.uncensored ? 'Non censuré' : 'Standard', m.uncensored ? 'warn' : ''));
-    if (m.isInstalled) meta.append(mkTag('Installé', 'ok'));
+    meta.append(mkTag(m.uncensored ? tr('models.card.uncensored', 'Non censuré') : tr('models.card.standard', 'Standard'), m.uncensored ? 'warn' : ''));
+    if (m.isInstalled) meta.append(mkTag(tr('models.card.installed', 'Installé'), 'ok'));
 
     const params = document.createElement('div');
     params.className = 'model-params';
     const rp = m.recommendedParams;
-    params.textContent = `Auto-réglage pour ce PC : contexte ${rp.context} · KV ${rp.kv} · vision ${rp.vision} · écoute ${rp.asrDevice.toUpperCase()}. ${rp.note}`;
+    params.textContent = tr('models.card.autoTune', 'Auto-réglage pour ce PC : contexte {ctx} · KV {kv} · vision {vision} · écoute {asr}.')
+      .replace('{ctx}', rp.context)
+      .replace('{kv}', rp.kv)
+      .replace('{vision}', rp.vision)
+      .replace('{asr}', rp.asrDevice.toUpperCase()) + (rp.note && !isEn() ? ` ${rp.note}` : '');
 
     const actions = document.createElement('div');
     actions.className = 'service-actions';
 
     const applyBtn = document.createElement('button');
     applyBtn.className = 'btn btn-sm btn-primary';
-    applyBtn.textContent = m.isInstalled ? 'Activer & adapter' : 'Appliquer ce profil';
+    applyBtn.textContent = m.isInstalled ? tr('models.btn.activate', 'Activer & adapter') : tr('models.btn.apply', 'Appliquer ce profil');
     applyBtn.disabled = m.fit === 'incompatible';
     applyBtn.addEventListener('click', async () => {
       if (m.uncensored && !(await askConfirm(
@@ -377,7 +400,7 @@ function renderCatalogCards() {
     if (m.engine === 'ollama' && !m.isInstalled) {
       const dlBtn = document.createElement('button');
       dlBtn.className = 'btn btn-sm btn-ghost';
-      dlBtn.textContent = `Télécharger (${m.diskGB} Go)`;
+      dlBtn.textContent = tr('models.btn.download', 'Télécharger ({gb} Go)').replace('{gb}', m.diskGB);
       dlBtn.disabled = !lastCatalog.installedEngines.ollama || m.fit === 'incompatible';
       dlBtn.addEventListener('click', async () => {
         if (m.uncensored && !(await askConfirm(
@@ -393,7 +416,7 @@ function renderCatalogCards() {
     } else if (m.engine === 'ollama' && m.isInstalled) {
       const rmBtn = document.createElement('button');
       rmBtn.className = 'btn btn-sm btn-danger';
-      rmBtn.textContent = 'Supprimer';
+      rmBtn.textContent = tr('models.btn.delete', 'Supprimer');
       rmBtn.addEventListener('click', async () => {
         if (!(await askConfirm('Supprimer le modèle', `Supprimer ${m.pullTag} du disque ?`))) return;
         const r = await window.iaLocale.ollamaRemove(m.pullTag);
@@ -404,7 +427,7 @@ function renderCatalogCards() {
     } else if (m.engine === 'strata' && !m.isInstalled && (m.pack === 'Compact' || m.pack === 'Balanced-v3')) {
       const dlBtn = document.createElement('button');
       dlBtn.className = 'btn btn-sm btn-ghost';
-      dlBtn.textContent = `Télécharger (${m.diskGB} Go · SHA-256)`;
+      dlBtn.textContent = tr('models.btn.downloadSha', 'Télécharger ({gb} Go · SHA-256)').replace('{gb}', m.diskGB);
       dlBtn.disabled = m.fit === 'incompatible';
       dlBtn.addEventListener('click', async () => {
         if (!(await askConfirm(
@@ -484,26 +507,26 @@ function renderChatEmptyState(box) {
   wrap.className = 'chat-empty chat-empty-card';
   const t = document.createElement('h3');
   t.className = 'chat-empty-title';
-  t.textContent = 'Que puis-je faire pour vous ?';
+  t.textContent = tr('chat.emptyTitle', 'Que puis-je faire pour vous ?');
   const sub = document.createElement('p');
   sub.className = 'chat-empty-sub';
-  sub.textContent = '100 % local · streaming SSE · voix, vision, RAG, agent supervisé et pilotage Windows.';
+  sub.textContent = tr('chat.emptySub', '100 % local · streaming SSE · voix, vision, RAG, agent supervisé et pilotage Windows.');
   const grid = document.createElement('div');
   grid.className = 'chat-starter-grid';
 
   const starters = [
     {
-      title: '💻 État de mon PC',
-      desc: 'Lire heure, mémoire RAM et batterie',
+      title: tr('chat.starter.pcTitle', '💻 État de mon PC'),
+      desc: tr('chat.starter.pcDesc', 'Lire heure, mémoire RAM et batterie'),
       run: () => {
         const inp = document.getElementById('chat-input');
-        inp.value = 'Donne-moi l’état de mon PC';
+        inp.value = tr('chat.starter.pcPrompt', 'Donne-moi l’état de mon PC');
         document.getElementById('chat-form').requestSubmit();
       },
     },
     {
-      title: '🤖 Planifier une action',
-      desc: 'Ouvrir l’agent supervisé (/agent)',
+      title: tr('chat.starter.agentTitle', '🤖 Planifier une action'),
+      desc: tr('chat.starter.agentDesc', 'Ouvrir l’agent supervisé (/agent)'),
       run: () => {
         const inp = document.getElementById('chat-input');
         inp.value = '/agent ';
@@ -511,17 +534,17 @@ function renderChatEmptyState(box) {
       },
     },
     {
-      title: '🌐 Résumer Wikipédia',
-      desc: 'Lecteur Web anti-SSRF (/web)',
+      title: tr('chat.starter.webTitle', '🌐 Résumer Wikipédia'),
+      desc: tr('chat.starter.webDesc', 'Lecteur Web anti-SSRF (/web)'),
       run: () => {
         const inp = document.getElementById('chat-input');
-        inp.value = '/web https://fr.wikipedia.org/wiki/Intelligence_artificielle';
+        inp.value = tr('chat.starter.webPrompt', '/web https://fr.wikipedia.org/wiki/Intelligence_artificielle');
         inp.focus();
       },
     },
     {
-      title: '🎙 Mode Direct',
-      desc: 'Conversation vocale fluide temps réel',
+      title: tr('chat.starter.liveTitle', '🎙 Mode Direct'),
+      desc: tr('chat.starter.liveDesc', 'Conversation vocale fluide temps réel'),
       run: () => {
         const btn = document.getElementById('btn-chat-live');
         if (btn) btn.click();
@@ -548,12 +571,13 @@ function renderChatEmptyState(box) {
 
 function newChat() {
   chatPendingAgent = null;
-  currentChat = { id: null, title: 'Nouvelle discussion', messages: [] };
-  document.getElementById('chat-current-title').textContent = 'Nouvelle discussion';
+  const newTitle = tr('chat.newTitle', 'Nouvelle discussion');
+  currentChat = { id: null, title: newTitle, messages: [] };
+  document.getElementById('chat-current-title').textContent = newTitle;
   const box = document.getElementById('chat-messages');
   box.textContent = '';
   renderChatEmptyState(box);
-  document.getElementById('chat-meta').textContent = 'Prêt · streaming actif';
+  document.getElementById('chat-meta').textContent = tr('chat.metaReady', 'Prêt · streaming actif');
   renderChatList();
 }
 
@@ -867,10 +891,39 @@ window.iaLocale.onSenseSetupProgress((d) => {
 });
 document.getElementById('btn-open-privacy-cam').addEventListener('click', () => window.iaLocale.openWindowsSettings('webcam'));
 document.getElementById('btn-open-privacy-mic').addEventListener('click', () => window.iaLocale.openWindowsSettings('microphone'));
+function refreshDynamicI18nViews() {
+  try { renderCatalogBanner(); } catch {}
+  try { renderCatalogCards(); } catch {}
+  try { renderStyleGrid(); } catch {}
+  try { renderVoicesGrid(); } catch {}
+  try { refreshRoutinesUi(); } catch {}
+  try { loadMcpUi(true); } catch {}
+  try { renderPromptsModalList(); } catch {}
+  try { refreshWebStatusUi(); } catch {}
+  try { refreshFacesUi(); } catch {}
+  try { if (currentConfig) renderBriefingSummary(currentConfig); } catch {}
+  try {
+    const sampleEl = document.getElementById('voice-sample-text');
+    if (sampleEl) {
+      const frDef = 'Bonjour ! Je suis Orvion, ton assistant IA local et libre.';
+      const enDef = 'Hello! I am Orvion, your local open-source AI assistant.';
+      if (sampleEl.value === frDef || sampleEl.value === enDef || !sampleEl.value.trim()) {
+        sampleEl.value = tr('voice.sampleDefault', enDef);
+      }
+    }
+  } catch {}
+  try {
+    if (currentChat && (!currentChat.messages || !currentChat.messages.length)) newChat();
+  } catch {}
+}
+
 document.getElementById('btn-lang-toggle').addEventListener('click', async () => {
   const next = window.orvionI18n.getLang() === 'fr' ? 'en' : 'fr';
+  lastAppliedLang = next;
   window.orvionI18n.setLang(next);
+  refreshDynamicI18nViews();
   currentConfig = await window.iaLocale.saveConfig({ language: next });
+  refreshStatus(false);
 });
 function applyTheme(theme) {
   const mode = theme === 'light' ? 'light' : 'dark';
@@ -2987,11 +3040,11 @@ function renderStyleGrid() {
     const card = document.createElement('div');
     card.className = `style-card ${st.id === selectedId ? 'selected' : ''}`;
     const name = document.createElement('strong');
-    name.textContent = st.name;
+    name.textContent = tr(`style.${st.id}.name`, st.name);
     name.style.fontSize = '13px';
     const desc = document.createElement('div');
     desc.className = 'muted small';
-    desc.textContent = st.tagline;
+    desc.textContent = tr(`style.${st.id}.tagline`, st.tagline);
     card.append(name, desc);
     card.addEventListener('click', () => {
       voiceState.style.presetId = st.id;
@@ -3008,7 +3061,7 @@ function renderVoicesGrid() {
   const curId = (voiceState.voice && voiceState.voice.activeVoice) || 'fr_FR-siwis-medium';
   const curVoice = (voiceState.voices || []).find((x) => x.id === curId) || (voiceState.voices || [])[0];
   document.getElementById('voice-selected-summary').textContent = curVoice
-    ? `Active : ${curVoice.gender === 'female' ? '♀' : '♂'} ${curVoice.name} (${curVoice.license})`
+    ? `${tr('voice.activePrefix', 'Active :')} ${curVoice.gender === 'female' ? '♀' : '♂'} ${curVoice.name} (${curVoice.license})`
     : '';
 
   const items = (voiceState.voices || []).filter((v) => filter === 'all' || v.gender === filter);
@@ -3036,7 +3089,7 @@ function renderVoicesGrid() {
     tEng.textContent = v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
     const t2 = document.createElement('span');
     t2.className = `badge ${v.installed ? 'ok' : 'warn'}`;
-    t2.textContent = v.installed ? 'Installée' : `${v.sizeMb} Mo`;
+    t2.textContent = v.installed ? tr('voice.installed', 'Installée') : `${v.sizeMb} ${mbUnit()}`;
     tags.append(tEng, t1, tLic, t2);
     top.append(nm, tags);
 
@@ -3048,7 +3101,7 @@ function renderVoicesGrid() {
     actions.className = 'service-actions';
     const selBtn = document.createElement('button');
     selBtn.className = `btn btn-sm ${isSelected ? 'btn-primary' : 'btn-ghost'}`;
-    selBtn.textContent = isSelected ? 'Sélectionnée' : 'Choisir';
+    selBtn.textContent = isSelected ? tr('voice.selected', 'Sélectionnée') : tr('voice.choose', 'Choisir');
     selBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       voiceState.voice.activeVoice = v.id;
@@ -3059,7 +3112,7 @@ function renderVoicesGrid() {
     if (v.installed) {
       const playBtn = document.createElement('button');
       playBtn.className = 'btn btn-sm btn-ghost';
-      playBtn.textContent = 'Écouter';
+      playBtn.textContent = tr('voice.testBtn', 'Écouter');
       playBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await runVoicePreview(v.id);
@@ -3068,11 +3121,11 @@ function renderVoicesGrid() {
     } else {
       const dlBtn = document.createElement('button');
       dlBtn.className = 'btn btn-sm btn-ghost';
-      dlBtn.textContent = `Télécharger (${v.sizeMb} Mo)`;
+      dlBtn.textContent = tr('voice.download', 'Télécharger ({mb} Mo)').replace('{mb}', v.sizeMb);
       dlBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         dlBtn.disabled = true;
-        dlBtn.textContent = 'Téléchargement…';
+        dlBtn.textContent = tr('voice.downloading', 'Téléchargement…');
         const r = await window.iaLocale.downloadSenseVoice(v.voiceId);
         showToast(r.ok ? r.message : r.error);
         await loadVoicesStyle();
@@ -3391,29 +3444,32 @@ document.getElementById('btn-test-av-start').addEventListener('click', async () 
 });
 
 // Command Palette (Ctrl+K)
-const COMMANDS = [
-  ['Mini-widget bureau (horloge, micro, CPU/VRAM)', () => window.iaLocale.toggleMiniWidget()],
-  ['Bibliothèque de prompts & commandes slash', () => { const b = document.getElementById('btn-chat-prompts'); if (b) b.click(); }],
-  ['Dictée universelle Windows (Ctrl+Alt+D)', () => window.iaLocale.toggleDictation()],
-  ['Compte-rendu de réunion local (Audio PC + Micro)', () => { document.querySelector('[data-tab="knowledge"]').click(); setTimeout(() => { const el = document.getElementById('meeting-title-input'); if (el) el.focus(); }, 100); }],
-  ['Routine : Mode Travail', () => runRoutineUi('work')],
-  ['Routine : Mode Soirée / Jeu', () => runRoutineUi('evening-game')],
-  ['Mode IA Max (tout démarrer)', () => document.getElementById('btn-mode-max').click()],
-  ['Mode Veille plein écran (Ctrl+Shift+O)', () => document.getElementById('btn-mode-standby').click()],
-  ['Capturer l’écran dans le Chat IA', () => { document.querySelector('[data-tab="chat"]').click(); document.getElementById('btn-chat-screen').click(); }],
-  ['Mode Jeu (libérer ~15 Go VRAM)', () => document.getElementById('btn-mode-game').click()],
-  ['Mode Bureau (texte + Telegram)', () => document.getElementById('btn-mode-desk').click()],
-  ['Tout arrêter', () => document.getElementById('btn-stop-all').click()],
-  ['Ouvrir Tableau de bord', () => document.querySelector('[data-tab="dashboard"]').click()],
-  ['Ouvrir Modèles & Matériel', () => document.querySelector('[data-tab="models"]').click()],
-  ['Ouvrir Voix & Style', () => document.querySelector('[data-tab="voice"]').click()],
-  ['Ouvrir Chat IA', () => document.querySelector('[data-tab="chat"]').click()],
-  ['Ouvrir Mémoire & Documents (RAG)', () => document.querySelector('[data-tab="knowledge"]').click()],
-  ['Ouvrir Telegram & Calendriers', () => document.querySelector('[data-tab="briefing"]').click()],
-  ['Lancer Doctor (Tout tester)', () => { document.querySelector('[data-tab="logs"]').click(); runDoctorUi(); }],
-  ['Nouvelle discussion', () => { document.querySelector('[data-tab="chat"]').click(); newChat(); }],
-  ['Copier diagnostic anonymisé', () => document.getElementById('btn-diag-copy').click()],
-];
+function getCommands() {
+  const en = isEn();
+  return [
+    [en ? 'Desktop mini-widget (clock, mic, CPU/VRAM)' : 'Mini-widget bureau (horloge, micro, CPU/VRAM)', () => window.iaLocale.toggleMiniWidget()],
+    [en ? 'Prompt library & slash commands' : 'Bibliothèque de prompts & commandes slash', () => { const b = document.getElementById('btn-chat-prompts'); if (b) b.click(); }],
+    [en ? 'Universal Windows dictation (Ctrl+Alt+D)' : 'Dictée universelle Windows (Ctrl+Alt+D)', () => window.iaLocale.toggleDictation()],
+    [en ? 'Local meeting notes (PC Audio + Mic)' : 'Compte-rendu de réunion local (Audio PC + Micro)', () => { document.querySelector('[data-tab="knowledge"]').click(); setTimeout(() => { const el = document.getElementById('meeting-title-input'); if (el) el.focus(); }, 100); }],
+    [en ? 'Routine: Work Mode' : 'Routine : Mode Travail', () => runRoutineUi('work')],
+    [en ? 'Routine: Evening / Game Mode' : 'Routine : Mode Soirée / Jeu', () => runRoutineUi('evening-game')],
+    [en ? 'Max AI Mode (start all)' : 'Mode IA Max (tout démarrer)', () => document.getElementById('btn-mode-max').click()],
+    [en ? 'Full-screen Standby Mode (Ctrl+Shift+O)' : 'Mode Veille plein écran (Ctrl+Shift+O)', () => document.getElementById('btn-mode-standby').click()],
+    [en ? 'Capture screen into AI Chat' : 'Capturer l’écran dans le Chat IA', () => { document.querySelector('[data-tab="chat"]').click(); document.getElementById('btn-chat-screen').click(); }],
+    [en ? 'Game Mode (free ~15 GB VRAM)' : 'Mode Jeu (libérer ~15 Go VRAM)', () => document.getElementById('btn-mode-game').click()],
+    [en ? 'Desk Mode (text + Telegram)' : 'Mode Bureau (texte + Telegram)', () => document.getElementById('btn-mode-desk').click()],
+    [en ? 'Stop all services' : 'Tout arrêter', () => document.getElementById('btn-stop-all').click()],
+    [en ? 'Open Dashboard' : 'Ouvrir Tableau de bord', () => document.querySelector('[data-tab="dashboard"]').click()],
+    [en ? 'Open Models & Hardware' : 'Ouvrir Modèles & Matériel', () => document.querySelector('[data-tab="models"]').click()],
+    [en ? 'Open Voice & Style' : 'Ouvrir Voix & Style', () => document.querySelector('[data-tab="voice"]').click()],
+    [en ? 'Open AI Chat' : 'Ouvrir Chat IA', () => document.querySelector('[data-tab="chat"]').click()],
+    [en ? 'Open Memory & Documents (RAG)' : 'Ouvrir Mémoire & Documents (RAG)', () => document.querySelector('[data-tab="knowledge"]').click()],
+    [en ? 'Open Telegram & Calendars' : 'Ouvrir Telegram & Calendriers', () => document.querySelector('[data-tab="briefing"]').click()],
+    [en ? 'Run Doctor (All checks)' : 'Lancer Doctor (Tout tester)', () => { document.querySelector('[data-tab="logs"]').click(); runDoctorUi(); }],
+    [en ? 'New chat' : 'Nouvelle discussion', () => { document.querySelector('[data-tab="chat"]').click(); newChat(); }],
+    [en ? 'Copy anonymized diagnostics' : 'Copier diagnostic anonymisé', () => document.getElementById('btn-diag-copy').click()],
+  ];
+}
 function openCmdPalette() {
   const modal = document.getElementById('cmd-modal');
   modal.classList.remove('hidden');
@@ -3426,7 +3482,7 @@ function renderCmdList(q) {
   const list = document.getElementById('cmd-list');
   list.textContent = '';
   const f = q.toLowerCase();
-  for (const [label, fn] of COMMANDS.filter(([l]) => l.toLowerCase().includes(f))) {
+  for (const [label, fn] of getCommands().filter(([l]) => l.toLowerCase().includes(f))) {
     const item = document.createElement('div');
     item.className = 'cmd-item';
     item.textContent = label;
@@ -3530,7 +3586,7 @@ function renderMemoryList(mem) {
 function renderRagDocs(summary) {
   const badge = document.getElementById('rag-summary-badge');
   const embTag = summary.embeddedChunks ? ` · ${summary.embeddedChunks} emb` : '';
-  badge.textContent = `${summary.docCount || 0} doc · ${summary.chunkCount || 0} fragments${embTag}`;
+  badge.textContent = `${summary.docCount || 0} doc · ${summary.chunkCount || 0} ${tr('knowledge.ragChunks', 'fragments')}${embTag}`;
   const chkEmb = document.getElementById('chk-rag-embeddings');
   const selMod = document.getElementById('sel-rag-model');
   if (chkEmb && typeof summary.embeddingsEnabled === 'boolean') chkEmb.checked = summary.embeddingsEnabled;
@@ -3541,7 +3597,7 @@ function renderRagDocs(summary) {
   if (!docs.length) {
     const empty = document.createElement('div');
     empty.className = 'muted small';
-    empty.textContent = 'Aucun document indexé. Ajoutez des fichiers locaux (.txt, .md, .pdf, .docx).';
+    empty.textContent = tr('knowledge.ragEmpty', 'Aucun document indexé. Ajoutez des fichiers locaux (.txt, .md, .pdf, .docx).');
     box.appendChild(empty);
     return;
   }
@@ -3553,14 +3609,14 @@ function renderRagDocs(summary) {
     nm.textContent = doc.name;
     const meta = document.createElement('div');
     meta.className = 'muted small';
-    meta.textContent = `${doc.chunkCount} fragment(s) · ${Math.max(1, Math.round((doc.size || 0) / 1024))} Ko`;
+    meta.textContent = `${doc.chunkCount} ${tr('knowledge.ragChunk', 'fragment(s)')} · ${Math.max(1, Math.round((doc.size || 0) / 1024))} ${isEn() ? 'KB' : 'Ko'}`;
     left.append(nm, meta);
     const acts = document.createElement('div');
     acts.style.display = 'flex';
     acts.style.gap = '4px';
     const openBtn = document.createElement('button');
     openBtn.className = 'btn btn-sm btn-ghost';
-    openBtn.textContent = 'Ouvrir';
+    openBtn.textContent = tr('knowledge.ragOpen', 'Ouvrir');
     openBtn.addEventListener('click', async () => {
       const or = await window.iaLocale.ragOpenSource(doc.id);
       if (!or.ok) showToast(or.error || 'Ouverture impossible.');
@@ -3930,7 +3986,7 @@ async function refreshWebStatusUi() {
   const st = await window.iaLocale.webStatus();
   const badge = document.getElementById('web-mode-badge');
   if (badge) {
-    badge.textContent = st.offlineStrict ? 'Hors-ligne strict' : 'Anti-SSRF · Autorisation';
+    badge.textContent = st.offlineStrict ? tr('web.offlineBadge', 'Hors-ligne strict') : tr('web.onlineBadge', 'Anti-SSRF · Autorisation');
     badge.className = `badge ${st.offlineStrict ? 'warn' : 'info'}`;
   }
   const box = document.getElementById('web-domains-list');
@@ -3940,7 +3996,7 @@ async function refreshWebStatusUi() {
   if (!domains.length) {
     const empty = document.createElement('span');
     empty.className = 'muted small';
-    empty.textContent = 'Aucun domaine mémorisé (demande à chaque accès).';
+    empty.textContent = tr('web.domainsEmpty', 'Aucun domaine mémorisé (demande à chaque accès).');
     box.appendChild(empty);
     return;
   }
@@ -4111,11 +4167,11 @@ async function refreshFacesUi() {
   const badge = document.getElementById('face-status-badge');
   const dlBtn = document.getElementById('btn-face-download');
   if (st && st.ready) {
-    badge.textContent = `Prêt · ${st.profiles_count || 0} profil(s)`;
+    badge.textContent = tr('face.ready', 'Prêt · {n} profil(s)').replace('{n}', st.profiles_count || 0);
     badge.className = 'badge ok';
     dlBtn.classList.add('hidden');
   } else {
-    badge.textContent = st && st.mediapipe_installed ? 'Modèle absent' : 'Sense requis';
+    badge.textContent = st && st.mediapipe_installed ? tr('face.modelMissing', 'Modèle absent') : tr('face.senseRequired', 'Sense requis');
     badge.className = 'badge warn';
     if (st && st.mediapipe_installed && !st.model_installed) dlBtn.classList.remove('hidden');
   }
@@ -4519,13 +4575,14 @@ async function refreshRoutinesUi() {
     head.className = 'routine-head';
     const name = document.createElement('span');
     name.className = 'routine-name';
-    name.textContent = `${r.icon || '⚡'} ${r.name}`;
+    const rName = r.builtin ? tr(`routines.${r.id}.name`, r.name) : r.name;
+    name.textContent = `${r.icon || '⚡'} ${rName}`;
     head.appendChild(name);
     if (!r.builtin) {
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'chat-del';
-      del.title = 'Supprimer cette routine';
+      del.title = tr('routines.delTitle', 'Supprimer cette routine');
       del.textContent = '×';
       del.addEventListener('click', async () => {
         await window.iaLocale.routinesDelete(r.id);
@@ -4535,13 +4592,15 @@ async function refreshRoutinesUi() {
     }
     const desc = document.createElement('div');
     desc.className = 'routine-desc';
-    desc.textContent = r.description || `${(r.steps || []).length} étape(s)`;
+    desc.textContent = r.builtin
+      ? tr(`routines.${r.id}.desc`, r.description || `${(r.steps || []).length} step(s)`)
+      : (r.description || `${(r.steps || []).length} ${isEn() ? 'step(s)' : 'étape(s)'}`);
     const actRow = document.createElement('div');
     actRow.className = 'routine-actions';
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
     runBtn.className = 'btn btn-sm btn-primary';
-    runBtn.textContent = 'Lancer';
+    runBtn.textContent = tr('routines.run', 'Lancer');
     runBtn.addEventListener('click', () => runRoutineUi(r.id));
     actRow.appendChild(runBtn);
     card.append(head, desc, actRow);
@@ -4551,11 +4610,11 @@ async function refreshRoutinesUi() {
 
 async function runRoutineUi(id) {
   const out = document.getElementById('routines-output');
-  if (out) out.textContent = 'Exécution de la routine…';
+  if (out) out.textContent = tr('routines.running', 'Exécution de la routine…');
   const res = await window.iaLocale.routinesRun(id);
   if (!res || !res.ok) {
-    showToast((res && res.error) || 'Échec de la routine.');
-    if (out) out.textContent = (res && res.error) || 'Échec.';
+    showToast((res && res.error) || tr('routines.failed', 'Échec de la routine.'));
+    if (out) out.textContent = (res && res.error) || tr('routines.failed', 'Échec.');
     return;
   }
   const summary = [`✓ ${res.routine.name}`, ...(res.logLines || [])].join('\n');
@@ -4955,26 +5014,30 @@ function syncRagWatchUi() {
 
 let mcpPresetsCache = [];
 
-async function loadMcpUi() {
+async function loadMcpUi(forcePresets = false) {
   const presetSel = document.getElementById('mcp-preset-select');
   const listEl = document.getElementById('mcp-servers-list');
   if (!presetSel || !listEl || !window.iaLocale.mcpList) return;
   if (!mcpPresetsCache.length) {
     mcpPresetsCache = (await window.iaLocale.mcpPresets()) || [];
+  }
+  if (forcePresets || !presetSel.options.length) {
+    const prevVal = presetSel.value;
     presetSel.textContent = '';
     for (const p of mcpPresetsCache) {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = p.label;
+      opt.textContent = tr(`mcp.preset.${p.id}`, p.label);
       presetSel.appendChild(opt);
     }
+    if (prevVal) presetSel.value = prevVal;
   }
   const servers = (await window.iaLocale.mcpList()) || [];
   listEl.textContent = '';
   if (!servers.length) {
     const empty = document.createElement('div');
     empty.className = 'muted small';
-    empty.textContent = 'Aucun serveur MCP configuré. Sélectionnez un modèle ci-dessus (Git, SQLite, Fichiers, Obsidian…) pour en ajouter un.';
+    empty.textContent = tr('mcp.empty', 'Aucun serveur MCP configuré. Sélectionnez un modèle ci-dessus (Git, SQLite, Fichiers, Obsidian…) pour en ajouter un.');
     listEl.appendChild(empty);
     return;
   }
@@ -4995,7 +5058,7 @@ async function loadMcpUi() {
     const discBtn = document.createElement('button');
     discBtn.type = 'button';
     discBtn.className = 'btn btn-sm btn-primary';
-    discBtn.textContent = 'Découvrir outils';
+    discBtn.textContent = tr('mcp.discover', 'Découvrir outils');
     discBtn.addEventListener('click', async () => {
       const out = document.getElementById('mcp-tools-output');
       out.classList.remove('hidden');
@@ -5016,7 +5079,7 @@ async function loadMcpUi() {
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
     runBtn.className = 'btn btn-sm btn-ghost';
-    runBtn.textContent = 'Exécuter…';
+    runBtn.textContent = tr('mcp.run', 'Exécuter…');
     runBtn.addEventListener('click', async () => {
       const vals = await askForm(
         `Appeler un outil MCP (${s.name})`,
@@ -5412,7 +5475,7 @@ function renderPromptsModalList() {
     code.textContent = `/${p.slug}`;
     const sp = document.createElement('strong');
     sp.style.marginLeft = '6px';
-    sp.textContent = p.title;
+    sp.textContent = p.builtin ? tr(`prompts.${p.slug}.title`, p.title) : p.title;
     title.append(code, sp);
     const tpl = document.createElement('div');
     tpl.className = 'prompt-tpl';
@@ -5425,7 +5488,7 @@ function renderPromptsModalList() {
     const useBtn = document.createElement('button');
     useBtn.type = 'button';
     useBtn.className = 'btn btn-sm btn-primary';
-    useBtn.textContent = 'Insérer';
+    useBtn.textContent = tr('prompts.insert', 'Insérer');
     useBtn.addEventListener('click', () => {
       const inp = document.getElementById('chat-input');
       if (inp) {
