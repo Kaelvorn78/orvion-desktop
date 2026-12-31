@@ -35,6 +35,12 @@ class MainActivity:Activity(){
     private lateinit var question:EditText
     private lateinit var goalSpinner:Spinner
     private lateinit var gpuToggle:CheckBox
+    private lateinit var voice:VoiceConversation
+    private lateinit var dictateButton:Button
+    private lateinit var replayButton:Button
+    private lateinit var stopVoiceButton:Button
+    private lateinit var readReplies:CheckBox
+    private lateinit var voiceStatus:TextView
     private val controls=mutableListOf<View>()
     private var profiles=emptyList<ModelProfile>()
     private var remoteModels=emptyList<String>()
@@ -58,6 +64,13 @@ class MainActivity:Activity(){
         goal=runCatching{Goal.valueOf(prefs.getString("goal",Goal.BALANCED.name)!!)}.getOrDefault(Goal.BALANCED)
         selectedId=prefs.getString("profile",null)
         createScreen()
+        voice=VoiceConversation(this,{busy},{voiceStatus.text=it},{recognized->
+            val combined=VoicePolicy.insertTranscript(question.text.toString(),recognized)
+            if(combined==null)false else{
+                question.setText(combined);question.setSelection(question.text.length);true
+            }
+        },{refreshVoiceControls()})
+        refreshVoiceControls()
         renderProfiles()
         setStatus("Mode local : aucune donnée de chat envoyée au réseau.")
     }
@@ -125,6 +138,28 @@ class MainActivity:Activity(){
         root.addView(ScrollView(this).apply{addView(transcript);isFillViewport=true},LinearLayout.LayoutParams(-1,dp(220)))
         question=EditText(this).apply{hint="Ta question…";minLines=2;maxLines=5;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE}
         root.addView(question);root.addView(button("Envoyer"){sendQuestion()})
+        root.addView(label("Conversation audio (locale)",16f,accent))
+        root.addView(label("Dicte un tour, corrige puis envoie. Aucune écoute en arrière-plan.",13f,muted))
+        val voiceRow=LinearLayout(this)
+        dictateButton=Button(this).apply{text="Dicter";isAllCaps=false;setOnClickListener{voice.dictate()}}
+        stopVoiceButton=Button(this).apply{text="Arrêter audio";isAllCaps=false;setOnClickListener{voice.stop()}}
+        replayButton=Button(this).apply{text="Relire";isAllCaps=false;setOnClickListener{voice.replay()}}
+        for(b in listOf(dictateButton,stopVoiceButton,replayButton))
+            voiceRow.addView(b,LinearLayout.LayoutParams(0,-2,1f))
+        root.addView(voiceRow)
+        readReplies=CheckBox(this).apply{
+            text="Lire les réponses à voix haute (français hors ligne)";setTextColor(fg)
+            setOnCheckedChangeListener{_,checked->if(::voice.isInitialized)voice.setReadReplies(checked)}
+        }
+        root.addView(readReplies)
+        voiceStatus=label("Voix sur demande. Aucun audio envoyé au serveur.",13f,muted);root.addView(voiceStatus)
+    }
+    private fun refreshVoiceControls(){
+        if(!::voice.isInitialized)return
+        dictateButton.isEnabled=voice.canDictate
+        replayButton.isEnabled=voice.canReplay
+        stopVoiceButton.isEnabled=voice.canStop
+        readReplies.isEnabled=voice.canToggleRead
     }
     private fun resourcesNow():DeviceResources{
         val am=getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -205,34 +240,52 @@ class MainActivity:Activity(){
             if(confirmedEndpoint.isEmpty()||endpointNow!=confirmedEndpoint){setStatus("Vérifie d’abord ce serveur.");return}
             val model=remoteModels.getOrNull(remoteSpinner.selectedItemPosition)
             if(model==null){setStatus("Choisis un modèle distant.");return}
+            val audioToken=voice.beforeTurn()
             val history=turns.toList()+Turn("user",prompt);question.text.clear();append("Toi",prompt)
-            runTask("Inférence distante…",{RemoteClient(endpointNow).chat(model,history)}){r->turns.add(Turn("user",prompt));turns.add(Turn("assistant",r.text));appendReply(r)}
+            runTask("Inférence distante…",{RemoteClient(endpointNow).chat(model,history)}){r->turns.add(Turn("user",prompt));turns.add(Turn("assistant",r.text));appendReply(r,audioToken)}
         }else{
             val p=selected()?:return
             if(!store.present(p)){setStatus("Importe le modèle sélectionné.");return}
             if(resourcesNow().thermalSevere){setStatus("Téléphone trop chaud. Attends son refroidissement.");return}
             val go={
+                val audioToken=voice.beforeTurn()
                 question.text.clear();append("Toi",prompt)
                 runTask("Inférence locale ${p.backend}…",{
                     if(!local.hasModel(p)){val reason=ModelCatalog.fit(p,resourcesNow(),true);require(reason==null){reason?:"Mémoire insuffisante."}}
                     local.chat(p,store.file(p),prompt)
-                }){appendReply(it)}
+                }){appendReply(it,audioToken)}
             }
             if(p.backend==Compute.GPU)AlertDialog.Builder(this).setTitle("GPU expérimental").setMessage("Compatibilité du pilote non garantie ; aucun basculement CPU automatique.").setNegativeButton("Annuler",null).setPositiveButton("Tester"){_,_->go()}.show()
             else go()
         }
     }
     private fun append(who:String,text:String){transcript.append("\n\n$who\n$text")}
-    private fun appendReply(r:Reply){append("Orvion",r.text.ifBlank{"[Réponse vide]"});val rate=r.tokens?.takeIf{r.elapsedMs>0}?.let{String.format(Locale.FRANCE," · %.1f tok/s (usage API)",it*1000.0/r.elapsedMs)}?:"";setStatus("Réponse : ${r.elapsedMs/1000.0} s$rate")}
-    private fun resetDisplay(){turns.clear();transcript.text="Nouvelle conversation."}
+    private fun appendReply(r:Reply,audioToken:Long?){
+        append("Orvion",r.text.ifBlank{"[Réponse vide]"})
+        val rate=r.tokens?.takeIf{r.elapsedMs>0}?.let{String.format(Locale.FRANCE," · %.1f tok/s (usage API)",it*1000.0/r.elapsedMs)}?:""
+        setStatus("Réponse : ${r.elapsedMs/1000.0} s$rate")
+        voice.replyReceived(audioToken,r.text)
+    }
+    private fun resetDisplay(){if(::voice.isInitialized)voice.clearConversation();turns.clear();transcript.text="Nouvelle conversation."}
     private fun clearSession(){if(::transcript.isInitialized)resetDisplay();worker.execute{local.close()}}
     private fun setStatus(s:String){if(::status.isInitialized)status.text=s}
     private fun <T> runTask(label:String,action:()->T,done:(T)->Unit){
-        if(busy)return;busy=true;controls.forEach{it.isEnabled=false};setStatus(label)
+        if(busy)return;busy=true;controls.forEach{it.isEnabled=false};refreshVoiceControls();setStatus(label)
         worker.execute{
-            try{val result=action();runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};showProfile();done(result)}}}
-            catch(t:Throwable){runCatching{local.close()};runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};setStatus("Erreur : "+(t.message?:t.javaClass.simpleName).take(350))}}}
+            try{val result=action();runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};refreshVoiceControls();showProfile();done(result)}}}
+            catch(t:Throwable){runCatching{local.close()};runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};if(::voice.isInitialized)voice.replyFailed();refreshVoiceControls();setStatus("Erreur : "+(t.message?:t.javaClass.simpleName).take(350))}}}
         }
     }
-    override fun onDestroy(){disposed=true;worker.execute{local.close()};worker.shutdown();super.onDestroy()}
+    override fun onResume(){super.onResume();if(::voice.isInitialized)voice.resume()}
+    override fun onPause(){if(::voice.isInitialized)voice.pause();super.onPause()}
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(::voice.isInitialized)voice.focusChanged(hasFocus)
+    }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,results:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,results)
+        if(requestCode==VoiceConversation.MICROPHONE_REQUEST && ::voice.isInitialized)
+            voice.permissionResult(results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+    override fun onDestroy(){disposed=true;if(::voice.isInitialized)voice.close();worker.execute{local.close()};worker.shutdown();super.onDestroy()}
 }

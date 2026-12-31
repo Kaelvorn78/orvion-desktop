@@ -7,11 +7,11 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "io.github.kaelvorn78.orvion.mobile"
+        applicationId = "io.github.kaelvorn78.orvion.mobile.voice"
         minSdk = 29
         targetSdk = 35
         versionCode = 30000
-        versionName = "3.0.0-preview"
+        versionName = "3.0.0-voice-preview"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {
