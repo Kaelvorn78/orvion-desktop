@@ -8,6 +8,7 @@ class LocalEngine(private val cache:File):AutoCloseable {
     private var profileId:String?=null
     fun hasModel(p:ModelProfile)=profileId==p.id&&engine!=null&&conversation!=null
     fun chat(p:ModelProfile,file:File,prompt:String):Reply{
+        require(p.backend!=Compute.NPU){"Le NPU est réservé au processus expérimental distinct."}
         if(!hasModel(p)){
             close()
             val e=Engine(EngineConfig(modelPath=file.absolutePath,backend=if(p.backend==Compute.GPU)Backend.GPU() else Backend.CPU(),maxNumTokens=p.context,cacheDir=File(cache,p.id).apply{mkdirs()}.absolutePath))
