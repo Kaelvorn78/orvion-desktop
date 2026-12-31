@@ -102,3 +102,12 @@ test('benchmark reports API token usage, not number of streaming chunks',async()
     assert.equal(b.tokens,17);assert.ok(b.tokensPerSecond>0);assert.ok(b.ttftMs>=0);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('Mac installer uses a dedicated 512px icon without replacing Windows assets',()=>{
+  const pkg=require('../package.json');
+  assert.equal(pkg.build.win.icon,'assets/icon.ico');
+  assert.equal(pkg.build.mac.icon,'assets/icon-mac.png');
+  const icon=fs.readFileSync(path.join(__dirname,'..',pkg.build.mac.icon));
+  assert.equal(icon.readUInt32BE(16),512);
+  assert.equal(icon.readUInt32BE(20),512);
+});

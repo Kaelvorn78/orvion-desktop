@@ -92,7 +92,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "icon": "assets/icon.png",
+      "icon": "assets/icon-mac.png",
       "artifactName": "Orvion-${version}-mac-arm64.${ext}",
       "minimumSystemVersion": "15.0.0",
       "hardenedRuntime": true,
