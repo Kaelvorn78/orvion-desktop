@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.OpenableColumns
+import org.json.JSONArray
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
@@ -24,6 +25,11 @@ class MainActivity:Activity(){
     private lateinit var local:LocalEngine
     private lateinit var npuClient:NpuClient
     private lateinit var store:ModelStore
+    private lateinit var discovery:ModelDiscovery
+    private lateinit var discoveryStatus:TextView
+    private lateinit var deployCancelButton:Button
+    private var deployToken:DeployToken?=null
+    private var discovered=emptyList<FoundModel>()
     private lateinit var root:LinearLayout
     private lateinit var hardware:TextView
     private lateinit var status:TextView
@@ -64,7 +70,7 @@ class MainActivity:Activity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         local=LocalEngine(File(cacheDir,"models"));store=ModelStore(File(filesDir,"models"))
-        npuClient=NpuClient(applicationContext)
+        npuClient=NpuClient(applicationContext);discovery=ModelDiscovery(applicationContext)
         goal=runCatching{Goal.valueOf(prefs.getString("goal",Goal.BALANCED.name)!!)}.getOrDefault(Goal.BALANCED)
         selectedId=prefs.getString("profile",null)
         createScreen()
@@ -77,6 +83,9 @@ class MainActivity:Activity(){
         refreshVoiceControls()
         renderProfiles()
         setStatus("Mode local : aucune donnée de chat envoyée au réseau.")
+        discovered=discovery.cached()
+        updateDiscovery("Cache indicatif, aucune empreinte vérifiée.")
+        if(discovery.roots().isNotEmpty())scanAuthorized(false)
     }
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun column()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
@@ -139,6 +148,18 @@ class MainActivity:Activity(){
         modelActions.addView(button("Supprimer"){removeModel()},LinearLayout.LayoutParams(0,-2,1f))
         localPanel.addView(modelActions)
         localPanel.addView(button("Importer un modèle déjà téléchargé"){chooseExistingFile()})
+        localPanel.addView(label("Recherche et déploiement des modèles",16f,accent))
+        localPanel.addView(button("Autoriser un dossier local (lecture seule)"){chooseModelFolder()})
+        localPanel.addView(button("Rechercher dans les dossiers autorisés"){scanAuthorized(true)})
+        localPanel.addView(button("Sélectionner plusieurs fichiers locaux"){chooseMultipleFiles()})
+        localPanel.addView(button("Afficher les fichiers détectés"){showDiscovered()})
+        localPanel.addView(button("Oublier les dossiers autorisés"){forgetFolders()})
+        localPanel.addView(button("Télécharger et installer le modèle choisi"){offerDownload()})
+        discoveryStatus=label("",13f,muted);localPanel.addView(discoveryStatus)
+        deployCancelButton=Button(this).apply{text="Annuler l’opération de déploiement";isAllCaps=false;isEnabled=false
+            setOnClickListener{deployToken?.cancel();setStatus("Annulation demandée ; attente de fin de lecture…")}}
+        localPanel.addView(deployCancelButton)
+        localPanel.addView(label("Recherche limitée aux dossiers autorisés ; aucun poids lu avant sélection. Android peut refuser la racine Téléchargements : choisis un sous-dossier ou plusieurs fichiers.",13f,muted))
         localPanel.addView(label("Fichier local accessible .litertlm : identification par taille + SHA-256, aucune re-télécharge. Une copie privée seulement si absente.",13f,muted))
         localPanel.addView(button("Mesurer ce modèle (prompt commun)"){runBenchmark()})
         remotePanel=column().apply{visibility=View.GONE};root.addView(remotePanel)
@@ -147,6 +168,7 @@ class MainActivity:Activity(){
         controls.add(endpoint);remotePanel.addView(endpoint)
         remotePanel.addView(button("Connecter et lister les modèles installés"){probeRemote()})
         remotePanel.addView(label("Adresse mémorisée après une connexion réussie ; aucune connexion au démarrage.",13f,muted))
+        remotePanel.addView(button("Choisir un serveur privé déjà vérifié"){chooseSavedServer()})
         remotePanel.addView(button("Oublier ce serveur (déconnexion)"){forgetRemote()})
         remoteSpinner=Spinner(this);controls.add(remoteSpinner);remotePanel.addView(remoteSpinner)
         remoteSpinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
@@ -226,6 +248,128 @@ class MainActivity:Activity(){
                 startActivityForResult(localDocumentIntent(),100)
             }.show()
     }
+    private fun updateDiscovery(note:String){
+        if(!::discoveryStatus.isInitialized)return
+        discoveryStatus.text="${discovery.roots().size} dossier(s) autorisé(s) · ${discovered.size} fichier(s) candidat(s) · ${store.installed().size} profil(s) dans Orvion. $note"
+    }
+    private fun <T> runDeployment(label:String,action:(DeployToken)->T,done:(T)->Unit){
+        if(busy)return
+        val token=DeployToken();deployToken=token;deployCancelButton.isEnabled=true
+        runTask(label,{
+            try{action(token)}
+            finally{runOnUiThread{if(!disposed&&deployToken===token){deployToken=null;deployCancelButton.isEnabled=false}}}
+        },done)
+    }
+    private fun chooseModelFolder(){
+        if(discovery.roots().size>=DeploymentPolicy.MAX_ROOTS){setStatus("Quatre dossiers maximum ; oublie d’abord les anciens dossiers.");return}
+        AlertDialog.Builder(this).setTitle("Autoriser la recherche dans un dossier")
+            .setMessage("Orvion mémorise uniquement un accès en lecture aux dossiers locaux sélectionnés. Android interdit certains dossiers (dont Android/data et parfois Téléchargements). Choisis un sous-dossier ou sélectionne les fichiers directement.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Choisir"){_,_->
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply{
+                    putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                },104)
+            }.show()
+    }
+    private fun chooseMultipleFiles(){
+        @Suppress("DEPRECATION")
+        startActivityForResult(localDocumentIntent().apply{putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},105)
+    }
+    private fun scanAuthorized(show:Boolean){
+        if(discovery.roots().isEmpty()){setStatus("Autorise d’abord un dossier local ou sélectionne plusieurs fichiers.");return}
+        runDeployment("Recherche locale des métadonnées…",{token->discovery.scan(token)}){result->
+            discovered=result.entries
+            val note=if(result.truncated)"Recherche limitée : choisis un dossier plus précis." else "Recherche terminée."
+            val unavailable=if(result.unavailable>0)" ${result.unavailable} dossier(s) inaccessible(s)." else ""
+            updateDiscovery(note+unavailable+" Fichiers non vérifiés avant sélection.")
+            setStatus(note+unavailable)
+            if(show)showDiscovered()
+        }
+    }
+    private fun forgetFolders(){
+        AlertDialog.Builder(this).setTitle("Retirer les autorisations de recherche ?")
+            .setMessage("Les fichiers sources et les modèles déjà importés seront conservés.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Oublier"){_,_->
+                discovery.forgetAll();discovered=emptyList();updateDiscovery("Autorisations retirées.")
+            }.show()
+    }
+    private fun showDiscovered(){
+        showCandidates(discovered,"Fichiers détectés (taille indicative)")
+    }
+    private fun showCandidates(entries:List<FoundModel>,title:String){
+        if(entries.isEmpty()){setStatus("Aucun .litertlm de taille reconnue. Choisis un sous-dossier, ou utilise l’import direct pour les métadonnées inconnues.");return}
+        val labels=entries.map{e->
+            val matches=DeploymentPolicy.candidates(e.name,e.size)
+            val note=if(matches.any(store::present))" · profil déjà présent (à vérifier)" else ""
+            "${e.name} · ${gib(e.size?:0)} · ${matches.joinToString("/") { it.name }}$note"
+        }.toTypedArray()
+        val checked=BooleanArray(entries.size)
+        AlertDialog.Builder(this).setTitle(title)
+            .setMultiChoiceItems(labels,checked){_,which,value->checked[which]=value}
+            .setNegativeButton("Annuler",null).setPositiveButton("Vérifier et importer"){_,_->
+                val selectedFiles=entries.filterIndexed{i,_->checked[i]}
+                if(selectedFiles.isNotEmpty())importBatch(selectedFiles)
+            }.show()
+    }
+    private fun importBatch(entries:List<FoundModel>){
+        runDeployment("Vérification et import des fichiers sélectionnés…",{token->
+            var copied=0;var reused=0;val failures=mutableListOf<String>()
+            for((i,e) in entries.withIndex()){
+                token.check()
+                try{
+                    val uri=Uri.parse(e.uri)
+                    require(DeploymentPolicy.localAuthority(uri.authority)){"Fichier local inaccessible."}
+                    if(e.root.isNotEmpty())require(discovery.roots().any{it.toString()==e.root}){"Autorisation retirée."}
+                    val result=store.importExisting(e.name,e.size,
+                        open={contentResolver.openInputStream(uri)?:error("Fichier inaccessible.")},
+                        beforeCopy={p->
+                            token.check()
+                            val reason=ModelCatalog.fit(p,resourcesNow(),false)
+                            require(reason==null){reason?:"Ressources insuffisantes."}
+                            npuClient.ensureNoOutstanding()
+                        },onProgress={stage,pct->runOnUiThread{if(!disposed)setStatus("${i+1}/${entries.size} · ${stage.label} : $pct %")}},
+                        guard=token::check)
+                    if(result.reused)reused++ else copied++
+                }catch(e:DeployCancelled){throw e}
+                catch(t:Exception){failures.add("${e.name.take(120)} : ${(t.message?:"Erreur").take(120)}")}
+            }
+            Triple(copied,reused,failures)
+        }){result->
+            renderProfiles();updateDiscovery("Import terminé.")
+            val summary="${result.first} importé(s), ${result.second} réutilisé(s) sans doublon, ${result.third.size} refusé(s)."
+            setStatus(summary)
+            if(result.third.isNotEmpty())AlertDialog.Builder(this).setTitle(summary)
+                .setMessage(result.third.take(10).joinToString("\n")).setPositiveButton("Fermer",null).show()
+        }
+    }
+    private fun offerDownload(){
+        val p=selected()?:return
+        if(!DeploymentPolicy.directDownloadAllowed(p)){
+            setStatus("Pour ce modèle, consulte les conditions sur Source, puis importe manuellement.");return
+        }
+        val reason=ModelCatalog.fit(p,resourcesNow(),store.present(p))
+        if(reason!=null){setStatus(reason);return}
+        AlertDialog.Builder(this).setTitle("Télécharger ${p.name} ?")
+            .setMessage("Source officielle Hugging Face LiteRT Community (licence Apache 2.0) : ${p.filename} · ${gib(p.bytes)}. Révision figée, taille et SHA-256 vérifiées. Wi-Fi recommandé. Aucun compte/token ni repli réseau. Un téléchargement incomplet sera supprimé.")
+            .setNeutralButton("Source / licence"){_,_->startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(p.source)))}
+            .setNegativeButton("Annuler",null).setPositiveButton("Télécharger"){_,_->
+                runDeployment("Vérification du modèle et téléchargement…",{token->
+                    npuClient.ensureNoOutstanding()
+                    if(store.verified(p,token::check))true else {
+                        val why=ModelCatalog.fit(p,resourcesNow(),false)
+                        require(why==null){why?:"Ressources insuffisantes."}
+                        ModelDownloader().download(p,store,token,guard={
+                            val r=resourcesNow()
+                            val bad=ModelCatalog.fit(p,r,true)
+                            require(bad==null){bad?:"Ressources insuffisantes."}
+                            require(r.freeDisk>=GIB){"Marge de stockage insuffisante."}
+                        },onProgress={pct->runOnUiThread{if(!disposed)setStatus("Téléchargement + SHA-256 : $pct %")}})
+                    }
+                }){reused->renderProfiles();updateDiscovery("Déploiement terminé.")
+                    setStatus(if(reused)"Modèle déjà vérifié : aucun téléchargement." else "Modèle téléchargé et vérifié, prêt à sélectionner.")}
+            }.show()
+    }
     private fun localDocumentIntent()=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
         type="*/*";addCategory(Intent.CATEGORY_OPENABLE)
         putExtra(Intent.EXTRA_LOCAL_ONLY,true)
@@ -273,6 +417,23 @@ class MainActivity:Activity(){
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==104){
+            if(resultCode!=RESULT_OK){setStatus("Aucun dossier autorisé.");return}
+            val uri=data?.data?:return
+            runCatching{discovery.remember(uri)}.onSuccess{scanAuthorized(true)}
+                .onFailure{setStatus("Dossier non autorisé : choisis un sous-dossier local ou plusieurs fichiers.")}
+            return
+        }
+        if(requestCode==105){
+            if(resultCode!=RESULT_OK)return
+            val uris=data?.clipData?.let{clip->(0 until minOf(clip.itemCount,DeploymentPolicy.MAX_EXPLICIT_FILES)).map{clip.getItemAt(it).uri}}
+                ?:listOfNotNull(data?.data)
+            runDeployment("Vérification des métadonnées sélectionnées…",{token->discovery.explicit(uris,token)}){entries->
+                setStatus("${entries.size} fichier(s) de taille reconnue sur ${uris.size} sélectionné(s).")
+                showCandidates(entries,"Fichiers sélectionnés (20 maximum)")
+            }
+            return
+        }
         if(requestCode==102){
             if(resultCode!=RESULT_OK){setStatus("Import annulé.");return}
             data?.data?.let(::importExistingFile)?:setStatus("Aucun fichier sélectionné.")
@@ -301,7 +462,27 @@ class MainActivity:Activity(){
         remotePanel.visibility=if(remote)View.VISIBLE else View.GONE
         setStatus(if(remote)"Mode distant choisi. Configure ton serveur privé." else "Mode local : aucune donnée de chat envoyée au réseau.")
     }
+    private fun savedServers():List<String> = runCatching{
+        val a=JSONArray(prefs.getString("saved_servers","[]"))
+        (0 until minOf(a.length(),SavedServerPolicy.MAX_SERVERS)).mapNotNull{ i->
+            runCatching{PrivateEndpoint.normalize(a.getString(i))}.getOrNull()
+        }.distinct()
+    }.getOrDefault(emptyList())
+    private fun saveServers(servers:List<String>){
+        prefs.edit().putString("saved_servers",JSONArray(servers).toString()).apply()
+    }
+    private fun chooseSavedServer(){
+        val list=(savedServers()+listOfNotNull(prefs.getString("last_remote_endpoint",null))).distinct().take(SavedServerPolicy.MAX_SERVERS)
+        if(list.isEmpty()){setStatus("Aucun serveur déjà vérifié. Saisis son adresse privée.");return}
+        AlertDialog.Builder(this).setTitle("Serveurs déjà vérifiés")
+            .setItems(list.toTypedArray()){_,which->
+                confirmedEndpoint="";remoteModels=emptyList();remoteSpinner.adapter=adapter(emptyList());clearSession()
+                endpoint.setText(list[which]);setStatus("Adresse sélectionnée. Clique sur Connecter et lister ; aucune requête automatique.")
+            }.setNegativeButton("Annuler",null).show()
+    }
     private fun forgetRemote(){
+        val current=runCatching{PrivateEndpoint.normalize(endpoint.text.toString())}.getOrNull()
+        saveServers(savedServers().filter{it!=current})
         confirmedEndpoint="";remoteModels=emptyList()
         prefs.edit().remove("last_remote_endpoint").remove("last_remote_model").apply()
         endpoint.text.clear();remoteSpinner.adapter=adapter(emptyList());clearSession()
@@ -318,6 +499,7 @@ class MainActivity:Activity(){
                 runTask("Connexion…",{RemoteClient(candidate).models()}){models->
                     val restored=RemoteReusePolicy.restoredIndex(oldEndpoint,oldModel,candidate,models)
                     confirmedEndpoint=candidate;remoteModels=models
+                    saveServers(SavedServerPolicy.update(savedServers(),candidate))
                     prefs.edit().putString("last_remote_endpoint",candidate)
                         .putString("last_remote_model",models.getOrNull(restored)).apply()
                     remoteSpinner.adapter=adapter(models)
@@ -420,7 +602,9 @@ class MainActivity:Activity(){
         if(busy)return;busy=true;controls.forEach{it.isEnabled=false};refreshVoiceControls();setStatus(label)
         worker.execute{
             try{val result=action();runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};refreshVoiceControls();showProfile();done(result)}}}
-            catch(t:Throwable){runCatching{local.close()};runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};if(::voice.isInitialized)voice.replyFailed();refreshVoiceControls();setStatus("Erreur : "+(t.message?:t.javaClass.simpleName).take(350))}}}
+            catch(t:Throwable){runCatching{local.close()};runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};if(::voice.isInitialized)voice.replyFailed();refreshVoiceControls()
+                    if(t is DeployCancelled){renderProfiles();updateDiscovery("Opération annulée ; modèles déjà validés conservés.");setStatus("Opération annulée.")}
+                    else setStatus("Erreur : "+(t.message?:t.javaClass.simpleName).take(350))}}}
         }
     }
     override fun onResume(){super.onResume();if(::voice.isInitialized)voice.resume()}
@@ -434,5 +618,6 @@ class MainActivity:Activity(){
         if(requestCode==VoiceConversation.MICROPHONE_REQUEST && ::voice.isInitialized)
             voice.permissionResult(results.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
-    override fun onDestroy(){disposed=true;if(::voice.isInitialized)voice.close();worker.execute{local.close()};worker.shutdown();super.onDestroy()}
+    override fun onStop(){deployToken?.cancel();super.onStop()}
+    override fun onDestroy(){disposed=true;deployToken?.cancel();if(::voice.isInitialized)voice.close();worker.execute{local.close()};worker.shutdown();super.onDestroy()}
 }
