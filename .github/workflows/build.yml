@@ -30,8 +30,11 @@ jobs:
 
       - name: Run Orvion Sense unit tests
         run: |
-          python -m pip install --upgrade pytest fastapi httpx python-multipart pydantic numpy pillow ddgs pypdf
-          pytest modules/orvion-sense/tests/test_sense.py -v
+          python -m pip install -c modules/orvion-sense/requirements.txt "pytest>=8.3,<9" fastapi httpx python-multipart pydantic numpy pillow ddgs pypdf
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m pytest modules/orvion-sense/tests -v
 
       - name: Install dependencies
         run: npm ci
