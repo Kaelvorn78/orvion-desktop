@@ -37,7 +37,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
 
-    await expect(page).toHaveTitle(/Orvion v3\.0\.0/);
+    await expect(page).toHaveTitle('Orvion v' + require('../../package.json').version);
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-dictation')).toBeVisible();
     await expect(page.locator('#routines-card')).toBeVisible();

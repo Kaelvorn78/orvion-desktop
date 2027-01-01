@@ -859,7 +859,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#090e19',
-    title: 'Orvion v3.0.0',
+    title: `Orvion v${app.getVersion()}`,
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -2597,7 +2597,7 @@ ipcMain.handle('setup-mediapipe-gestures', async () => {
   if (!fs.existsSync(sp.venvPy)) {
     return { ok: false, error: 'Installez d’abord Orvion Sense depuis le Tableau de bord.' };
   }
-  const rUv = await execFilePromise('uv', ['pip', 'install', '--python', sp.venvPy, 'mediapipe'], {
+  const rUv = await execFilePromise('uv', ['pip', 'install', '--python', sp.venvPy, 'mediapipe>=0.10.20,<2.0.0'], {
     cwd: sp.dir,
     timeout: 180000,
   });

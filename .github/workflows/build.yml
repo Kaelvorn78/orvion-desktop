@@ -56,6 +56,10 @@ jobs:
       - name: Run Playwright E2E tests
         run: npm run test:e2e
 
+      - name: Generate the guide for the package version
+        shell: pwsh
+        run: ./scripts/make-pdf.ps1
+
       - name: Build Windows NSIS installer
         run: npm run build -- --publish never
 
@@ -95,16 +99,24 @@ jobs:
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          $lines = Get-ChildItem -Path dist -Filter "*.exe" | ForEach-Object {
-            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
-            "$h  $($_.Name)"
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag and package version differ"
           }
-          if (Test-Path "docs/Guide-Utilisation-Orvion.pdf") {
-            $pdfHash = (Get-FileHash -Algorithm SHA256 "docs/Guide-Utilisation-Orvion.pdf").Hash.ToLower()
-            $lines += "$pdfHash  Guide-Utilisation-Orvion.pdf"
+          $exe = "dist/Orvion-Setup-$version.exe"
+          if (@(Get-ChildItem dist -Filter '*.exe' -File).Count -ne 1) { throw "Expected one installer" }
+          $files = @($exe, 'docs/Guide-Utilisation-Orvion.pdf')
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
           }
-          [System.IO.File]::WriteAllLines("dist/SHA256SUMS.txt", $lines, (New-Object System.Text.UTF8Encoding($false)))
-          Get-Content "dist/SHA256SUMS.txt"
+          Set-Content -LiteralPath dist/SHA256SUMS.txt -Value $lines -Encoding utf8NoBOM
+          if (@(Get-Content dist/SHA256SUMS.txt).Count -ne $files.Count) { throw "Invalid checksum manifest" }
+          Get-Content dist/SHA256SUMS.txt
+          ./scripts/make-winget-manifest.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'winget')
+          if (-not (Select-String -Quiet -SimpleMatch -Path "$env:RUNNER_TEMP/winget/*.installer.yaml" -Pattern (Get-FileHash $exe).Hash)) {
+            throw "WinGet checksum mismatch"
+          }
 
       - name: Upload installer & checksums artifacts
         uses: actions/upload-artifact@v7
@@ -115,8 +127,26 @@ jobs:
             dist/SHA256SUMS.txt
             docs/Guide-Utilisation-Orvion.pdf
 
+  sense-compatibility:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Test pytest 9 and the optional MediaPipe 1 API
+        working-directory: modules/orvion-sense
+        run: |
+          python -m pip install -c requirements.txt "pytest>=9,<10" "mediapipe>=1,<2" fastapi httpx python-multipart pydantic numpy pillow ddgs pypdf
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -c "import mediapipe, pytest; print(mediapipe.__version__, pytest.__version__)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m pytest tests -v
+
   publish-release:
-    needs: verify-and-build
+    needs: [verify-and-build, sense-compatibility]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -127,6 +157,12 @@ jobs:
         with:
           name: orvion-windows-installer
           path: release-assets
+
+      - name: Verify the downloaded installer and guide before publication
+        working-directory: release-assets/dist
+        run: |
+          cp ../docs/Guide-Utilisation-Orvion.pdf .
+          sha256sum --strict --check SHA256SUMS.txt
 
       - name: Publish GitHub Release on tag
         uses: softprops/action-gh-release@v3

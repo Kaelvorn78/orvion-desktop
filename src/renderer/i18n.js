@@ -14,7 +14,7 @@
       'nav.logs': 'Journaux & Diagnostic',
       'sidebar.cmd': 'Commandes (Ctrl+K)',
       'sidebar.simple': 'Mode simple',
-      'sidebar.tierFallback': 'v3.0.0 · Analyse…',
+      'sidebar.tierFallback': 'v3.0.1 · Analyse…',
       'sidebar.checking': 'Vérification…',
       'sidebar.themeTitle': 'Thème clair / sombre',
       'sidebar.workspaceAdd': 'Nouvel espace',
@@ -485,7 +485,7 @@
       'logs.boxEmpty': 'Sélectionnez un journal et cliquez sur Actualiser.',
 
       // Modals
-      'wizard.welcome': 'Bienvenue dans Orvion v3.0.0',
+      'wizard.welcome': 'Bienvenue dans Orvion v3.0.1',
       'wizard.close': 'Fermer',
       'wizard.next': 'Suivant',
       'cmd.title': 'Palette de commandes (Ctrl+K)',
@@ -528,7 +528,7 @@
       'nav.logs': 'Logs & Diagnostics',
       'sidebar.cmd': 'Commands (Ctrl+K)',
       'sidebar.simple': 'Simple mode',
-      'sidebar.tierFallback': 'v3.0.0 · Scanning…',
+      'sidebar.tierFallback': 'v3.0.1 · Scanning…',
       'sidebar.checking': 'Checking…',
       'sidebar.themeTitle': 'Light / dark theme',
       'sidebar.workspaceAdd': 'New workspace',
@@ -999,7 +999,7 @@
       'logs.boxEmpty': 'Select a log and click Refresh.',
 
       // Modals
-      'wizard.welcome': 'Welcome to Orvion v3.0.0',
+      'wizard.welcome': 'Welcome to Orvion v3.0.1',
       'wizard.close': 'Close',
       'wizard.next': 'Next',
       'cmd.title': 'Command Palette (Ctrl+K)',

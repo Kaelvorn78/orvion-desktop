@@ -200,7 +200,7 @@ async function refreshStatus(force = false) {
 
     const hw = st.hwSpec;
     if (hw) {
-      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v3.0.0';
+      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v3.0.1';
       document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} ${memUnit()}`;
       const ramBar = document.getElementById('ram-bar');
       if (ramBar && hw.totalRamGB > 0) {

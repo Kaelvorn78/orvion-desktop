@@ -3,7 +3,8 @@
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$htmlPath = Join-Path $env:TEMP 'orvion-guide.html'
+$version = (Get-Content -Raw (Join-Path $root 'package.json') | ConvertFrom-Json).version
+$htmlPath = Join-Path $env:TEMP ("orvion-guide-" + [guid]::NewGuid().ToString() + ".html")
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 if (-not (Test-Path $edge)) {
   $edge = 'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
@@ -23,7 +24,7 @@ $html = @"
 <html lang="fr">
 <head>
 <meta charset="UTF-8" />
-<title>Guide d'utilisation — Orvion v3.0.0</title>
+<title>Guide d'utilisation — Orvion v$version</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   * { box-sizing: border-box; }
@@ -122,7 +123,7 @@ $html = @"
 <div class="cover">
   <div>
     <img src="$iconB64" class="cover-logo" alt="Orvion" />
-    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version 3.0.0</span></div>
+    <div><span class="cover-badge">Guide officiel &amp; FAQ · Version $version</span></div>
     <h1>Orvion</h1>
     <p class="lead">Manuel complet d'installation, de configuration, d'optimisation matérielle, de sécurité et de dépannage pour votre assistant IA 100 % local et 100 % libre (GNU GPLv3) sur Windows : LLM (Strata &amp; Ollama), Telegram, Orvion Sense (Piper, Whisper, WebRTC), mémoire longue &amp; RAG local hors-ligne.</p>
     <div class="cover-grid">
@@ -183,7 +184,7 @@ $html = @"
 
 <h2>2. Installation rapide &amp; premier lancement</h2>
 <ol>
-  <li>Double-cliquez sur <code>Orvion-Setup-3.0.0.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
+  <li>Double-cliquez sur <code>Orvion-Setup-${version}.exe</code> (assistant NSIS en français, aucun droit administrateur requis).</li>
   <li>Les raccourcis sont créés automatiquement sur le <strong>Bureau</strong> et dans le <strong>menu Démarrer</strong>.</li>
   <li>À la première ouverture, l'<strong>assistant en 3 étapes</strong> :
     <ul>
@@ -192,7 +193,8 @@ $html = @"
       <li><strong>3/3 Validation</strong> : enregistre votre profil dans <code>%APPDATA%\orvion-desktop\config.json</code>.</li>
     </ul>
   </li>
-  <li>Sur la carte <strong>Orvion Sense</strong>, cliquez sur <strong>Installer Sense</strong> une seule fois pour créer le <code>.venv</code> persistant dans <code>%LOCALAPPDATA%\Orvion\sense\.venv</code>.</li>
+  <li>Si Sense est déjà installé, arrêtez-le et utilisez <strong>Mettre à jour Sense</strong> si ce bouton apparaît. Le logiciel conserve les modèles et les paramètres.</li>
+  <li>Pour une première installation, utilisez Python 3.11 à 3.13 ou <code>uv</code>. Sur la carte <strong>Orvion Sense</strong>, cliquez sur <strong>Installer Sense</strong> une seule fois pour créer le <code>.venv</code> persistant dans <code>%LOCALAPPDATA%\Orvion\sense\.venv</code>.</li>
 </ol>
 <div class="warn"><strong>Note Windows SmartScreen :</strong> si Windows affiche un avertissement sur un installateur non signé commercialement, cliquez sur <em>Informations complémentaires → Exécuter quand même</em> uniquement après avoir vérifié la provenance (dépôt GitHub officiel et empreinte SHA-256).</div>
 
@@ -329,7 +331,7 @@ cd orvion-desktop
 npm install &amp;&amp; node node_modules/electron/install.js
 npm run test:core    # Lance les tests unitaires (matériel, catalogue, voix, sécurité)
 npm start            # Lance l'application en développement
-npm run build        # Compile dist/Orvion-Setup-3.0.0.exe</pre>
+npm run build        # Compile dist/Orvion-Setup-${version}.exe</pre>
 
 </body>
 </html>

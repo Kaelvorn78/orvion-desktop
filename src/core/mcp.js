@@ -243,7 +243,7 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000) {
       params: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: 'orvion-desktop', version: '3.0.0' },
+        clientInfo: { name: 'orvion-desktop', version: require('../../package.json').version },
       },
     });
   });
