@@ -2239,8 +2239,14 @@ ipcMain.handle('memory-toggle', (_e, enabled) => {
 async function extractPdfViaSensePython(filePath) {
   const sp = getSensePaths();
   if (!senseRuntimeReady(sp)) return '';
+  // Le venv persiste après mise à jour. Laisser le lecteur JS prendre le relais
+  // si la version installée précède le correctif GHSA-vxwm-8m4v-3m2w.
   const pyCode = [
-    'import sys',
+    'import re, sys',
+    'from importlib.metadata import version',
+    'v = version("pypdf")',
+    'if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", v) or tuple(map(int, v.split("."))) < (7, 2, 0):',
+    '    sys.exit(1)',
     'from pypdf import PdfReader',
     'r = PdfReader(sys.argv[1])',
     'sys.stdout.write("\\n".join((p.extract_text() or "") for p in r.pages))',
