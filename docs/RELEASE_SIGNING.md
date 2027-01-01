@@ -2,11 +2,11 @@
 
 ## 1. Supprimer l'alerte SmartScreen gratuitement avec SignPath Foundation
 
-En tant que projet open-source sous licence **GNU GPLv3 (`GPL-3.0-only`)**, **Orvion** est éligible à la signature gratuite de code via [SignPath Foundation](https://signpath.org/open-source).
+En tant que projet open-source sous licence **GNU GPLv3 (`GPL-3.0-only`)**, **Orvion** est éligible à la signature gratuite de code via [SignPath Foundation](https://signpath.org/apply).
 
 > Politique de signature publique requise : [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)
 
-### Champs prêts à copier pour la demande d'inscription (`https://signpath.org/open-source`)
+### Champs prêts à copier pour la demande d'inscription (`https://signpath.org/apply`)
 
 | Champ | Valeur |
 |---|---|

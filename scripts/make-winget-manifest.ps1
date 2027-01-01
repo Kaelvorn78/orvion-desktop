@@ -53,7 +53,6 @@ ReleaseDate: $date
 AppsAndFeaturesEntries:
   - DisplayName: Orvion
     Publisher: Kaelvorn78
-    DisplayVersion: $Version
     InstallerType: nullsoft
 Installers:
   - Architecture: x64
