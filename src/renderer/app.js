@@ -182,7 +182,17 @@ async function refreshStatus(force = false) {
       ? tr('dash.detail.senseActive', 'Actif · {lic} (port 8790)').replace('{lic}', sense.license || 'GPL-3.0-only')
       : (sense.ready ? tr('dash.detail.senseReady', 'Prêt à démarrer (100 % GPLv3)') : (sense.installed ? tr('dash.detail.senseSetup', 'Environnement à installer (1 clic)') : tr('dash.detail.senseMissing', 'Module absent')));
     const setupBtn = document.getElementById('btn-setup-sense');
-    if (setupBtn) setupBtn.classList.toggle('hidden', Boolean(sense.ready || !sense.installed));
+    if (sense.needsUpdate && !sense.setupBusy) {
+      document.getElementById('detail-orvion-sense').textContent = sense.up
+        ? tr('dash.senseStopForUpdate', 'Arrêtez Sense pour le mettre à jour.')
+        : tr('dash.senseUpdateNeeded', 'Dépendances à mettre à jour.');
+    }
+    if (setupBtn && !setupBtn.dataset.busy) {
+      setupBtn.classList.toggle('hidden', Boolean(!sense.installed || (sense.ready && !sense.needsUpdate)));
+      setupBtn.disabled = Boolean(sense.setupBusy || sense.up);
+      setupBtn.dataset.i18n = sense.ready ? 'dash.updateSense' : 'dash.setupSense';
+      setupBtn.textContent = tr(setupBtn.dataset.i18n, sense.ready ? 'Mettre à jour Sense' : 'Installer Sense');
+    }
 
     const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
     document.getElementById('global-status').textContent = tr('dash.status.servicesCount', '{n} / 4 services actifs').replace('{n}', upCount);
@@ -869,17 +879,25 @@ document.getElementById('btn-setup-sense').addEventListener('click', async () =>
   const wrap = document.getElementById('sense-setup-progress-wrap');
   const bar = document.getElementById('sense-setup-bar');
   const line = document.getElementById('sense-setup-line');
+  btn.dataset.busy = '1';
   btn.disabled = true;
-  btn.textContent = 'Installation…';
+  btn.textContent = tr('dash.senseInstalling', 'Installation en cours…');
   if (wrap) wrap.classList.remove('hidden');
   if (bar) bar.style.width = '5%';
-  if (line) line.textContent = 'Initialisation…';
-  showToast('Installation d’Orvion Sense (Python + Whisper + Piper)… cela peut prendre 1 à 2 min.');
-  const res = await window.iaLocale.setupOrvionSense();
-  btn.disabled = false;
-  btn.textContent = window.orvionI18n ? window.orvionI18n.t('dash.setupSense', 'Installer Sense') : 'Installer Sense';
-  showToast(res.ok ? res.message : res.error);
-  refreshStatus(true);
+  if (line) line.textContent = btn.textContent;
+  try {
+    const res = await window.iaLocale.setupOrvionSense();
+    if (line) line.textContent = res.ok ? res.message : res.error;
+    showToast(res.ok ? res.message : res.error);
+  } catch (err) {
+    if (line) line.textContent = err.message;
+    showToast(err.message);
+  } finally {
+    delete btn.dataset.busy;
+    btn.disabled = false;
+    btn.textContent = tr(btn.dataset.i18n, 'Installer Sense');
+    refreshStatus(true);
+  }
 });
 window.iaLocale.onSenseSetupProgress((d) => {
   const wrap = document.getElementById('sense-setup-progress-wrap');

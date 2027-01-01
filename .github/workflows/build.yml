@@ -36,6 +36,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python -m pytest modules/orvion-sense/tests -v
 
+      - name: Update an existing Sense environment without recreating it
+        shell: pwsh
+        working-directory: modules/orvion-sense
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'Sense upgrade'
+          $venv = Join-Path $fixture '.venv'
+          New-Item -ItemType Directory -Path "$fixture/scripts" -Force | Out-Null
+          Copy-Item scripts/setup.ps1,scripts/check_runtime.py -Destination "$fixture/scripts"
+          Get-Content requirements.txt | Where-Object { $_ -match '^(pypdf|python-multipart)==' } |
+            Set-Content "$fixture/requirements.txt" -Encoding utf8NoBOM
+          if (@(Get-Content "$fixture/requirements.txt").Count -ne 2) { throw 'Missing pins' }
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Set-Content "$venv/keep.txt" 'untouched'
+          & "$fixture/scripts/setup.ps1" -VenvDir $venv
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-Content "$venv/keep.txt") -ne 'untouched') { throw 'Existing venv lost' }
+          & "$venv/Scripts/python.exe" -I "$fixture/scripts/check_runtime.py"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Install dependencies
         run: npm ci
 

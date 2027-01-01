@@ -346,6 +346,24 @@ function getActiveLlmService() {
   return config && config.engine === 'ollama' ? 'ollama' : 'strata';
 }
 
+// Read package metadata at most once a minute, without contacting a registry.
+let senseSetupBusy = false;
+let senseCheck = null;
+async function senseNeedsUpdate(sp) {
+  const script = path.join(sp.dir, 'scripts', 'check_runtime.py');
+  if (process.platform !== 'win32' || !fs.existsSync(sp.venvPy) || !fs.existsSync(script)) return false;
+  if (senseSetupBusy) return true;
+  const key = JSON.stringify([sp.venvPy, script]);
+  if (!senseCheck || senseCheck.key !== key || Date.now() >= senseCheck.expires) {
+    senseCheck = {
+      key,
+      expires: Date.now() + 60000,
+      result: execFilePromise(sp.venvPy, ['-I', script], { timeout: 8000 }).then(r => !r.ok),
+    };
+  }
+  return senseCheck.result;
+}
+
 function stripSimpleMarkdownForTts(text) {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, ' (bloc de code omis) ')
@@ -357,6 +375,7 @@ function stripSimpleMarkdownForTts(text) {
 }
 
 function startOrvionSense() {
+  if (senseSetupBusy) return { ok: false, error: 'Installation de Sense en cours.' };
   const sp = getSensePaths();
   if (!fs.existsSync(sp.start)) {
     return { ok: false, error: 'Module Orvion Sense introuvable.' };
@@ -1092,6 +1111,8 @@ ipcMain.handle('get-status', async (_e, force = false) => {
     },
     orvionSense: {
       up: senseUp,
+      needsUpdate: await senseNeedsUpdate(sp),
+      setupBusy: senseSetupBusy,
       installed: fs.existsSync(sp.start),
       ready: fs.existsSync(sp.venvPy),
       version: orvionSense.ok && orvionSense.data ? orvionSense.data.version : null,
@@ -1426,12 +1447,26 @@ ipcMain.handle('service-action', async (_e, service, action) => {
   }
   if (service === 'orvionSense') {
     if (action === 'start') return startOrvionSense();
-    if (action === 'stop') return stopOrvionSense();
+    if (action === 'stop') {
+      desiredServices.delete('orvionSense');
+      return stopOrvionSense();
+    }
   }
   return { ok: false, error: 'Action inconnue.' };
 });
 
 ipcMain.handle('setup-orvion-sense', async () => {
+  if (senseSetupBusy) return { ok: false, error: 'Installation de Sense en cours.' };
+  senseSetupBusy = true;
+  try {
+    return await installSense();
+  } finally {
+    senseCheck = null;
+    senseSetupBusy = false;
+  }
+});
+
+async function installSense() {
   if (config.ui && config.ui.offlineStrict) {
     return { ok: false, error: 'Mode Hors-Ligne strict actif : désactivez-le pour installer Orvion Sense.' };
   }
@@ -1439,6 +1474,12 @@ ipcMain.handle('setup-orvion-sense', async () => {
   if (!fs.existsSync(sp.setup)) {
     return { ok: false, error: 'Script setup.ps1 d’Orvion Sense introuvable.' };
   }
+  const port = (config.ports && config.ports.orvionSense) || 8790;
+  if ((await fetchOk(`http://127.0.0.1:${port}/health`, 2000)).ok) {
+    return { ok: false, error: 'Arrêtez Sense avant de mettre à jour ses dépendances.' };
+  }
+  // Update the interpreter actually selected, including an existing persistent venv.
+  const venvDir = fs.existsSync(sp.venvPy) ? path.dirname(path.dirname(sp.venvPy)) : sp.targetVenvDir;
   const logDir = path.dirname(sp.logFile);
   fs.mkdirSync(logDir, { recursive: true });
   const sendProg = (line, pct, done = false) => {
@@ -1451,7 +1492,7 @@ ipcMain.handle('setup-orvion-sense', async () => {
     let pct = 5;
     const proc = spawn(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', sp.targetVenvDir],
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', sp.setup, '-VenvDir', venvDir],
       { cwd: sp.dir, windowsHide: true }
     );
     const handleChunk = (chunk) => {
@@ -1490,7 +1531,7 @@ ipcMain.handle('setup-orvion-sense', async () => {
       resolve({ ok: false, error: err.message });
     });
   });
-});
+}
 
 ipcMain.handle('toggle-autostart', async (_e, enable) => {
   if (enable) {

@@ -5,6 +5,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le ve
 
 ## [Unreleased]
 
+### 3.0.1 en préparation
+
+- Sense détecte les dépendances manquantes et les versions de pypdf et python-multipart qui diffèrent des versions prévues. Le tableau de bord propose une mise à jour sur place lorsque Sense est arrêté.
+- Le guide et le manifeste WinGet de test utilisent la version du paquet. Le fichier SHA256SUMS.txt contient une ligne par fichier.
+- Les tests Windows vérifient la mise à jour d’un environnement existant et la compatibilité avec pytest 9 et MediaPipe 1.
+
 ## [3.0.0] — 2026-12-30
 
 ### Ajouté (Productivité & Usage quotidien)
