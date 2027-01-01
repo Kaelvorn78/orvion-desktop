@@ -1,0 +1,238 @@
+package io.github.kaelvorn78.orvion.mobile
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.view.View
+import android.view.WindowInsets
+import android.widget.*
+import android.text.InputType
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.Locale
+
+class MainActivity:Activity(){
+    private val worker=Executors.newSingleThreadExecutor()
+    private lateinit var local:LocalEngine
+    private lateinit var store:ModelStore
+    private lateinit var root:LinearLayout
+    private lateinit var hardware:TextView
+    private lateinit var status:TextView
+    private lateinit var profilesSpinner:Spinner
+    private lateinit var modelInfo:TextView
+    private lateinit var localPanel:LinearLayout
+    private lateinit var remotePanel:LinearLayout
+    private lateinit var endpoint:EditText
+    private lateinit var remoteSpinner:Spinner
+    private lateinit var transcript:TextView
+    private lateinit var question:EditText
+    private lateinit var goalSpinner:Spinner
+    private lateinit var gpuToggle:CheckBox
+    private val controls=mutableListOf<View>()
+    private var profiles=emptyList<ModelProfile>()
+    private var remoteModels=emptyList<String>()
+    private var remote=false
+    private var confirmedEndpoint=""
+    private var goal=Goal.BALANCED
+    private var gpu=false
+    private var importing:ModelProfile?=null
+    private var selectedId:String?=null
+    private var busy=false
+    @Volatile private var disposed=false
+    private val turns=mutableListOf<Turn>()
+    private val fg=Color.rgb(241,245,249)
+    private val muted=Color.rgb(148,163,184)
+    private val accent=Color.rgb(45,212,191)
+    private val prefs by lazy{getSharedPreferences("orvion",MODE_PRIVATE)}
+
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        local=LocalEngine(File(cacheDir,"models"));store=ModelStore(File(filesDir,"models"))
+        goal=runCatching{Goal.valueOf(prefs.getString("goal",Goal.BALANCED.name)!!)}.getOrDefault(Goal.BALANCED)
+        selectedId=prefs.getString("profile",null)
+        createScreen()
+        renderProfiles()
+        setStatus("Mode local : aucune donnée de chat envoyée au réseau.")
+    }
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun column()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+    private fun label(s:String,size:Float=14f,color:Int=fg)=TextView(this).apply{text=s;textSize=size;setTextColor(color);setPadding(0,dp(5),0,dp(5))}
+    private fun button(s:String,onClick:()->Unit)=Button(this).apply{text=s;isAllCaps=false;setOnClickListener{if(!busy)onClick()};controls.add(this)}
+    private fun adapter(items:List<String>)=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,items)
+    private fun createScreen(){
+        // Target SDK 35 enforces edge-to-edge; respect bars and keyboard insets.
+        val scroll=ScrollView(this).apply{isFillViewport=true}
+        root=column().apply{setBackgroundColor(Color.rgb(17,24,39));setPadding(dp(16),dp(12),dp(16),dp(12))}
+        if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener{v,i->
+            val bars=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime=i.getInsets(WindowInsets.Type.ime())
+            v.setPadding(bars.left,bars.top,bars.right,maxOf(bars.bottom,ime.bottom));i
+        }
+        scroll.addView(root);setContentView(scroll)
+        root.addView(label("ORVION  •  3.0",28f,accent));root.addView(label("Assistant IA · modèles adaptatifs Android",14f,muted))
+        hardware=label("",13f,muted);root.addView(hardware)
+        val modes=LinearLayout(this)
+        modes.addView(button("Sur ce téléphone"){chooseMode(false)},LinearLayout.LayoutParams(0,-2,1f))
+        modes.addView(button("Mac / PC privé"){chooseMode(true)},LinearLayout.LayoutParams(0,-2,1f))
+        root.addView(modes)
+        localPanel=column();root.addView(localPanel)
+        localPanel.addView(label("Priorité du catalogue"));goalSpinner=Spinner(this).apply{adapter=this@MainActivity.adapter(Goal.entries.map{it.label});setSelection(goal.ordinal)}
+        controls.add(goalSpinner);localPanel.addView(goalSpinner)
+        goalSpinner.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(::profilesSpinner.isInitialized&&!busy){goal=Goal.entries[position];prefs.edit().putString("goal",goal.name).apply();renderProfiles()}}
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+        }
+        gpuToggle=CheckBox(this).apply{text="Variantes GPU expérimentales";setTextColor(muted);setOnCheckedChangeListener{_,checked->gpu=checked;renderProfiles()}}
+        controls.add(gpuToggle);localPanel.addView(gpuToggle)
+        localPanel.addView(button("Réévaluer les ressources"){renderProfiles()})
+        profilesSpinner=Spinner(this);controls.add(profilesSpinner);localPanel.addView(profilesSpinner)
+        modelInfo=label("",13f,muted);localPanel.addView(modelInfo)
+        profilesSpinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){
+                val p=profiles.getOrNull(position)?:return
+                val old=selectedId
+                selectedId=p.id
+                if(old!=null&&old!=p.id){clearSession();setStatus("Modèle changé ; conversation réinitialisée.")}
+                prefs.edit().putString("profile",p.id).apply();showProfile()
+            }
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+        }
+        val modelActions=LinearLayout(this)
+        modelActions.addView(button("Source"){val p=selected()?:return@button;startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(p.source)))},LinearLayout.LayoutParams(0,-2,1f))
+        modelActions.addView(button("Importer"){chooseFile()},LinearLayout.LayoutParams(0,-2,1f))
+        modelActions.addView(button("Supprimer"){removeModel()},LinearLayout.LayoutParams(0,-2,1f))
+        localPanel.addView(modelActions)
+        remotePanel=column().apply{visibility=View.GONE};root.addView(remotePanel)
+        remotePanel.addView(label("Inférence calculée sur le Mac / PC choisi. Aucun poids 35B chargé sur Android.",14f,muted))
+        endpoint=EditText(this).apply{hint="http://100.x.x.x:11434/v1 ou https://…/v1";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setSingleLine()}
+        controls.add(endpoint);remotePanel.addView(endpoint)
+        remotePanel.addView(button("Vérifier et lister les modèles"){probeRemote()})
+        remoteSpinner=Spinner(this);controls.add(remoteSpinner);remotePanel.addView(remoteSpinner)
+        remoteSpinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(turns.isNotEmpty()){resetDisplay();setStatus("Modèle distant changé ; conversation réinitialisée.")}}
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+        }
+        status=label("",14f,accent);root.addView(status)
+        root.addView(button("Nouvelle conversation"){clearSession();setStatus("Conversation réinitialisée.")})
+        transcript=label("Bienvenue dans Orvion.",16f).apply{setTextIsSelectable(true)}
+        root.addView(ScrollView(this).apply{addView(transcript);isFillViewport=true},LinearLayout.LayoutParams(-1,dp(220)))
+        question=EditText(this).apply{hint="Ta question…";minLines=2;maxLines=5;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE}
+        root.addView(question);root.addView(button("Envoyer"){sendQuestion()})
+    }
+    private fun resourcesNow():DeviceResources{
+        val am=getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi=ActivityManager.MemoryInfo();am.getMemoryInfo(mi)
+        val tm=(getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE
+        return DeviceResources(mi.totalMem,mi.availMem,filesDir.usableSpace,Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a"),am.isLowRamDevice,tm)
+    }
+    private fun gib(b:Long)=String.format(Locale.FRANCE,"%.1f Gio",b.toDouble()/GIB)
+    private fun selected()=profiles.getOrNull(profilesSpinner.selectedItemPosition)
+    private fun renderProfiles(){
+        if(busy||!::profilesSpinner.isInitialized)return
+        val r=resourcesNow();val installed=store.installed();val ranked=ModelCatalog.ranked(r,goal,installed,gpu)
+        hardware.text="${Build.MANUFACTURER} ${Build.MODEL} • RAM ${gib(r.totalRam)} • budget IA ${gib(r.budget)} • stockage libre ${gib(r.freeDisk)}"
+        profiles=(ranked+ModelCatalog.profiles.filter{it.backend==Compute.CPU||gpu}).distinctBy{it.id}
+        val old=selectedId
+        profilesSpinner.adapter=adapter(profiles.map{p->p.name+(if(ranked.firstOrNull()?.id==p.id)" ★" else "")+(if(p.id in installed)" ✓" else "")})
+        val index=profiles.indexOfFirst{it.id==old}.takeIf{it>=0}?:0
+        if(profiles.isNotEmpty()){profilesSpinner.setSelection(index);selectedId=profiles[index].id}
+        if(old!=null&&old!=selectedId&&::transcript.isInitialized)clearSession()
+        showProfile()
+    }
+    private fun showProfile(){
+        if(!::modelInfo.isInitialized)return
+        val p=selected()?:return
+        modelInfo.text="${p.backend} · fichier ${gib(p.bytes)} · RAM estimée ${p.requiredRamGiB} Gio · contexte ${p.context}\n"+(ModelCatalog.fit(p,resourcesNow(),store.present(p))?:if(store.present(p))"Installé et compatible estimé" else "Compatible estimé, modèle à importer")
+    }
+    private fun chooseFile(){
+        val p=selected()?:return
+        val reason=ModelCatalog.fit(p,resourcesNow(),false)
+        if(reason!=null){setStatus(reason);return}
+        if(store.present(p)){setStatus("Modèle déjà importé.");return}
+        AlertDialog.Builder(this).setTitle("Choisir le fichier officiel").setMessage("${p.filename}\n\nUne copie vérifiée par SHA-256 sera stockée dans Orvion.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Choisir"){_,_->
+                importing=p
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},100)
+            }.show()
+    }
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=100||resultCode!=RESULT_OK)return
+        val p=importing?:return;val uri=data?.data?:return;importing=null
+        if(filesDir.usableSpace<p.bytes+GIB){setStatus("Espace disque insuffisant.");return}
+        runTask("Import et vérification SHA-256…",{
+            val src=contentResolver.openInputStream(uri)?:error("Fichier inaccessible.")
+            store.importModel(p,src){pct->runOnUiThread{if(!disposed)setStatus("Import SHA-256 : $pct %")}}
+        }){setStatus("Modèle importé et vérifié.")}
+    }
+    private fun removeModel(){
+        val p=selected()?:return
+        if(!store.present(p)){setStatus("Modèle non installé.");return}
+        AlertDialog.Builder(this).setTitle("Supprimer ${p.name} ?").setMessage("La copie privée sera effacée.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Supprimer"){_,_->
+                runTask("Suppression…",{local.close();require(store.remove(p)){"Suppression impossible."}}){resetDisplay();setStatus("Modèle supprimé.")}
+            }.show()
+    }
+    private fun chooseMode(remoteMode:Boolean){
+        if(remote!=remoteMode){remote=remoteMode;clearSession()}
+        localPanel.visibility=if(remote)View.GONE else View.VISIBLE
+        remotePanel.visibility=if(remote)View.VISIBLE else View.GONE
+        setStatus(if(remote)"Mode distant choisi. Configure ton serveur privé." else "Mode local : aucune donnée de chat envoyée au réseau.")
+    }
+    private fun probeRemote(){
+        val candidate=runCatching{PrivateEndpoint.normalize(endpoint.text.toString())}.getOrElse{setStatus(it.message?:"Adresse invalide");return}
+        val warning=if(PrivateEndpoint.isPlainHttp(candidate))"HTTP sans TLS : utilise uniquement ton LAN de confiance ou Tailscale." else "HTTPS protège le transport ; le serveur peut lire les messages."
+        AlertDialog.Builder(this).setTitle("Connexion distante").setMessage("Le serveur $candidate recevra tes messages dans ce mode. $warning").setNegativeButton("Annuler",null)
+            .setPositiveButton("Se connecter"){_,_->
+                confirmedEndpoint="";remoteModels=emptyList();clearSession()
+                runTask("Connexion…",{RemoteClient(candidate).models()}){models->confirmedEndpoint=candidate;remoteModels=models;remoteSpinner.adapter=adapter(models);setStatus("${models.size} modèle(s) du serveur. Choisis celui adapté à l’ordinateur.")}
+            }.show()
+    }
+    private fun sendQuestion(){
+        val prompt=question.text.toString().trim();if(prompt.isBlank())return
+        if(prompt.length>2000){setStatus("Message limité à 2000 caractères dans cette préversion.");return}
+        if(remote){
+            val endpointNow=runCatching{PrivateEndpoint.normalize(endpoint.text.toString())}.getOrDefault("")
+            if(confirmedEndpoint.isEmpty()||endpointNow!=confirmedEndpoint){setStatus("Vérifie d’abord ce serveur.");return}
+            val model=remoteModels.getOrNull(remoteSpinner.selectedItemPosition)
+            if(model==null){setStatus("Choisis un modèle distant.");return}
+            val history=turns.toList()+Turn("user",prompt);question.text.clear();append("Toi",prompt)
+            runTask("Inférence distante…",{RemoteClient(endpointNow).chat(model,history)}){r->turns.add(Turn("user",prompt));turns.add(Turn("assistant",r.text));appendReply(r)}
+        }else{
+            val p=selected()?:return
+            if(!store.present(p)){setStatus("Importe le modèle sélectionné.");return}
+            if(resourcesNow().thermalSevere){setStatus("Téléphone trop chaud. Attends son refroidissement.");return}
+            val go={
+                question.text.clear();append("Toi",prompt)
+                runTask("Inférence locale ${p.backend}…",{
+                    if(!local.hasModel(p)){val reason=ModelCatalog.fit(p,resourcesNow(),true);require(reason==null){reason?:"Mémoire insuffisante."}}
+                    local.chat(p,store.file(p),prompt)
+                }){appendReply(it)}
+            }
+            if(p.backend==Compute.GPU)AlertDialog.Builder(this).setTitle("GPU expérimental").setMessage("Compatibilité du pilote non garantie ; aucun basculement CPU automatique.").setNegativeButton("Annuler",null).setPositiveButton("Tester"){_,_->go()}.show()
+            else go()
+        }
+    }
+    private fun append(who:String,text:String){transcript.append("\n\n$who\n$text")}
+    private fun appendReply(r:Reply){append("Orvion",r.text.ifBlank{"[Réponse vide]"});val rate=r.tokens?.takeIf{r.elapsedMs>0}?.let{String.format(Locale.FRANCE," · %.1f tok/s (usage API)",it*1000.0/r.elapsedMs)}?:"";setStatus("Réponse : ${r.elapsedMs/1000.0} s$rate")}
+    private fun resetDisplay(){turns.clear();transcript.text="Nouvelle conversation."}
+    private fun clearSession(){if(::transcript.isInitialized)resetDisplay();worker.execute{local.close()}}
+    private fun setStatus(s:String){if(::status.isInitialized)status.text=s}
+    private fun <T> runTask(label:String,action:()->T,done:(T)->Unit){
+        if(busy)return;busy=true;controls.forEach{it.isEnabled=false};setStatus(label)
+        worker.execute{
+            try{val result=action();runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};showProfile();done(result)}}}
+            catch(t:Throwable){runCatching{local.close()};runOnUiThread{if(!disposed){busy=false;controls.forEach{it.isEnabled=true};setStatus("Erreur : "+(t.message?:t.javaClass.simpleName).take(350))}}}
+        }
+    }
+    override fun onDestroy(){disposed=true;worker.execute{local.close()};worker.shutdown();super.onDestroy()}
+}
