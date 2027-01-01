@@ -8,7 +8,7 @@ permissions:
 jobs:
   verify-and-build:
     if: github.event_name != 'pull_request' || (github.head_ref == 'feature/macos-arm64' && github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
