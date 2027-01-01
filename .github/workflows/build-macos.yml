@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify-and-build:
-    if: github.event_name != 'pull_request' || github.head_ref == 'feature/macos-arm64'
+    if: github.event_name != 'pull_request' || (github.head_ref == 'feature/macos-arm64' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -41,6 +41,8 @@ jobs:
       - name: macOS Electron smoke test with isolated mock Ollama
         run: npm run test:e2e -- tests/e2e/macos.spec.js
       - name: Build ARM64 DMG (ad-hoc signing, no release)
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
         run: npm run build:mac -- --config.mac.identity=- --config.mac.notarize=false
       - name: Verify native app architecture
         run: |
