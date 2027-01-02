@@ -4,7 +4,7 @@
 
 **Votre IA locale, optimisée pour votre machine.**
 
-[![Dernière version](https://img.shields.io/badge/version-3.0.0-0284c7)](https://github.com/Kaelvorn78/orvion-desktop/releases/latest)
+[![Dernière version](https://img.shields.io/github/v/release/Kaelvorn78/orvion-desktop?color=0284c7)](https://github.com/Kaelvorn78/orvion-desktop/releases/latest)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20stable-0078D4)
 [![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20preview-64748b)](https://github.com/Kaelvorn78/orvion-desktop/pull/12)
 [![Android](https://img.shields.io/badge/Android-ARM64%20%7C%20preview-3DDC84)](https://github.com/Kaelvorn78/orvion-desktop/pull/13)
@@ -32,27 +32,29 @@ Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations 
 
 | Plateforme | Moteurs et technologies | État |
 |---|---|---|
-| **Windows 10 / 11 x64** | Electron / Node.js, Python, Strata, Ollama, LM Studio et API compatibles OpenAI ; GPU NVIDIA, AMD, Intel Arc ou CPU. | **Version 3.0.0 publiée** : [Releases](https://github.com/Kaelvorn78/orvion-desktop/releases/latest). |
+| **Windows 10 / 11 x64** | Electron / Node.js, Python, Strata, Ollama, LM Studio et API compatibles OpenAI ; GPU NVIDIA, AMD, Intel Arc ou CPU. | **Version publiée** : [Releases](https://github.com/Kaelvorn78/orvion-desktop/releases/latest). |
 | **macOS 15+ Apple Silicon (ARM64)** | Electron natif, MLX-LM avec Metal, Ollama, Orvion Sense et synthèse vocale native macOS. | **Préversion** : DMG compilé localement et tests réalisés sur M3 Max / macOS 27.3. [Portage #12](https://github.com/Kaelvorn78/orvion-desktop/pull/12). |
 | **Android 10+ ARM64** | Kotlin natif, Google AI Edge LiteRT-LM (CPU, GPU expérimental), modèles locaux quantifiés ; option de serveur privé Mac/PC. | **Préversion en développement** : compilation Kotlin et tests unitaires validés ; APK et inférence sur appareil non encore validés. [Portage #13](https://github.com/Kaelvorn78/orvion-desktop/pull/13). |
 
-> Les portages macOS et Android sont sur des branches dédiées. Ils ne sont pas inclus dans la release Windows 3.0.0. Les fonctionnalités et l'accélération dépendent de la plateforme, du moteur et du modèle.
+> Les portages macOS et Android sont sur des branches dédiées. Ils ne sont pas inclus dans la version Windows. Les fonctionnalités et l'accélération dépendent de la plateforme, du moteur et du modèle.
 
 ## Aperçu de l'interface Windows
 
-### Démo continue (47 s — 100 % locale, sans coupure)
+### Démo continue (49 s — 100 % locale, sans coupure)
 
-![Démo Orvion v3.0.0 — 47 s sans coupure](docs/demo/orvion-v3-demo.gif)
+![Démo Orvion v3.0.1 — interface Antigravity, Guardian, Always-On, Swarm & MCP](docs/demo/orvion-v3-demo.gif)
 
-> [Télécharger / lire la vidéo HD 720p (MP4, 1,9 Mo)](docs/demo/orvion-v3-demo.mp4) — Dashboard & graphes PC en direct, Arena locale, Chat IA (Voix / AirControl / Slash Prompts), RAG BM25 + Réunions locales, MCP supervisé & Palette `Ctrl+K`.
+> [Télécharger / lire la vidéo HD 720p (MP4, 1,76 Mo)](docs/demo/orvion-v3-demo.mp4) — Chat IA style **Antigravity** (Orvi + `Autopilot / Swarm`), **Paramètres & Guardian** (DPAPI / Keychain, HMAC), **Intelligence locale & Always-On**, graphes PC en direct & Arena, RAG BM25/OCR + Réunions locales, MCP supervisé, Voix hors-ligne & Palette `Ctrl+K`.
 
-| Tableau de bord (4 services GPLv3) | Modèles & Adaptation matérielle |
+| Tableau de bord (graphes PC temps réel) | Modèles & Adaptation matérielle |
 |---|---|
 | ![Tableau de bord Orvion](docs/screenshots/01-dashboard.png) | ![Modèles et matériel](docs/screenshots/02-models.png) |
-| **Voix & Style (Piper + Whisper)** | **Mémoire longue & RAG local hors-ligne** |
+| **Voix & Style (Piper + Kokoro + Whisper)** | **Mémoire longue & RAG local hors-ligne** |
 | ![Voix et Style](docs/screenshots/03-voice-style.png) | ![Mémoire et RAG local](docs/screenshots/04-knowledge-rag.png) |
-| **Chat IA (Direct, Voice, Agent, RAG)** | **Agent supervisé, Lecteur Web & Visages** |
-| ![Chat IA](docs/screenshots/05-chat-ai.png) | ![Agent supervisé, Web et Visages](docs/screenshots/06-agent-web-faces.png) |
+| **Chat IA Antigravity (Orvi, Autopilot/Swarm, RAG)** | **Agent supervisé, Lecteur Web, Visages & MCP** |
+| ![Chat IA Antigravity](docs/screenshots/05-chat-ai.png) | ![Agent supervisé, Web, Visages et MCP](docs/screenshots/06-agent-web-faces.png) |
+| **Paramètres Antigravity (Général)** | **Guardian & Coffre système chiffré** |
+| ![Paramètres Antigravity](docs/screenshots/07-settings-antigravity.png) | ![Guardian et Coffre](docs/screenshots/08-guardian-alwayson.png) |
 
 ---
 
@@ -68,7 +70,9 @@ Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations 
 | **Productivité et interface** | Modes de travail, profils, espaces isolés, palette de commandes, export de conversations, tableau de bord modulable, FR/EN. |
 
 <details>
-<summary><strong>Liste détaillée des fonctionnalités de la version Windows 3.0.0</strong></summary>
+<summary><strong>Liste détaillée des fonctionnalités de la version Windows 3.0.1</strong></summary>
+
+- **Interface Antigravity, Guardian, Always-On & Intelligence locale (v3.0.1)** : nouvelle interface épurée style **Antigravity** (barre de titre unifiée, barre latérale conversations + sous-navigation Paramètres dédiée avec recherche, thème clair/sombre, réactivité FR/EN temps réel), compagnon **Orvi**, courtier d’autorisation natif **Guardian & Coffre système** (DPAPI / Keychain, arrêt d’urgence persistant, journal minimal, pont Sense signé HMAC), planificateur local chiffré **Orvi Always-On**, classement supervisé par copie vérifiée **SHA-256**, **Autopilot / Swarm / Mesh** privé, **orchestration intelligente Strata / Ollama** (Ollama maintenu éteint tant que Strata tourne, bascule automatique si Strata s’arrête, réveil commun uniquement dans l’Arena), et résolution directe `npx` / `.cmd` via `node.exe` (`shell: false`) pour les serveurs MCP Windows.
 
 - **100 % GPLv3, zéro jeton HF** : **Orvion Sense** (`modules/orvion-sense`) s'installe en **1 clic** depuis le tableau de bord (*Installer Sense*, barre de progression en direct + installation auto d'`uv` si absent + `.venv` persistant dans `%LOCALAPPDATA%\Orvion\sense\.venv`).
 - **Mémoire longue locale & RAG hors-ligne** :
@@ -121,11 +125,11 @@ Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations 
 
 La version de bureau conserve un socle commun Electron/Node.js et des modules Python lorsque ce choix est adapté. Les tâches d'inférence utilisent les moteurs spécialisés de chaque plateforme ; Android s'appuie sur Kotlin et un runtime natif. Le choix du langage et du moteur d'inférence dépend du matériel et de la tâche : JavaScript/Node.js pour l'interface et l'orchestration, Python pour les modules spécialisés, Kotlin pour Android et les runtimes natifs pour le calcul accéléré.
 
-## Installation Windows (v3.0.0)
+## Installation Windows
 
 - **Windows 10 / 11 (64 bits)**
 - **Node.js 20+** et **npm** (uniquement pour compiler depuis les sources)
-- **Python 3.10+** ou **`uv`** (installé automatiquement via `winget` si absent lors du clic sur *Installer Sense*)
+- **Python 3.11 à 3.13** ou **`uv`** (installé automatiquement via `winget` si absent lors du clic sur *Installer Sense*)
 - Optionnel selon le matériel :
   - **GPU NVIDIA** (recommandé dès 8 Go VRAM ; 16 Go+ idéal pour `Qwen4-35B-A3B Compact` sur Strata)
   - **GPU AMD / Intel Arc / CPU seul** (via **Ollama** avec modèles quantisés légers)
@@ -133,10 +137,16 @@ La version de bureau conserve un socle commun Electron/Node.js et des modules Py
 ### Installation rapide
 
 #### Pour les utilisateurs (installateur `.exe`)
-1. Téléchargez `Orvion-Setup-3.0.0.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
+1. Téléchargez `Orvion-Setup-<version>.exe` depuis la page [**Releases**](https://github.com/Kaelvorn78/orvion-desktop/releases/latest).
 2. Lancez l'installateur (en français, sans droits administrateur requis).
 3. Ouvrez **Orvion** depuis le Bureau ou le menu Démarrer : l'assistant analyse votre matériel et recommande le meilleur modèle.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois pour créer l'environnement Python local persistant (`%LOCALAPPDATA%\Orvion\sense\.venv`).
+
+### Mettre à jour Sense à partir de la version 3.0.1
+
+Orvion vérifie localement les dépendances de Sense. Si une mise à jour est nécessaire, ouvrez **Tableau de bord → Services**, arrêtez Sense, cliquez sur **Mettre à jour Sense** puis redémarrez-le. Le mode hors ligne strict bloque le téléchargement. L’environnement Python, les modèles et les réglages sont conservés.
+
+Pour la version 3.0.0, les deux lignes du fichier `SHA256SUMS.txt` sont accolées. Comparez le résultat de `Get-FileHash .\Orvion-Setup-3.0.0.exe` à l’empreinte SHA-256 affichée sur GitHub pour cet installateur.
 
 > **Note Windows SmartScreen** : tant que la signature gratuite **SignPath Foundation** n'est pas encore activée (voir [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)), Windows peut afficher *« Windows a protégé votre ordinateur »*. Vérifiez la provenance et le fichier `SHA256SUMS.txt` avant toute décision d'exécution.
 
@@ -145,7 +155,7 @@ La version de bureau conserve un socle commun Electron/Node.js et des modules Py
 ```powershell
 git clone https://github.com/Kaelvorn78/orvion-desktop.git
 cd orvion-desktop
-npm install
+npm ci
 node node_modules/electron/install.js
 npm run icon
 npm run test:core
@@ -157,7 +167,7 @@ Pour générer l'installateur Windows NSIS :
 
 ```powershell
 npm run build
-# Résultat : dist/Orvion-Setup-3.0.0.exe
+# Résultat : dist/Orvion-Setup-3.0.1.exe
 ```
 
 ## Essayer les portages en préversion
@@ -174,7 +184,7 @@ node node_modules/electron/install.js
 npm run test:core
 npm run test:platform
 npm run build:mac -- --config.mac.identity=- --config.mac.notarize=false
-# dist/Orvion-3.0.0-mac-arm64.dmg (signature locale, non notarié)
+# dist/Orvion-3.0.1-mac-arm64.dmg (signature locale, non notarié)
 ```
 
 Le portage intègre un catalogue MLX adaptatif et conserve Ollama ; l'inférence MLX réelle reste à mesurer sur les modèles et les machines ciblés. Sense a été testé en local (ASR Whisper, synthèse française native et API vision sur données de test). Les autorisations micro/caméra et les opérations sensibles restent contrôlées par macOS. La parité avec les fonctions spécifiques à Windows (AirControl, dictée système, OCR WinRT, audio WASAPI, Hermes) n'est pas acquise.

@@ -722,7 +722,7 @@ def test_pc_windows_voice_control_and_power_guards() -> None:
     # 3. pc_status renvoie un résumé parlé non vide
     st = execute_action("pc_status", dry_run=True)
     assert st["ok"] is True and bool(st["spoken_reply"])
-    assert execute_action("type_text", arg="Bonjour Orvion", dry_run=True)["ok"] is True
+    assert execute_action("type_text", arg="Bonjour Orvion", confirmed=True, dry_run=True)["ok"] is True
     long_multiline = ("Ligne de dictée universelle Orvion. " * 14).strip() + "\nDeuxième ligne validée."
     assert len(long_multiline) > 500
-    assert execute_action("type_text", arg=long_multiline, dry_run=True)["ok"] is True
+    assert execute_action("type_text", arg=long_multiline, confirmed=True, dry_run=True)["ok"] is True

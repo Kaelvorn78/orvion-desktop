@@ -20,6 +20,7 @@
    - **Étape 2** : choix de votre profil (*Chat local seul*, *Chat + Telegram*, ou *Pile complète Voix & Vision GPLv3*).
    - **Étape 3** : validation et accès immédiat au tableau de bord.
 4. Sur la carte **Orvion Sense**, cliquez sur **Installer Sense** une seule fois : un environnement Python persistant est créé dans `%LOCALAPPDATA%\Orvion\sense\.venv` (conservé lors des mises à jour d'Orvion).
+   Pour une installation existante à partir d’Orvion 3.0.1, arrêtez Sense si nécessaire, cliquez sur **Mettre à jour Sense** lorsque le bouton apparaît, puis redémarrez Sense. Cette opération requiert une connexion et Python 3.11 à 3.13. Elle conserve les modèles et la configuration.
 
 *(L'assistant peut être relancé à tout moment depuis **Journaux & Diagnostic → Relancer l'assistant**.)*
 

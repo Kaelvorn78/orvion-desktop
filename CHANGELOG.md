@@ -3,7 +3,26 @@
 Toutes les modifications notables d'**Orvion** *(anciennement Mon IA Locale)* sont documentées dans ce fichier.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versioning suit [SemVer](https://semver.org/lang/fr/).
 
-## [Unreleased]
+## [3.0.1] — 2027-01-02
+
+### Ajouté (Interface Antigravity, Guardian, Always-On & Intelligence locale)
+- **Refonte complète de l’interface style Antigravity** (`src/renderer/index.html`, `styles.css`, `workspace.js`, `i18n.js`) :
+  - Barre de titre unifiée, barre latérale de conversations épurée, sous-navigation *Paramètres* dédiée avec recherche instantanée, compositeur minimaliste et bascule thème clair/sombre.
+  - Réactivité bilingue **FR / EN** en direct (`orvion:lang-change`) sur toutes les nouvelles modales, badges sémantiques, et raccourcis ajoutés à la palette **`Ctrl+K`**.
+- **Compagnon Orvi & classement supervisé de fichiers** (`src/renderer/workspace.js`, `src/core/file_organizer.js`) : identité, avatar et état animé personnalisables, et classement de fichiers par copie vérifiée **SHA-256** sans suppression des originaux.
+- **Guardian & Coffre système** (`src/core/guardian.js`, `src/renderer/guardian-ui.js`, `modules/orvion-sense/orvion_sense/guardian.py`) : courtier d’autorisation native (`dialog.showMessageBox`), arrêt d’urgence persistant, journal minimal, coffre chiffré système (**DPAPI** / **Keychain** sans repli en clair), lecteur web durci et preuve **HMAC** du pont Orvion Sense.
+- **Orvi Always-On** (`src/core/always_on.js`, `src/renderer/alwayson-ui.js`) : planificateur local opt-in (rappels et réponses IA locales récurrentes, état chiffré, isolation par espace, arrêt coordonné par Guardian).
+- **Orvion Intelligence locale** (`src/core/autopilot.js`, `swarm.js`, `mesh.js`, `intelligence.js`, `src/renderer/intelligence-ui.js`) :
+  - **Autopilot** : sélection adaptative selon les ressources, le contexte et les microbenchmarks locaux (préserve les modèles déjà chargés en VRAM et désactive le *thinking* Qwen3/Qwen4 sur les tâches bornées).
+  - **Swarm** : mode multi-agents structuré (planification, spécialistes, critique et synthèse) sans exécution arbitraire d’outils.
+  - **Mesh privé** : nœuds explicitement configurés sur réseau privé avec autorisation par requête (aucun port public ouvert).
+- **Orchestration intelligente Strata / Ollama** (`src/core/config.js`, `src/main.js`, `src/preload.js`) : Ollama reste éteint tant que **Strata** est actif pour économiser RAM/VRAM, redémarre automatiquement si Strata s’arrête, et ne se réveille temporairement aux côtés de Strata que dans l’**Arena**.
+
+### Corrigé & Amélioré (Windows, MCP, Sense & CI)
+- **Serveurs MCP Windows (`npx` / `.cmd`)** (`src/core/mcp.js`) : résolution directe vers `node.exe` + point d’entrée JS avec `shell: false` (rejet fail-closed des scripts `.cmd`/`.bat` arbitraires) et délai de découverte par défaut porté à `30 s`.
+- **Watch Folder RAG & annulation Guardian** (`src/main.js`, `src/renderer/app.js`) : retour propre de `blockedByGuardian()` lors de l’activation du Watch Folder pendant une pause Guardian, et conservation des listes affichées lorsqu’une suppression est annulée.
+- **Orvion Sense & publication** : détection des dépendances manquantes et mise à jour sur place (`pypdf==7.4.2`, `python-multipart==0.0.37`), compatibilité `pytest 9` et `MediaPipe 1`, guide PDF et manifeste WinGet synchronisés sur la version du paquet, `SHA256SUMS.txt` multi-lignes, et ajout des suites `test:guardian`, `test:always-on`, `test:intelligence` et `test-workspace-renderer.js` dans la CI.
+- **Portage macOS ARM64** : alignement de la branche `feature/macos-arm64` (PR #12) sur la version `3.0.1` (interface Antigravity, Guardian/Keychain, Always-On, Swarm/Mesh et MLX).
 
 ## [3.0.0] — 2026-12-30
 

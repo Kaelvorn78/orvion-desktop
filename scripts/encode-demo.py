@@ -32,7 +32,7 @@ def find_chapter_label(chapters, t_ms):
         if t_ms < chapters[0]["startMs"]:
             return chapters[0]["label"]
         return chapters[-1]["label"]
-    return "Orvion v3.0.0 — 100% Local AI Hub"
+    return "Orvion v3.0.1 — 100% Local AI Hub"
 
 
 def draw_overlay(img, label, progress, font_bold, font_reg):
