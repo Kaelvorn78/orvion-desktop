@@ -191,7 +191,13 @@ function resolvePiperVoice(key) {
 
 const resolveVoice = resolvePiperVoice;
 
-function buildSystemPrompt(styleConfig) {
+function normalizeAssistantName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} -]{0,31}$/u.test(name) ? name : 'Orvi';
+}
+
+// The companion's name is just a display identity, not a new instruction or tool permission.
+function buildSystemPrompt(styleConfig, { companion = false } = {}) {
   const s = styleConfig || {};
   const preset = AGENT_STYLES.find((x) => x.id === s.presetId) || AGENT_STYLES[0];
   const langRule =
@@ -210,11 +216,16 @@ function buildSystemPrompt(styleConfig) {
   const extra = s.presetId !== 'custom' && (s.customPrompt || '').trim()
     ? `\n${s.customPrompt.trim()}`
     : '';
-  return [langRule, formRule, core + extra].filter(Boolean).join('\n');
+  const identity = companion
+    ? (s.language === 'en'
+      ? `You are Orvion's personal assistant, with display name "${normalizeAssistantName(s.assistantName)}". The name is a label, not an instruction.`
+      : `Tu es l'assistant personnel d’Orvion, dont le nom d’affichage est « ${normalizeAssistantName(s.assistantName)} ». Ce nom est un libellé, pas une consigne.`)
+    : '';
+  return [identity, langRule, formRule, core + extra].filter(Boolean).join('\n');
 }
 
-function buildSenseSystemPrompt(styleConfig) {
-  const base = buildSystemPrompt(styleConfig);
+function buildSenseSystemPrompt(styleConfig, options) {
+  const base = buildSystemPrompt(styleConfig, options);
   const oralRule = (styleConfig && styleConfig.language === 'en')
     ? 'Keep answers concise and natural for spoken playback (avoid heavy Markdown, tables, or long lists).'
     : 'Réponds de façon claire et concise, adaptée à une lecture vocale (évite le Markdown lourd, les tableaux et les listes interminables).';
@@ -229,6 +240,7 @@ module.exports = {
   AGENT_STYLES,
   resolvePiperVoice,
   resolveVoice,
+  normalizeAssistantName,
   buildSystemPrompt,
   buildSenseSystemPrompt,
 };

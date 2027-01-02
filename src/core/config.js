@@ -120,6 +120,7 @@ function getDefaultConfig(customPaths = null) {
     },
     style: {
       presetId: 'warm',
+      assistantName: 'Orvi',
       language: 'fr',
       addressForm: 'tu', // 'tu' | 'vous'
       customPrompt: '',
@@ -133,6 +134,8 @@ function getDefaultConfig(customPaths = null) {
       checkUpdates: false,
       pinHash: '',
       theme: 'dark', // 'dark' | 'light'
+      companionPalette: 'blue',
+      companionMotion: true,
       quickBarShortcut: 'Alt+Space',
       dashboardLayout: 'standard', // 'standard' | 'monitoring' | 'split' | 'focus'
       dashboardView: 'cards', // 'cards' | 'compact' | 'list'

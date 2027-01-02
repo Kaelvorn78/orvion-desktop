@@ -38,6 +38,19 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.waitForLoadState('domcontentloaded');
 
     await expect(page).toHaveTitle('Orvion v' + require('../../package.json').version);
+    await expect(page.locator('#tab-chat')).toHaveClass(/active/);
+    await expect(page.locator('#companion-name')).toHaveText('Orvi');
+    await expect(page.locator('#btn-guardian')).toBeVisible();
+    await expect(page.locator('#btn-alwayson')).toBeVisible();
+    await expect(page.locator('#chat-intelligence-mode')).toBeVisible();
+    await expect(page.locator('#btn-organize-files')).toBeVisible();
+    await expect(page.locator('#chat-input')).toBeVisible();
+    await expect(page.locator('#btn-chat-new')).toBeVisible();
+    await expect(page.locator('#chat-search-input')).toBeVisible();
+    await expect(page.locator('#global-status-dot')).toBeVisible();
+    await expect(page.locator('#global-status')).toContainText('/ 4', { timeout: 15000 });
+
+    await page.click('.nav-btn[data-tab="dashboard"]');
     await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
     await expect(page.locator('#btn-dictation')).toBeVisible();
     await expect(page.locator('#routines-card')).toBeVisible();
@@ -110,15 +123,23 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.click('#btn-lang-toggle');
     await expect(page.locator('#tab-dashboard h1')).toHaveText('Tableau de bord');
 
-    // Navigation sur tous les onglets principaux
-    for (const tab of ['models', 'voice', 'chat', 'knowledge', 'agent', 'briefing', 'logs']) {
-      await page.click(`.nav-btn[data-tab="${tab}"]`);
+    // Navigation sur tous les onglets principaux (via Paramètres pour les sous-onglets)
+    await page.click('#btn-sidebar-settings');
+    await expect(page.locator('#settings-subnav')).toBeVisible();
+    await expect(page.locator('#settings-search-input')).toBeVisible();
+    await expect(page.locator('#tab-general')).toHaveClass(/active/);
+    for (const tab of ['general', 'models', 'voice', 'knowledge', 'briefing', 'logs']) {
+      await page.click(`#settings-subnav .nav-btn[data-tab="${tab}"]`);
       await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
     }
+    await page.click('#settings-subnav .nav-btn[data-tab="chat"]');
+    await expect(page.locator('#tab-chat')).toHaveClass(/active/);
+    await expect(page.locator('#settings-subnav')).toBeHidden();
 
-    await page.click('.nav-btn[data-tab="models"]');
+    await page.click('#btn-sidebar-settings');
+    await page.click('#settings-subnav .nav-btn[data-tab="models"]');
     await expect(page.locator('#arena-card')).toBeVisible();
-    await page.click('.nav-btn[data-tab="voice"]');
+    await page.click('#settings-subnav .nav-btn[data-tab="voice"]');
     await expect(page.locator('#voice-mic-device')).toBeVisible();
     await expect(page.locator('#voice-asr-beam')).toBeVisible();
     await expect(page.locator('#voice-vad-sensitivity')).toBeVisible();
@@ -126,7 +147,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#btn-preload-asr')).toBeVisible();
 
     // Mémoire longue locale (ajout + affichage + suppression)
-    await page.click('.nav-btn[data-tab="chat"]');
+    await page.click('#settings-subnav .nav-btn[data-tab="chat"]');
     await expect(page.locator('#btn-chat-wake')).toBeVisible();
     await expect(page.locator('#btn-chat-prompts')).toBeVisible();
     await expect(page.locator('#btn-chat-export-md')).toBeVisible();
@@ -136,6 +157,17 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await page.click('#prompts-close');
     await expect(page.locator('#prompts-modal')).toBeHidden();
     await expect(page.locator('#chat-search-input')).toBeVisible();
+    await page.click('#btn-companion-profile');
+    await page.fill('#companion-name-input', 'Nova');
+    await page.selectOption('#companion-palette-input', 'mint');
+    await page.uncheck('#companion-motion-input');
+    await page.click('#companion-save');
+    await expect(page.locator('#companion-name')).toHaveText('Nova');
+    await expect(page.locator('#companion-avatar')).toHaveAttribute('data-palette', 'mint');
+    await expect(page.locator('#companion-avatar')).toHaveAttribute('data-motion', 'off');
+    const configWithCompanion = await page.evaluate(() => window.iaLocale.getConfig());
+    expect(configWithCompanion.style.assistantName).toBe('Nova');
+    expect(configWithCompanion.ui.companionPalette).toBe('mint');
     await expect(page.locator('#btn-chat-live')).toBeVisible();
     await expect(page.locator('#btn-chat-screen')).toBeVisible();
     await expect(page.locator('#btn-chat-mic')).toBeVisible();
@@ -153,24 +185,56 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#btn-chat-face-enroll')).toBeVisible();
     await expect(page.locator('#chat-face-auto')).toBeVisible();
     await page.click('#btn-chat-av-toggle');
-    await page.click('.nav-btn[data-tab="knowledge"]');
+    await page.click('#btn-sidebar-settings');
+    await page.click('#settings-subnav .nav-btn[data-tab="knowledge"]');
     await expect(page.locator('#btn-rag-video')).toBeVisible();
     await expect(page.locator('#meeting-card')).toBeVisible();
     await expect(page.locator('#memory-ttl')).toBeVisible();
     await expect(page.locator('#chk-rag-watch')).toBeVisible();
     await expect(page.locator('#btn-rag-ocr-image')).toBeVisible();
     await expect(page.locator('#chk-rag-embeddings')).toBeVisible();
-    await page.click('.nav-btn[data-tab="agent"]');
+    await page.click('#settings-subnav [data-goto-tab="agent"]');
     await expect(page.locator('#btn-agent-plan')).toBeVisible();
     await expect(page.locator('#mcp-card')).toBeVisible();
     await expect(page.locator('#btn-web-summarize')).toBeVisible();
     await expect(page.locator('#btn-face-cam')).toBeVisible();
-    await page.click('.nav-btn[data-tab="knowledge"]');
+    await page.click('#btn-sidebar-settings');
+    await page.click('#settings-subnav .nav-btn[data-tab="knowledge"]');
     await page.fill('#memory-input', 'Test E2E : réponse courte.');
     await page.click('#btn-memory-add');
     await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');
-    await page.click('#memory-list .knowledge-item button');
-    await expect(page.locator('#memory-list')).toContainText('Aucun souvenir');
+    // Guardian native confirmation: first cancel (0), then allow once (1)
+    await app.evaluate(({ dialog }) => {
+      globalThis.__orvionOrigShowMessageBox = dialog.showMessageBox.bind(dialog);
+      globalThis.__orvionDialogCalls = [];
+      globalThis.__orvionNextDialogResponse = 0;
+      dialog.showMessageBox = async (_win, opts) => {
+        globalThis.__orvionDialogCalls.push({ title: opts?.title, message: opts?.message });
+        return { response: globalThis.__orvionNextDialogResponse };
+      };
+    });
+    try {
+      await page.click('#memory-list .knowledge-item button');
+      await expect(page.locator('#memory-list')).toContainText('Test E2E : réponse courte.');
+      await app.evaluate(() => {
+        globalThis.__orvionNextDialogResponse = 1;
+      });
+      await page.click('#memory-list .knowledge-item button');
+      await expect(page.locator('#memory-list')).toContainText('Aucun souvenir');
+      const dialogCalls = await app.evaluate(() => globalThis.__orvionDialogCalls);
+      expect(dialogCalls.length).toBe(2);
+      expect(dialogCalls[0].title).toBe('Orvion Guardian');
+      expect(dialogCalls[0].message).toContain('memory.delete');
+    } finally {
+      await app.evaluate(({ dialog }) => {
+        if (globalThis.__orvionOrigShowMessageBox) {
+          dialog.showMessageBox = globalThis.__orvionOrigShowMessageBox;
+          delete globalThis.__orvionOrigShowMessageBox;
+        }
+        delete globalThis.__orvionDialogCalls;
+        delete globalThis.__orvionNextDialogResponse;
+      });
+    }
 
     // Palette Ctrl+K
     await page.keyboard.press('Control+k');
@@ -180,7 +244,7 @@ test('Orvion desktop core flows (tabs, FR/EN toggle, Ctrl+K, memory CRUD)', asyn
     await expect(page.locator('#confirm-voice-hint')).toBeAttached();
 
     // Assistant 3/3 : choix Interface Essentielle vs Interface Complète (Expert)
-    await page.click('.nav-btn[data-tab="dashboard"]');
+    await page.click('#settings-subnav [data-goto-tab="dashboard"]');
     await page.click('#btn-open-wizard');
     await expect(page.locator('#wizard-modal')).toBeVisible();
     await expect(page.locator('#wizard-title')).toContainText('1/3');

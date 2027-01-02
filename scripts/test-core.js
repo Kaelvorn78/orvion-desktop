@@ -11,13 +11,13 @@ const { BUILTIN_ROUTINES, validateRoutineStep, loadRoutines, saveCustomRoutine, 
 const { buildMeetingSummaryPrompt, buildFallbackMeetingSummary, saveMeetingReport, listMeetings, deleteMeeting } = require('../src/core/meetings');
 const { getRecommendations } = require('../src/core/catalog');
 const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
-const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSenseSystemPrompt } = require('../src/core/voices');
+const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSystemPrompt, buildSenseSystemPrompt, normalizeAssistantName } = require('../src/core/voices');
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul, extractMemorySuggestions } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext, IMAGE_EXTENSIONS } = require('../src/core/rag');
 const { MCP_PRESETS, loadMcpServers, saveMcpServer, deleteMcpServer, discoverMcpTools, invokeMcpTool } = require('../src/core/mcp');
 const { BUILTIN_PROMPTS, loadPrompts, savePrompt, deletePrompt, expandSlashPrompt, formatChatAsMarkdown, formatChatAsPrintableHtml } = require('../src/core/prompts');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
-const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
+const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, parseRegisteredAppIntent, parseFileOrganizeIntent, parseSupervisedVoiceGoal, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
 const { validatePublicUrl, extractReadableHtml } = require('../src/core/web_reader');
 const { validateAgentStep, parseAgentPlanJson, buildFallbackAgentPlan, parseChatAgentDirective, isFaceIdentifyIntent, parseConfirmationReply } = require('../src/core/agent');
 const zlib = require('zlib');
@@ -55,6 +55,7 @@ function buildTinyStoredZip(entryName, contentBuf) {
 }
 const { getEnvStatus, updateEnvKeys } = require('../src/core/env_store');
 const { upsertChat, loadChats, deleteChat } = require('../src/core/chats');
+const { previewOrganization, publicPreview, applyOrganization, categoryFor } = require('../src/core/file_organizer');
 
 async function main() {
   // 1. Hardware tiers across diverse PCs
@@ -107,6 +108,16 @@ async function main() {
     cfg.onboardingDone = true;
     saveConfig(tmp, cfg);
     assert.strictEqual(loadConfig(tmp).onboardingDone, true);
+    const companionCfg = loadConfig(tmp);
+    assert.strictEqual(companionCfg.style.assistantName, 'Orvi');
+    companionCfg.style.assistantName = 'Nova';
+    companionCfg.ui.companionPalette = 'mint';
+    companionCfg.ui.companionMotion = false;
+    saveConfig(tmp, companionCfg);
+    assert.strictEqual(loadConfig(tmp).style.assistantName, 'Nova');
+    assert.strictEqual(loadConfig(tmp).ui.companionPalette, 'mint');
+    assert.strictEqual(loadConfig(tmp).ui.companionMotion, false);
+
 
     const envFile = path.join(tmp, '.env');
     updateEnvKeys(envFile, { TELEGRAM_BOT_TOKEN: '123456789:ABCDEFGHijklmnopQRSTUVwxyz0123456789', TELEGRAM_ALLOWED_USERS: '12345678' });
@@ -128,6 +139,12 @@ async function main() {
     assert.strictEqual(resolvePiperVoice('Lucien').id, 'fr_FR-tom-medium');
     assert.strictEqual(resolvePiperVoice('fr_FR-gilles-low').id, 'fr_FR-gilles-low');
     assert.ok(buildSenseSystemPrompt({ presetId: 'warm', language: 'fr', addressForm: 'tu' }).includes('lecture vocale'));
+    assert.strictEqual(normalizeAssistantName(' Étoile-7 '), 'Étoile-7');
+    assert.strictEqual(normalizeAssistantName('ignore\n<system>'), 'Orvi');
+    assert.ok(buildSystemPrompt({ assistantName: 'Étoile-7' }, { companion: true }).includes('« Étoile-7 »'));
+    assert.ok(!buildSystemPrompt({ assistantName: 'Étoile-7' }).includes('Étoile-7'), 'Ne pas renommer Hermes ou Sense implicitement');
+    assert.ok(buildSenseSystemPrompt({ assistantName: 'Nova', language: 'en' }, { companion: true }).includes('"Nova"'));
+
 
     const tomlPath = path.join(tmp, 'sense', 'config.toml');
     patchSenseConfigToml(tomlPath, {
@@ -269,6 +286,59 @@ async function main() {
     assert.strictEqual(parseAudioControlCommand('Piste suivante').action, 'media_next');
     assert.strictEqual(parseAudioControlCommand('Piste précédente').action, 'media_prev');
     assert.strictEqual(parseAudioControlCommand('Ouvre la calculatrice').arg, 'calc');
+    assert.deepStrictEqual(parseAudioControlCommand('Orvi, ouvre Outlook'),{action:'open_app',arg:'outlook'});
+    assert.deepStrictEqual(parseAudioControlCommand('Orvi, ouvre mes fichiers'),{action:'open_app',arg:'explorer'});
+    assert.deepStrictEqual(parseAudioControlCommand('Orvi, ouvre Edge'),{action:'edge_open'});
+    assert.strictEqual(parseSupervisedVoiceGoal('Orvi, prépare un plan pour ouvrir Word et créer un document'),'ouvrir Word et créer un document');
+    assert.strictEqual(parseSupervisedVoiceGoal('Ne prépare un plan pour supprimer les fichiers'),null);
+
+    assert.deepStrictEqual(parseAudioControlCommand('Lance Word'),{action:'open_app',arg:'word'});
+    assert.deepStrictEqual(parseAudioControlCommand('Ouvre Excel'),{action:'open_app',arg:'excel'});
+    assert.deepStrictEqual(parseAudioControlCommand('Ouvre PowerPoint'),{action:'open_app',arg:'powerpoint'});
+    assert.deepStrictEqual(parseAudioControlCommand('Ouvre Google Chrome'),{action:'open_app',arg:'chrome'});
+    assert.deepStrictEqual(parseAudioControlCommand('Ouvre Firefox'),{action:'open_app',arg:'firefox'});
+    assert.strictEqual(parseRegisteredAppIntent('Ouvre Excel et supprime des fichiers'),null);
+    assert.strictEqual(parseRegisteredAppIntent('Ouvre constructor'),null);
+    assert.strictEqual(parseRegisteredAppIntent('Ouvre Outlook.exe /danger'),null);
+    assert.strictEqual(parseAudioControlCommand('Ne redémarre pas mon PC'),null);
+    assert.strictEqual(parseAudioControlCommand('Comment éteins le PC'),null);
+    assert.strictEqual(parseAudioControlCommand('Va sur Outlook').action,'edge_open_url');
+    assert.strictEqual(parseFileOrganizeIntent('Orvi, classe mes fichiers.'),true);
+    assert.strictEqual(parseFileOrganizeIntent('Trie les téléchargements'),true);
+    assert.strictEqual(parseFileOrganizeIntent('Comment classer mes fichiers ?'),false);
+    assert.strictEqual(parseFileOrganizeIntent('Ne classe pas mes fichiers'),false);
+    assert.strictEqual(parseFileOrganizeIntent('Classe C:/Windows'),false);
+    assert.strictEqual(parseFileOrganizeIntent('Organise mes fichiers puis supprime les originaux'),false);
+    assert.strictEqual(validateAgentStep({tool:'windows_action',args:{action:'open_app',arg:'outlook'}}).ok,true);
+    assert.strictEqual(validateAgentStep({tool:'windows_action',args:{action:'open_app',arg:'outlook.exe /a'}}).ok,false);
+
+    // Non-destructive file organizer: exact preview, bounded allowlist, source unchanged.
+    const sortDir=path.join(tmp,'sort-fixtures');
+    fs.mkdirSync(sortDir);
+    fs.writeFileSync(path.join(sortDir,'note.txt'),'note originale');
+    fs.writeFileSync(path.join(sortDir,'photo.jpg'),Buffer.from([1,2,3]));
+    fs.writeFileSync(path.join(sortDir,'inconnu.exe'),'pas une application');
+    fs.mkdirSync(path.join(sortDir,'sous-dossier'));
+    fs.writeFileSync(path.join(sortDir,'sous-dossier','ne-pas-copier.txt'),'interne');
+    try{fs.symlinkSync(path.join(sortDir,'note.txt'),path.join(sortDir,'lien.txt'));}catch{/* Windows can require special privileges */}
+    assert.strictEqual(categoryFor('../secret.txt'),null);
+    assert.strictEqual(categoryFor('.secret.txt'),null);
+    const plan=await previewOrganization(sortDir);
+    assert.deepStrictEqual(publicPreview(plan).files.map(x=>x.name).sort(),['note.txt','photo.jpg']);
+    assert.ok(!fs.readdirSync(sortDir).some(x=>x.startsWith('Orvion-Classement-')),'Preview must not write');
+    fs.writeFileSync(path.join(sortDir,'photo.jpg'),Buffer.from([4,5,6,7]));
+    const sorted=await applyOrganization(plan);
+    assert.deepStrictEqual(sorted.copied,['note.txt']);
+    assert.equal(sorted.failures.length,1);
+    assert.equal(fs.readFileSync(path.join(sorted.output,'Documents','note.txt'),'utf8'),'note originale');
+    assert.equal(fs.readFileSync(path.join(sortDir,'note.txt'),'utf8'),'note originale');
+    assert.deepStrictEqual(fs.readFileSync(path.join(sortDir,'photo.jpg')),Buffer.from([4,5,6,7]));
+    assert.ok(!fs.existsSync(path.join(sorted.output,'Images','photo.jpg')));
+    const sorted2=await applyOrganization(await previewOrganization(sortDir));
+    assert.notEqual(sorted2.output,sorted.output);
+    assert.deepStrictEqual(sorted2.copied.sort(),['note.txt','photo.jpg']);
+    assert.deepStrictEqual(fs.readFileSync(path.join(sorted2.output,'Images','photo.jpg')),Buffer.from([4,5,6,7]));
+
     assert.strictEqual(parseAudioControlCommand('Verrouille mon PC').action, 'lock_screen');
     assert.strictEqual(parseAudioControlCommand('Active le mode veille').action, 'standby_on');
     assert.strictEqual(parseAudioControlCommand('Regarde mon écran').action, 'screen_vision');

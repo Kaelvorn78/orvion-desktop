@@ -17,6 +17,9 @@
     "icon": "python scripts/make-icon.py",
     "start": "electron .",
     "test:core": "node scripts/test-core.js",
+    "test:guardian": "node scripts/test-guardian.js",
+    "test:always-on": "node scripts/test-always-on.js",
+    "test:intelligence": "node scripts/test-autopilot.js && node scripts/test-swarm.js && node --test scripts/test-mesh.js && node scripts/test-memory-retrieval.js && node scripts/test-intelligence.js",
     "test:e2e": "playwright test",
     "build": "electron-builder --win nsis"
   },

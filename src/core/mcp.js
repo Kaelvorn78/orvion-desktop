@@ -149,7 +149,8 @@ function deleteMcpServer(userDataDir, id) {
   return { ok: true, servers: next };
 }
 
-function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000) {
+function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000, signal) {
+  if(signal?.aborted)return Promise.resolve({ok:false,error:'Opération MCP annulée.'});
   if (!serverCfg || !serverCfg.command) {
     return Promise.resolve({ ok: false, error: 'Configuration MCP invalide.' });
   }
@@ -163,22 +164,27 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort',onAbort);
       if (proc && !proc.killed) {
         try { proc.kill(); } catch { /* ignore */ }
       }
       resolve(res);
     };
 
+    const onAbort=()=>finish({ok:false,error:'Opération MCP interrompue.'});
     const timer = setTimeout(() => {
       finish({ ok: false, error: `Délai dépassé (${Math.round(timeoutMs / 1000)} s) pour le serveur MCP « ${serverCfg.name || serverCfg.command} ».` });
     }, timeoutMs);
 
+    signal?.addEventListener('abort',onAbort,{once:true});
+    if(signal?.aborted){onAbort();return;}
     try {
+      const minimalEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP','TMPDIR','LANG','LC_ALL','XDG_CACHE_HOME','XDG_CONFIG_HOME'].includes(k.toUpperCase())));
       proc = spawn(serverCfg.command, sanitizeArgs(serverCfg.args), {
         windowsHide: true,
         shell: false,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, ...sanitizeEnv(serverCfg.env) },
+        env: { ...minimalEnv, ...sanitizeEnv(serverCfg.env) },
       });
     } catch (err) {
       finish({ ok: false, error: `Impossible de lancer le serveur MCP : ${err.message}` });
@@ -200,6 +206,7 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000) {
 
     proc.stdout.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
+      if(buffer.length>256*1024){finish({ok:false,error:'Réponse MCP trop volumineuse.'});return;}
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() || '';
       for (const rawLine of lines) {
@@ -249,8 +256,8 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000) {
   });
 }
 
-async function discoverMcpTools(serverCfg, timeoutMs = 15000) {
-  const res = await callMcpStdio(serverCfg, 'tools/list', {}, timeoutMs);
+async function discoverMcpTools(serverCfg, timeoutMs = 15000, signal) {
+  const res = await callMcpStdio(serverCfg, 'tools/list', {}, timeoutMs,signal);
   if (!res.ok) return res;
   const rawTools = Array.isArray(res.result && res.result.tools) ? res.result.tools : [];
   const tools = rawTools.map((t) => ({
@@ -279,14 +286,14 @@ function flattenMcpContent(result) {
   return JSON.stringify(result || {}).slice(0, MAX_TOOL_OUTPUT_CHARS);
 }
 
-async function invokeMcpTool(serverCfg, toolName, argsObj = {}, approved = false, timeoutMs = 20000) {
+async function invokeMcpTool(serverCfg, toolName, argsObj = {}, approved = false, timeoutMs = 20000,signal) {
   if (approved !== true) {
     return { ok: false, error: 'Validation humaine obligatoire avant exécution d’un outil MCP.' };
   }
   const cleanTool = String(toolName || '').trim();
   if (!cleanTool) return { ok: false, error: 'Nom d’outil MCP manquant.' };
   const safeArgs = argsObj && typeof argsObj === 'object' && !Array.isArray(argsObj) ? argsObj : {};
-  const res = await callMcpStdio(serverCfg, 'tools/call', { name: cleanTool, arguments: safeArgs }, timeoutMs);
+  const res = await callMcpStdio(serverCfg, 'tools/call', { name: cleanTool, arguments: safeArgs }, timeoutMs,signal);
   if (!res.ok) return res;
   return {
     ok: !Boolean(res.result && res.result.isError),

@@ -32,7 +32,8 @@ from .hand_tracker import (
     MediaPipeHandEngine,
     MinorityGestureController,
 )
-from .knowledge import format_rag_context, knowledge_status, load_memory_context, resolve_active_workspace, search_rag
+from .guardian import is_paused as guardian_paused, protected_control, verify_ticket, UNTARGETED
+from .knowledge import orvion_data_dir, format_rag_context, knowledge_status, load_memory_context, resolve_active_workspace, search_rag
 from .llm import LocalLlmClient, pop_complete_sentences
 from .search import format_search_context, search_web, should_trigger_web_search
 from .tts import TtsEngine
@@ -43,7 +44,7 @@ from .vision import (
     prepare_vision_data_url,
 )
 from .voices import ALL_VOICES, FRENCH_PIPER_VOICES, KOKORO_VOICES, download_voice, list_voices_with_status
-from .windows_control import execute_action, execute_pointer_event, is_dry_run_env, list_actions, parse_voice_command
+from .windows_control import execute_action, execute_pointer_event, is_dry_run_env, is_network_control, list_actions, parse_voice_command
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -94,6 +95,8 @@ async def localhost_guard(request: Request, call_next: Any) -> Response:
             status_code=403,
             content={"detail": "Accès refusé : Orvion Sense n'accepte que les requêtes locales."},
         )
+    if guardian_paused(orvion_data_dir()) and request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {"/api/gestures/release"}:
+        return JSONResponse(status_code=423, content={"detail": "Orvion Guardian est en pause."})
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -468,17 +471,24 @@ async def api_control_actions() -> dict[str, Any]:
 
 
 @app.post("/api/control/execute")
-async def api_control_execute(req: ControlExecuteRequest) -> dict[str, Any]:
+async def api_control_execute(req: ControlExecuteRequest, request: Request) -> dict[str, Any]:
     if not cfg.windows_control_enabled:
         raise HTTPException(
             status_code=403,
             detail="Le pilotage Windows est désactivé dans la configuration.",
         )
-    if cfg.offline_strict and req.action in {"edge_search", "edge_open_url"}:
+    if cfg.offline_strict and is_network_control(req.action, req.arg):
         raise HTTPException(
             status_code=403,
             detail="Mode hors-ligne strict activé : navigation Web Edge bloquée.",
         )
+    if req.action in UNTARGETED:
+        raise HTTPException(status_code=403, detail="Action clavier/fenêtre non liée à une cible vérifiée : effectuez-la manuellement.")
+    if protected_control(req.action, req.arg):
+        if not req.confirmed:
+            return JSONResponse(status_code=409, content={"ok": False, "needs_confirmation": True, "message": "Confirmation native Guardian obligatoire."})
+        if not verify_ticket(orvion_data_dir(), req.action, req.arg, request.headers.get("x-orvion-guardian", "")):
+            raise HTTPException(status_code=403, detail="Autorisation Guardian absente, expirée ou déjà utilisée.")
     try:
         res = execute_action(
             req.action,
@@ -547,8 +557,10 @@ async def api_gestures_frame(
     ctrl = minority_ctrl.update(hands, mode=mode, sensitivity=sensitivity)
     dry = is_dry_run_env()
     executed_actions: list[dict[str, Any]] = []
-    if execute and cfg.windows_control_enabled:
+    if execute and cfg.windows_control_enabled and not guardian_paused(orvion_data_dir()):
         for ev in ctrl["events"]:
+            if guardian_paused(orvion_data_dir()):
+                break
             try:
                 execute_pointer_event(
                     ev["type"],
@@ -560,6 +572,8 @@ async def api_gestures_frame(
             except Exception:
                 pass
         for act in ctrl["actions"]:
+            if guardian_paused(orvion_data_dir()) or protected_control(act["action"]):
+                continue
             try:
                 res = execute_action(act["action"], confirmed=False, dry_run=dry)
                 if res.get("ok"):
@@ -863,7 +877,8 @@ async def api_interact_stream(
 
     parsed_cmd = parse_voice_command(transcript) if transcript else None
     if parsed_cmd and parsed_cmd["action"] == "screen_vision":
-        screen_capture = True
+        # Capture permissions are granted by the desktop UI, not untrusted speech.
+        screen_capture = False
         parsed_cmd = None
     if screen_capture and not image_data_url:
         try:
@@ -872,12 +887,19 @@ async def api_interact_stream(
             pass
 
     if parsed_cmd and allow_control and (parsed_cmd["action"] in {"standby_on", "standby_off"} or cfg.windows_control_enabled):
-        ctrl_res = execute_action(
-            parsed_cmd["action"],
-            arg=parsed_cmd.get("arg", ""),
-            confirmed=False,
-            dry_run=is_dry_run_env(),
-        )
+        if guardian_paused(orvion_data_dir()) or protected_control(parsed_cmd["action"], parsed_cmd.get("arg", "")):
+            ctrl_res = {"ok": False, "executed": False, "action": parsed_cmd["action"], "message": "Confirmez cette action dans Orvion Guardian.", "spoken_reply": "Cette action exige une validation dans Orvion."}
+        elif cfg.offline_strict and is_network_control(parsed_cmd["action"], parsed_cmd.get("arg", "")):
+            ctrl_res = {"ok": False, "executed": False, "action": parsed_cmd["action"],
+                        "message": "Mode hors-ligne strict : lancement du navigateur ou navigation bloqués.",
+                        "spoken_reply": "Le mode hors-ligne strict bloque cette action."}
+        else:
+            ctrl_res = execute_action(
+                parsed_cmd["action"],
+                arg=parsed_cmd.get("arg", ""),
+                confirmed=False,
+                dry_run=is_dry_run_env(),
+            )
         spoken = str(ctrl_res.get("spoken_reply") or ctrl_res.get("message") or "Fait.")
 
         async def control_gen() -> AsyncIterator[str]:
