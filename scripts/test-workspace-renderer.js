@@ -252,8 +252,13 @@ async function main() {
     await page.click('#btn-lang-toggle');
     await page.waitForFunction(() => document.documentElement.lang === 'en');
     assert.match(await page.locator('#btn-chat-new').innerText(),/New conversation/);
+    assert.equal(await page.locator('#alwayson-indicator').innerText(),'Off');
+    assert.equal(await page.locator('#companion-state').innerText(),'Idle');
+    assert.match(await page.locator('#chat-mode-badges').innerText(),/Audio control/);
     await page.click('#btn-lang-toggle');
     await page.waitForFunction(() => document.documentElement.lang === 'fr');
+    assert.equal(await page.locator('#alwayson-indicator').innerText(),'Inactif');
+    assert.equal(await page.locator('#companion-state').innerText(),'Au repos');
     await page.click('#btn-theme-toggle');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     await page.click('#btn-chat-new');

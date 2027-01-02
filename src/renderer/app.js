@@ -3751,6 +3751,10 @@ document.getElementById('btn-test-av-start').addEventListener('click', async () 
 function getCommands() {
   const en = isEn();
   return [
+    [en ? 'Orvion Guardian (emergency pause, encrypted vault & log)' : 'Orvion Guardian (pause, coffre chiffré & journal)', () => document.getElementById('btn-guardian')?.click()],
+    [en ? 'Orvi Always-On (scheduled local tasks)' : 'Orvi Always-On (tâches locales planifiées)', () => document.getElementById('btn-alwayson')?.click()],
+    [en ? 'Local Intelligence (Autopilot, Swarm, Mesh & benchmarks)' : 'Intelligence locale (Autopilot, Swarm, Mesh & benchmarks)', () => document.getElementById('btn-intelligence-settings')?.click()],
+    [en ? 'Customize Orvi companion' : 'Personnaliser le compagnon Orvi', () => document.getElementById('btn-companion-profile')?.click()],
     [en ? 'Desktop mini-widget (clock, mic, CPU/VRAM)' : 'Mini-widget bureau (horloge, micro, CPU/VRAM)', () => window.iaLocale.toggleMiniWidget()],
     [en ? 'Prompt library & slash commands' : 'Bibliothèque de prompts & commandes slash', () => { const b = document.getElementById('btn-chat-prompts'); if (b) b.click(); }],
     [en ? 'Universal Windows dictation (Ctrl+Alt+D)' : 'Dictée universelle Windows (Ctrl+Alt+D)', () => window.iaLocale.toggleDictation()],

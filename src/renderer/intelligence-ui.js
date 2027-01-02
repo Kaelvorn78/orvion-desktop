@@ -21,7 +21,7 @@
     const b=textEl('button',text,'btn btn-ghost btn-sm');b.type='button';b.disabled=busy;b.addEventListener('click',fn);return b;
   }
   function renderNodes(){
-    const area=$('intelligence-nodes');area.replaceChildren();
+    const area=$('intelligence-nodes'),frag=document.createDocumentFragment();
     for(const n of nodes){
       const report=nodeReports.find(r=>r.id===n.id);
       const row=document.createElement('div');row.className='intelligence-entry';
@@ -33,9 +33,10 @@
       const check=document.createElement('input');check.type='checkbox';check.checked=n.enabled;check.disabled=busy;
       check.addEventListener('change',()=>saveNodes(nodes.map(x=>x.id===n.id?{...x,enabled:check.checked}:x)));
       toggle.append(check,textEl('span',t('enabled','Actif')));actions.append(toggle,makeButton(t('remove','Retirer'),()=>saveNodes(nodes.filter(x=>x.id!==n.id))));
-      row.append(desc,actions);area.append(row);
+      row.append(desc,actions);frag.append(row);
     }
-    if(!nodes.length)area.append(textEl('p',t('emptyNodes','Aucun nœud personnalisé.'),'muted small'));
+    if(!frag.childElementCount)frag.append(textEl('p',t('emptyNodes','Aucun nœud personnalisé.'),'muted small'));
+    area.replaceChildren(frag);
   }
   function metricLine(m){
     if(!m)return t('notMeasured','Non mesuré');
@@ -44,8 +45,8 @@
     return quality+' · '+Math.round(m.latencyMs||0)+' ms · '+throughput;
   }
   function renderTargets(){
-    const area=$('intelligence-model-list');area.replaceChildren();
-    if(!targets.length){area.append(textEl('p',t('emptyTargets','Actualisez pour détecter les modèles disponibles.'),'muted small'));return;}
+    const area=$('intelligence-model-list'),frag=document.createDocumentFragment();
+    if(!targets.length){area.replaceChildren(textEl('p',t('emptyTargets','Actualisez pour détecter les modèles disponibles.'),'muted small'));return;}
     for(const target of targets){
       const row=document.createElement('div');row.className='intelligence-entry';
       const desc=document.createElement('div');
@@ -54,8 +55,9 @@
       desc.append(textEl('small',tags,'muted'),textEl('small',metricLine(target.benchmark),'muted'));
       if(target.reasons?.length)desc.append(textEl('small',target.reasons.slice(0,3).join(' '),'muted'));
       const btn=makeButton(t('bench','Mesurer'),()=>runBenchmark(target));
-      btn.disabled=busy||!target.eligible;row.append(desc,btn);area.append(row);
+      btn.disabled=busy||!target.eligible;row.append(desc,btn);frag.append(row);
     }
+    area.replaceChildren(frag);
   }
   function sync(){
     renderNodes();renderTargets();
@@ -106,13 +108,17 @@
     // Re-rank from persisted measurements. A local batch never contacts remote nodes.
     if(batch&&!benchmarkCanceled)await discover(false);
   }
+  let backdropDown=false;
+  dialog.addEventListener('pointerdown',e=>{backdropDown=e.target===dialog;});
+  dialog.addEventListener('click',e=>{if(backdropDown&&e.target===dialog&&!busy&&!benchmarking)dialog.close();backdropDown=false;});
   $('btn-intelligence-settings').addEventListener('click',async()=>{
     if(dialog.open)return;
     error.textContent='';dialog.showModal();
+    if(busy){sync();return;}
     try{
       const r=await window.iaLocale.intelligenceSettings();
       if(!r?.ok)throw new Error(r?.error||t('saveError','Configuration indisponible.'));
-      nodes=Array.isArray(r.nodes)?r.nodes:[];offlineStrict=!!r.offlineStrict;sync();
+      if(!busy){nodes=Array.isArray(r.nodes)?r.nodes:[];offlineStrict=!!r.offlineStrict;sync();}
     }catch(e){error.textContent=e.message;}
   });
   $('intelligence-close').addEventListener('click',()=>dialog.close());
@@ -126,6 +132,8 @@
   $('intelligence-benchmark-cancel').addEventListener('click',()=>{benchmarkCanceled=true;window.iaLocale.intelligenceBenchmarkAbort();});
   $('intelligence-benchmark-auto').addEventListener('click',()=>runBenchmarks(targets.filter(x=>x.eligible&&!x.remote).sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,3),true));
   mode.addEventListener('change',()=>{try{localStorage.setItem('orvion-intelligence-mode',mode.value);}catch{}sync();});
+  $('toggle-offline-strict')?.addEventListener('change',e=>{offlineStrict=Boolean(e.target.checked);sync();});
+  document.addEventListener('orvion:lang-change',sync);
   window.orvionIntelligenceStart=()=>{progress.clear();trace.replaceChildren();trace.classList.add('hidden');};
   window.orvionIntelligenceRequest=()=>{
     const result={intelligenceMode:mode.value,intelligenceRemote:mode.value!=='manual'&&remote.checked};
@@ -143,14 +151,22 @@
   window.iaLocale.onIntelligenceProgress(d=>{
     if(!d)return;
     progress.set(d.id||'autopilot',d);
-    trace.replaceChildren();
+    const frag=document.createDocumentFragment();
     for(const s of progress.values()){
       const caption=[s.agent?.toUpperCase(),s.targetLabel,labelStatus(s.status)].filter(Boolean).join(' · ');
-      trace.append(textEl('span',caption,'badge '+(s.status==='failed'?'warn':'info')));
+      frag.append(textEl('span',caption,'badge '+(s.status==='failed'?'warn':'info')));
     }
+    trace.replaceChildren(frag);
     trace.classList.remove('hidden');
     const last=[d.agent?.toUpperCase(),d.targetLabel,labelStatus(d.status)].filter(Boolean).join(' · ');
     $('chat-meta').textContent=last;
   });
   sync();
+  window.iaLocale.intelligenceSettings?.().then(r=>{
+    if(r?.ok&&!busy&&!nodes.length){
+      nodes=Array.isArray(r.nodes)?r.nodes:[];
+      offlineStrict=!!r.offlineStrict;
+      sync();
+    }
+  }).catch(()=>{});
 })();

@@ -1899,6 +1899,10 @@ html[data-theme="light"] .rag-dropzone { background: #f8f9fb; }
 .companion-dialog p { line-height: 1.5; }
 .companion-field { display: flex; flex-direction: column; gap: 5px; margin: 12px 0; font-size: 12px; color: var(--text-soft); }
 #companion-error, #intelligence-settings-error, #guardian-error, #alwayson-error { min-height: 16px; color: var(--err); margin-top: 8px; }
+#companion-error[data-tone="ok"],
+#intelligence-settings-error[data-tone="ok"],
+#guardian-error[data-tone="ok"],
+#alwayson-error[data-tone="ok"] { color: var(--ok); }
 
 .intelligence-dialog { width: min(740px, calc(100vw - 40px)); max-width: 740px; max-height: calc(100vh - 56px); overflow-y: auto; }
 .intelligence-dialog h3 { font-size: 13.5px; font-weight: 600; margin: 6px 0; }

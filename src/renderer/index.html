@@ -46,7 +46,7 @@
           <span>Guardian</span>
           <span id="guardian-indicator" class="guardian-indicator" aria-hidden="true">●</span>
         </button>
-        <button id="btn-guardian-pause" type="button" class="ag-win-btn guardian-stop" title="Arrêt d’urgence" aria-label="Arrêt d’urgence">
+        <button id="btn-guardian-pause" type="button" class="ag-win-btn guardian-stop" data-i18n-title="guardian.emergencyTitle" title="Arrêt d’urgence" aria-label="Arrêt d’urgence">
           <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6"/></svg>
         </button>
       </div>
@@ -1579,7 +1579,7 @@
       <div id="intelligence-nodes"></div>
       <form id="intelligence-add-node" class="intelligence-node-form">
         <label class="companion-field"><span data-i18n="intel.name">Nom</span><input id="intelligence-node-label" class="input" type="text" maxlength="64" required placeholder="Mac / PC / Galaxy"/></label>
-        <label class="companion-field"><span data-i18n="intel.engine">Moteur</span><select id="intelligence-node-engine" class="select"><option value="ollama">Ollama</option><option value="mlx">MLX</option><option value="strata">Strata</option><option value="lmstudio">LM Studio</option><option value="openai-local">API locale compatible</option></select></label>
+        <label class="companion-field"><span data-i18n="intel.engine">Moteur</span><select id="intelligence-node-engine" class="select"><option value="ollama">Ollama</option><option value="mlx">MLX</option><option value="strata">Strata</option><option value="lmstudio">LM Studio</option><option value="openai-local" data-i18n="intel.engineOpenaiLocal">API locale compatible</option></select></label>
         <label class="companion-field intelligence-address"><span data-i18n="intel.address">Adresse privée</span><input id="intelligence-node-url" class="input" type="url" required maxlength="128" placeholder="http://127.0.0.1:8081/v1"/></label>
         <button type="submit" class="btn btn-primary btn-sm" data-i18n="intel.add">Ajouter</button>
       </form>
@@ -1615,7 +1615,7 @@
       <p id="guardian-vault-status" class="muted small"></p>
       <form id="guardian-note-form" class="guardian-note-form">
         <select id="guardian-note-category" class="select"><option value="note" data-i18n="knowledge.cat.note">Note</option><option value="preference" data-i18n="knowledge.cat.preference">Préférence</option><option value="project" data-i18n="knowledge.cat.project">Projet</option><option value="fact" data-i18n="knowledge.cat.fact">Fait</option></select>
-        <input id="guardian-note-input" type="text" class="input" maxlength="400" required placeholder="Note privée (400 caractères max.)" autocomplete="off"/>
+        <input id="guardian-note-input" type="text" class="input" maxlength="400" required data-i18n-placeholder="guardian.notePlaceholder" placeholder="Note privée (400 caractères max.)" autocomplete="off"/>
         <button type="submit" class="btn btn-primary btn-sm" data-i18n="guardian.saveNote">Chiffrer et enregistrer</button>
       </form>
       <button id="guardian-vault-open" type="button" class="btn btn-ghost btn-sm" data-i18n="guardian.openVault">Afficher les notes</button>
