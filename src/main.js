@@ -14,6 +14,7 @@ const {
   resolveCronJobId,
   redactSecrets,
   patchSenseConfigToml,
+  readOfflineOllamaManifests,
   generateStartOrvionScript,
   compareSemver,
 } = require('./core/config');
@@ -166,6 +167,8 @@ let ragWatcher = null;
 const ragWatchPending = new Map();
 let mcpToolsCache = [];
 let arenaAbort = null;
+let arenaSessionActive = false;
+const arenaTempEngines = new Set();
 
 // Watchdog state (auto-relance douce avec backoff)
 const desiredServices = new Set();
@@ -444,13 +447,55 @@ async function stopOrvionSense() {
   return { ok: true, message: 'Orvion Sense arrêté.' };
 }
 
+async function isStrataUp(timeoutMs = 1500) {
+  const port = (config && config.ports && config.ports.strata) || 8080;
+  return (await fetchOk(`http://127.0.0.1:${port}/v1/models`, timeoutMs)).ok;
+}
+
+async function isOllamaUp(timeoutMs = 1500) {
+  const port = (config && config.ports && config.ports.ollama) || 11434;
+  return (await fetchOk(`http://127.0.0.1:${port}/api/tags`, timeoutMs)).ok;
+}
+
 async function stopOllamaService() {
+  desiredServices.delete('ollama');
+  watchdogState.ollama = { misses: 0, restarts: 0, nextRetryAt: 0 };
   await execFilePromise('powershell.exe', [
     '-NoProfile',
     '-Command',
     "Get-Process -Name 'ollama','ollama app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
   ]);
   return { ok: true, message: 'Ollama arrêté.' };
+}
+
+async function startOllamaService(waitMs = 0) {
+  if (!fs.existsSync(PATHS.ollamaCmd)) return { ok: false, error: 'Ollama non installé.' };
+  if (!(await isOllamaUp(1000))) {
+    spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  }
+  if (waitMs > 0) {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      if (await isOllamaUp(1000)) return { ok: true, up: true, message: 'Ollama actif (127.0.0.1:11434).' };
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  return { ok: true, up: await isOllamaUp(1000), message: 'Démarrage d’Ollama (127.0.0.1:11434)…' };
+}
+
+async function startStrataService(waitMs = 0) {
+  if (!fs.existsSync(PATHS.strataCmd)) return { ok: false, error: 'Strata non installé.' };
+  if (!(await isStrataUp(1000))) {
+    spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
+  }
+  if (waitMs > 0) {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      if (await isStrataUp(1200)) return { ok: true, up: true };
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+  return { ok: true, up: await isStrataUp(1000) };
 }
 
 async function syncOrvionSenseConfig(updates) {
@@ -766,21 +811,16 @@ function getEngineEndpoint(cfg) {
 async function getOllamaModels(force = false) {
   const now = Date.now();
   if (!force && now - ollamaModelsCache.ts < 10000) return ollamaModelsCache.value;
-  if (!fs.existsSync(PATHS.ollamaCmd)) {
-    ollamaModelsCache = { ts: now, value: [] };
-    return [];
+  const port = (config && config.ports && config.ports.ollama) || 11434;
+  const res = await fetchJson(`http://127.0.0.1:${port}/api/tags`, 1200);
+  if (res.ok && res.data && Array.isArray(res.data.models)) {
+    const models = res.data.models.map((m) => String(m && (m.name || m.model) || '').trim()).filter(Boolean);
+    ollamaModelsCache = { ts: now, value: models };
+    return models;
   }
-  const res = await execFilePromise(PATHS.ollamaCmd, ['list'], { timeout: 6000 });
-  const models = [];
-  if (res.ok) {
-    const lines = res.stdout.split(/\r?\n/).slice(1);
-    for (const line of lines) {
-      const name = line.trim().split(/\s+/)[0];
-      if (name) models.push(name);
-    }
-  }
-  ollamaModelsCache = { ts: now, value: models };
-  return models;
+  const offline = readOfflineOllamaManifests(PATHS.home);
+  ollamaModelsCache = { ts: now, value: offline };
+  return offline;
 }
 
 function detectStrataPackInstalled() {
@@ -923,11 +963,15 @@ async function applyOperationalMode(mode) {
     if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
     await stopOrvionSense();
     if (llm === 'ollama') {
-      if (fs.existsSync(PATHS.ollamaCmd) && !(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1500)).ok) {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      }
-    } else if (fs.existsSync(PATHS.strataCmd) && !(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1500)).ok) {
-      spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
+      await startOllamaService(0);
+    } else if (await isStrataUp(1500)) {
+      if (!arenaSessionActive && (await isOllamaUp(1000))) await stopOllamaService();
+    } else if (fs.existsSync(PATHS.strataCmd)) {
+      await startStrataService(0);
+    } else if (fs.existsSync(PATHS.ollamaCmd)) {
+      desiredServices.delete('strata');
+      desiredServices.add('ollama');
+      await startOllamaService(4000);
     }
     if (fs.existsSync(PATHS.hermesCmd) && !(await getHermesStatus(true)).up) {
       spawn(PATHS.hermesCmd, ['gateway', 'run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -972,6 +1016,14 @@ function startWatchdogLoop() {
         st.misses = 0;
         continue;
       }
+      if (name === 'strata' && st.restarts >= 2 && !arenaSessionActive && fs.existsSync(PATHS.ollamaCmd)) {
+        desiredServices.delete('strata');
+        desiredServices.add('ollama');
+        st.misses = 0;
+        await startOllamaService(5000);
+        notifyUser('Orvion — Bascule LLM', 'Strata indisponible : relance automatique d’Ollama.');
+        continue;
+      }
       st.misses += 1;
       if (st.misses >= 2 && now >= st.nextRetryAt && st.restarts < 3) {
         const delaySec = [15, 45, 120][st.restarts] || 120;
@@ -981,6 +1033,11 @@ function startWatchdogLoop() {
         relaunch();
         notifyUser('Orvion — Watchdog', `Relance automatique de ${name} (essai ${st.restarts}/3).`);
       }
+    }
+    if (!arenaSessionActive && getActiveLlmService() === 'strata' && desiredServices.has('ollama') && (await isStrataUp(1200))) {
+      desiredServices.delete('ollama');
+      desiredServices.add('strata');
+      await stopOllamaService();
     }
   }, 20000);
 }
@@ -1117,20 +1174,23 @@ async function startAllServices() {
 
   if (llm === 'ollama') {
     if (fs.existsSync(PATHS.ollamaCmd)) {
-      if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      }
+      await startOllamaService(0);
       started.push('Ollama');
     }
+  } else if (await isStrataUp(1200)) {
+    desiredServices.add('strata');
+    desiredServices.delete('ollama');
+    if (!arenaSessionActive && (await isOllamaUp(1000))) await stopOllamaService();
+    started.push('Strata');
   } else if (fs.existsSync(PATHS.strataCmd)) {
-    if (!(await fetchOk(`http://127.0.0.1:${p.strata || 8080}/v1/models`, 1200)).ok) {
-      spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
-    }
+    desiredServices.add('strata');
+    desiredServices.delete('ollama');
+    await startStrataService(0);
     started.push('Strata');
   } else if (fs.existsSync(PATHS.ollamaCmd)) {
-    if (!(await fetchOk(`http://127.0.0.1:${p.ollama || 11434}/api/tags`, 1200)).ok) {
-      spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    }
+    desiredServices.delete('strata');
+    desiredServices.add('ollama');
+    await startOllamaService(4000);
     started.push('Ollama');
   }
 
@@ -1363,10 +1423,16 @@ ipcMain.handle('apply-model-selection', async (_e, modelInfo) => {
     config.engine = 'ollama';
     config.endpointUrl = `http://127.0.0.1:${p.ollama || 11434}/v1`;
     config.activeModel = modelInfo.pullTag || modelInfo.id;
+    desiredServices.delete('strata');
+    desiredServices.add('ollama');
+    await startOllamaService(4000);
   } else if (modelInfo.engine === 'strata') {
     config.engine = 'strata';
     config.endpointUrl = `http://127.0.0.1:${p.strata || 8080}/v1`;
     config.activeModel = 'qwen4-35b-a3b-custom-qwen4-35b-a3b-abliterated';
+    desiredServices.delete('ollama');
+    desiredServices.add('strata');
+    if (!arenaSessionActive && (await isOllamaUp(1000))) await stopOllamaService();
   } else if (modelInfo.engine === 'custom') {
     config.engine = 'custom';
     config.endpointUrl = String(modelInfo.endpointUrl || config.endpointUrl).trim().replace(/\/+$/, '');
@@ -1627,28 +1693,37 @@ ipcMain.handle('service-action', async (_e, service, action) => {
     if (action === 'start') {
       if (!fs.existsSync(PATHS.strataCmd)) return { ok: false, error: 'Strata non installé.' };
       try {
-        spawnStrataDetached(['launch', '--preset', config.strataPreset || 'Qwen4-NonCensure', '--no-tui', '--yes']);
-        return { ok: true, message: 'Démarrage de Strata (chargement du modèle en mémoire)…' };
+        desiredServices.add('strata');
+        desiredServices.delete('ollama');
+        watchdogState.strata = { misses: 0, restarts: 0, nextRetryAt: 0 };
+        await startStrataService(0);
+        if (!arenaSessionActive && getActiveLlmService() !== 'ollama' && (await isOllamaUp(1000))) {
+          await stopOllamaService();
+        }
+        return { ok: true, message: 'Démarrage de Strata (Ollama mis en veille pour préserver la mémoire)…' };
       } catch (err) {
         return { ok: false, error: `Impossible de lancer Strata : ${err.message}` };
       }
     }
     if (action === 'stop') {
+      desiredServices.delete('strata');
       const res = await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
-      return res.ok ? { ok: true, message: 'Strata arrêté.' } : { ok: false, error: res.stderr || 'Erreur arrêt Strata.' };
+      if (!res.ok) return { ok: false, error: res.stderr || 'Erreur arrêt Strata.' };
+      if (fs.existsSync(PATHS.ollamaCmd)) {
+        desiredServices.add('ollama');
+        await startOllamaService(6000);
+        return { ok: true, fallbackStarted: 'ollama', message: 'Strata arrêté · Relance automatique d’Ollama (127.0.0.1:11434).' };
+      }
+      return { ok: true, message: 'Strata arrêté.' };
     }
   }
   if (service === 'ollama') {
     if (action === 'start') {
-      if (!fs.existsSync(PATHS.ollamaCmd)) return { ok: false, error: 'Ollama non installé.' };
-      try {
-        spawn(PATHS.ollamaCmd, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-        return { ok: true, message: 'Démarrage d’Ollama (127.0.0.1:11434)…' };
-      } catch (err) {
-        return { ok: false, error: `Impossible de lancer Ollama : ${err.message}` };
-      }
+      desiredServices.add('ollama');
+      return startOllamaService(0);
     }
     if (action === 'stop') {
+      arenaTempEngines.delete('ollama');
       return stopOllamaService();
     }
   }
@@ -4017,6 +4092,9 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   alwaysOn().start();
+  desiredServices.add(getActiveLlmService() === 'ollama' ? 'ollama' : 'strata');
+  if (fs.existsSync(PATHS.hermesCmd)) desiredServices.add('hermes');
+  if (fs.existsSync(getSensePaths().venvPy)) desiredServices.add('orvionSense');
   startWatchdogLoop();
   try {
     globalShortcut.register('CommandOrControl+Shift+O', () => {
@@ -4445,7 +4523,7 @@ async function streamSingleArenaSide(side, target, promptText, signal) {
   }
 }
 
-ipcMain.handle('arena-list-targets', async () => {
+async function collectArenaTargets() {
   const p = config.ports || {};
   const targets = [];
   const strataUrl = `http://127.0.0.1:${p.strata || 8080}/v1`;
@@ -4464,6 +4542,10 @@ ipcMain.handle('arena-list-targets', async () => {
     for (const m of ollamaRes.data.models) {
       targets.push({ id: `ollama:${m.name}`, label: `Ollama · ${m.name}`, engine: 'ollama', baseUrl: ollamaUrl, model: m.name });
     }
+  } else if (fs.existsSync(PATHS.ollamaCmd)) {
+    for (const name of readOfflineOllamaManifests(PATHS.home)) {
+      targets.push({ id: `ollama:${name}`, label: `Ollama · ${name}`, engine: 'ollama', baseUrl: ollamaUrl, model: name, sleeping: true });
+    }
   }
   if (config.engine === 'custom' && config.endpointUrl && config.activeModel) {
     targets.push({
@@ -4474,7 +4556,56 @@ ipcMain.handle('arena-list-targets', async () => {
       model: config.activeModel,
     });
   }
-  return { ok: true, targets };
+  return targets;
+}
+
+async function ensureArenaEngines(neededEngines = ['strata', 'ollama']) {
+  arenaSessionActive = true;
+  const started = [];
+  const needOllama = neededEngines.includes('ollama') && fs.existsSync(PATHS.ollamaCmd);
+  const needStrata = neededEngines.includes('strata') && fs.existsSync(PATHS.strataCmd);
+  const [strataUp, ollamaUp] = await Promise.all([isStrataUp(1000), isOllamaUp(1000)]);
+  const tasks = [];
+  if (needOllama && !ollamaUp) {
+    arenaTempEngines.add('ollama');
+    started.push('ollama');
+    tasks.push(startOllamaService(8000));
+  }
+  if (needStrata && !strataUp) {
+    arenaTempEngines.add('strata');
+    started.push('strata');
+    tasks.push(startStrataService(20000));
+  }
+  if (tasks.length) await Promise.all(tasks);
+  return { started };
+}
+
+ipcMain.handle('arena-list-targets', async () => ({ ok: true, targets: await collectArenaTargets() }));
+
+ipcMain.handle('arena-enter', async () => {
+  if (guardian().paused) return blockedByGuardian();
+  const prep = await ensureArenaEngines(['strata', 'ollama']);
+  return { ok: true, started: prep.started, targets: await collectArenaTargets() };
+});
+
+ipcMain.handle('arena-leave', async () => {
+  arenaSessionActive = false;
+  if (arenaAbort) {
+    arenaAbort.abort();
+    arenaAbort = null;
+  }
+  const stopped = [];
+  const primary = getActiveLlmService();
+  if (arenaTempEngines.has('ollama') && primary !== 'ollama' && (await isStrataUp(1200))) {
+    await stopOllamaService();
+    stopped.push('ollama');
+  }
+  if (arenaTempEngines.has('strata') && primary === 'ollama' && fs.existsSync(PATHS.strataCmd)) {
+    await execStrata(['launch', '--stop', '--preset', config.strataPreset || 'Qwen4-NonCensure'], 20000);
+    stopped.push('strata');
+  }
+  arenaTempEngines.clear();
+  return { ok: true, stopped };
 });
 
 ipcMain.handle('arena-abort', () => {
@@ -4494,6 +4625,8 @@ ipcMain.handle('arena-run-compare', async (_e, payload = {}) => {
   if (!promptText || !a || !b || !a.baseUrl || !b.baseUrl) {
     return { ok: false, error: 'Choisissez deux modèles et saisissez un prompt.' };
   }
+  const needed = [...new Set([a.engine, b.engine].filter((e) => e === 'ollama' || e === 'strata'))];
+  if (needed.length) await ensureArenaEngines(needed);
   if (arenaAbort) arenaAbort.abort();
   arenaAbort = new AbortController();
   const signal = arenaAbort.signal;

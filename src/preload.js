@@ -199,6 +199,8 @@ contextBridge.exposeInMainWorld('iaLocale', {
   memorySuggest: (userText) => ipcRenderer.invoke('memory-suggest', userText),
 
   arenaListTargets: () => ipcRenderer.invoke('arena-list-targets'),
+  arenaEnter: () => ipcRenderer.invoke('arena-enter'),
+  arenaLeave: () => ipcRenderer.invoke('arena-leave'),
   arenaRunCompare: (payload) => ipcRenderer.invoke('arena-run-compare', payload),
   arenaAbort: () => ipcRenderer.invoke('arena-abort'),
   onArenaChunk: (cb) => ipcRenderer.on('arena-chunk', (_e, data) => cb(data)),

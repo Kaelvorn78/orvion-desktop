@@ -818,6 +818,7 @@ function activateTab(tabName) {
   const settingsBtn = document.getElementById('btn-sidebar-settings');
   if (settingsBtn) settingsBtn.classList.toggle('active', inSettings);
   if (tabName === 'general' && typeof syncGeneralSettingsUi === 'function') syncGeneralSettingsUi();
+  if (tabName !== 'models' && typeof leaveArenaUi === 'function') leaveArenaUi();
   if (tabName === 'models') { loadCatalog(false); if (typeof loadArenaTargets === 'function') loadArenaTargets(); }
   if (tabName === 'voice') loadVoicesStyle();
   if (tabName === 'knowledge') loadKnowledgeTab();
@@ -5506,7 +5507,30 @@ async function loadMcpUi(forcePresets = false) {
 }
 
 let arenaTargetsCache = [];
+let arenaUiActive = false;
 const arenaBuf = { a: '', b: '' };
+
+async function enterArenaUi(notify = true) {
+  arenaUiActive = true;
+  if (!window.iaLocale.arenaEnter) return loadArenaTargets();
+  const r = await window.iaLocale.arenaEnter().catch(() => null);
+  await loadArenaTargets();
+  if (notify && r && Array.isArray(r.started) && r.started.length) {
+    showToast(`Arena : ${r.started.join(' + ')} activé temporairement pour la comparaison.`);
+    refreshStatus(false);
+  }
+}
+
+async function leaveArenaUi() {
+  if (!arenaUiActive) return;
+  arenaUiActive = false;
+  if (!window.iaLocale.arenaLeave) return;
+  const r = await window.iaLocale.arenaLeave().catch(() => null);
+  if (r && Array.isArray(r.stopped) && r.stopped.length) {
+    showToast(`Arena fermée : ${r.stopped.join(' + ')} remis en veille.`);
+    refreshStatus(false);
+  }
+}
 
 async function loadArenaTargets() {
   const selA = document.getElementById('arena-model-a');
@@ -5614,7 +5638,7 @@ function bindCategory2V3Controls() {
 
   // Local Model Arena
   const arenaRefresh = document.getElementById('btn-arena-refresh');
-  if (arenaRefresh) arenaRefresh.addEventListener('click', loadArenaTargets);
+  if (arenaRefresh) arenaRefresh.addEventListener('click', () => enterArenaUi(true));
   const arenaStop = document.getElementById('btn-arena-stop');
   if (arenaStop) arenaStop.addEventListener('click', () => window.iaLocale.arenaAbort());
   if (window.iaLocale.onArenaChunk) {
@@ -5655,6 +5679,7 @@ function bindCategory2V3Controls() {
       arenaRun.disabled = true;
       arenaStop.classList.remove('hidden');
 
+      arenaUiActive = true;
       const r = await window.iaLocale.arenaRunCompare({ prompt: promptText, targetA, targetB });
       arenaRun.disabled = false;
       arenaStop.classList.add('hidden');
@@ -6036,6 +6061,10 @@ function bindAgSubtabs() {
           const match = filter === 'all' || el.dataset.subsec === filter;
           el.classList.toggle('subsec-hidden', !match);
         });
+        if (scopeId === 'tab-models') {
+          if (filter === 'arena') enterArenaUi(true);
+          else leaveArenaUi();
+        }
       });
     });
   });

@@ -10,7 +10,7 @@ const { normalizeAlertSettings, evaluateResourceAlerts } = require('../src/core/
 const { BUILTIN_ROUTINES, validateRoutineStep, loadRoutines, saveCustomRoutine, deleteCustomRoutine, matchRoutineByVoice } = require('../src/core/routines');
 const { buildMeetingSummaryPrompt, buildFallbackMeetingSummary, saveMeetingReport, listMeetings, deleteMeeting } = require('../src/core/meetings');
 const { getRecommendations } = require('../src/core/catalog');
-const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, generateStartOrvionScript, compareSemver } = require('../src/core/config');
+const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfigToml, readOfflineOllamaManifests, generateStartOrvionScript, compareSemver } = require('../src/core/config');
 const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSystemPrompt, buildSenseSystemPrompt, normalizeAssistantName } = require('../src/core/voices');
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul, extractMemorySuggestions } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext, IMAGE_EXTENSIONS } = require('../src/core/rag');
@@ -166,6 +166,13 @@ async function main() {
     const psScript = generateStartOrvionScript(cfg, getDefaultPaths(), 'C:\\Orvion\\sense\\.venv\\Scripts\\python.exe');
     assert.ok(psScript.includes('orvion_sense'), 'Autostart launches orvion_sense');
     assert.ok(!/localive|cornelius/i.test(psScript), 'Autostart must not mention Localive or Cornelius');
+    const psStrataFallback = generateStartOrvionScript({ ...cfg, engine: 'strata', ports: { strata: 8080, ollama: 11434, orvionSense: 8790 } }, getDefaultPaths(), 'C:\\Orvion\\sense\\.venv\\Scripts\\python.exe');
+    assert.ok(psStrataFallback.includes('Secours automatique'), 'Autostart falls back to Ollama when Strata is down');
+    assert.ok(psStrataFallback.includes('11434/api/tags'), 'Fallback checks Ollama API port');
+    const fakeManifest = path.join(tmp, '.ollama', 'models', 'manifests', 'registry.ollama.ai', 'library', 'qwen3.8', '27b');
+    fs.mkdirSync(path.dirname(fakeManifest), { recursive: true });
+    fs.writeFileSync(fakeManifest, '{}', 'utf8');
+    assert.deepStrictEqual(readOfflineOllamaManifests(tmp), ['qwen3.8:27b']);
 
     // 7. SemVer comparison
     assert.strictEqual(compareSemver('v2.4.0', '2.3.0'), 1);
