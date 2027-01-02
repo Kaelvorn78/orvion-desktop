@@ -4355,7 +4355,7 @@ async function guardedMcp(event,serverId,toolName,argsObj,approved){
     avertissement:'Ce programme s’exécute avec vos droits utilisateur, sans garantie de confinement OS. Autorisez uniquement un programme de confiance.'},
     async signal=>{
       if(discover){
-        const res=await discoverMcpTools(srv,15000,signal);
+        const res=await discoverMcpTools(srv,30000,signal);
         if(res.ok)mcpToolsCache=[...mcpToolsCache.filter(t=>t.serverId!==srv.id),...res.tools];
         return res;
       }

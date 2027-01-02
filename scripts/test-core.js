@@ -14,7 +14,7 @@ const { redactSecrets, getDefaultPaths, loadConfig, saveConfig, patchSenseConfig
 const { PIPER_VOICES, KOKORO_VOICES, ALL_VOICES, resolvePiperVoice, buildSystemPrompt, buildSenseSystemPrompt, normalizeAssistantName } = require('../src/core/voices');
 const { loadMemory, addMemoryItem, deleteMemoryItem, clearMemory, setMemoryEnabled, formatMemoryContext, syncMemoryToHermesSoul, extractMemorySuggestions } = require('../src/core/memory');
 const { indexFiles, searchRagIndex, searchRagHybrid, findDocumentPath, cosineSimilarity, removeDocument, clearRagIndex, formatRagContext, IMAGE_EXTENSIONS } = require('../src/core/rag');
-const { MCP_PRESETS, loadMcpServers, saveMcpServer, deleteMcpServer, discoverMcpTools, invokeMcpTool } = require('../src/core/mcp');
+const { MCP_PRESETS, loadMcpServers, saveMcpServer, deleteMcpServer, resolveMcpCommand, discoverMcpTools, invokeMcpTool } = require('../src/core/mcp');
 const { BUILTIN_PROMPTS, loadPrompts, savePrompt, deletePrompt, expandSlashPrompt, formatChatAsMarkdown, formatChatAsPrintableHtml } = require('../src/core/prompts');
 const { listWorkspaces, getActiveWorkspace, getWorkspacePaths, createWorkspace, deleteWorkspace, writeActiveWorkspacePointer } = require('../src/core/workspaces');
 const { addReminder, loadReminders, cancelReminder, popDueReminders, parseReminderIntent, parseAudioControlCommand, parseRegisteredAppIntent, parseFileOrganizeIntent, parseSupervisedVoiceGoal, matchWakeWord, parseIcsEvents, prepareDraft } = require('../src/core/actions');
@@ -530,6 +530,34 @@ async function main() {
     assert.strictEqual(called.output, 'ECHO:orvion');
     assert.strictEqual(validateAgentStep({ tool: 'mcp_tool', args: { serverId: savedMcp.server.id, toolName: 'echo_demo', arguments: { msg: 'ok' } } }).ok, true);
     assert.strictEqual(deleteMcpServer(mcpDir, savedMcp.server.id).ok, true);
+
+    // Windows npx / npm .cmd shim resolution (shell: false, fail-closed on arbitrary batch scripts)
+    if (process.platform === 'win32') {
+      const rNpx = resolveMcpCommand('npx', ['-y', '@modelcontextprotocol/server-filesystem', 'C:\\Users']);
+      assert.strictEqual(rNpx.ok, true);
+      assert.ok(/node\.exe$/i.test(rNpx.command), `Expected node.exe, got ${rNpx.command}`);
+      assert.ok(/npx-cli\.js$/i.test(rNpx.args[0]), `Expected npx-cli.js, got ${rNpx.args[0]}`);
+      assert.deepStrictEqual(rNpx.args.slice(1), ['-y', '@modelcontextprotocol/server-filesystem', 'C:\\Users']);
+      const rNpxCmd = resolveMcpCommand('npx.cmd', ['-y', 'pkg']);
+      assert.strictEqual(rNpxCmd.ok, true);
+      assert.ok(/npx-cli\.js$/i.test(rNpxCmd.args[0]));
+    }
+    const shimJs = path.join(mcpDir, 'node_modules', 'fake-mcp', 'cli.js');
+    fs.mkdirSync(path.dirname(shimJs), { recursive: true });
+    fs.writeFileSync(shimJs, 'console.log("ok");\n', 'utf8');
+    const shimCmd = path.join(mcpDir, 'fake-mcp.cmd');
+    fs.writeFileSync(shimCmd, '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\fake-mcp\\cli.js" %*\r\n', 'utf8');
+    const rShim = resolveMcpCommand('fake-mcp', ['--port', '9000'], { ...process.env, PATH: mcpDir + path.delimiter + (process.env.PATH || '') }, 'win32');
+    if (process.platform === 'win32') {
+      assert.strictEqual(rShim.ok, true);
+      assert.ok(/node\.exe$/i.test(rShim.command));
+      assert.strictEqual(rShim.args[0], path.resolve(shimJs));
+      assert.deepStrictEqual(rShim.args.slice(1), ['--port', '9000']);
+    }
+    const evilCmd = path.join(mcpDir, 'evil.cmd');
+    fs.writeFileSync(evilCmd, '@echo off\r\ncalc.exe\r\n', 'utf8');
+    const rEvil = resolveMcpCommand(evilCmd, [], process.env, 'win32');
+    assert.strictEqual(rEvil.ok, false);
 
     // OCR image support in RAG index
     assert.ok(IMAGE_EXTENSIONS.has('.png'));

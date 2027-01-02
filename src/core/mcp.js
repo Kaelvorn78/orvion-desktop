@@ -149,6 +149,120 @@ function deleteMcpServer(userDataDir, id) {
   return { ok: true, servers: next };
 }
 
+function isRegularFile(filePath) {
+  try {
+    return Boolean(filePath) && fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resolveMcpCommand(rawCommand, rawArgs, env = process.env, platform = process.platform) {
+  const cmd = String(rawCommand || '').trim();
+  const args = sanitizeArgs(rawArgs);
+  if (!cmd) return { ok: false, error: 'Configuration MCP invalide.' };
+  if (platform !== 'win32') return { ok: true, command: cmd, args };
+
+  const pathVal = String((env && (env.PATH || env.Path)) || process.env.PATH || process.env.Path || '');
+  const appData = String((env && env.APPDATA) || process.env.APPDATA || '');
+  const progFiles = String((env && env.ProgramFiles) || process.env.ProgramFiles || 'C:\\Program Files');
+  const searchDirs = [...new Set([
+    ...pathVal.split(path.delimiter),
+    appData ? path.join(appData, 'npm') : '',
+    path.join(progFiles, 'nodejs'),
+  ].map((d) => String(d || '').trim().replace(/^"|"$/g, '')).filter(Boolean))];
+
+  const findInDirs = (names) => {
+    for (const dir of searchDirs) {
+      for (const name of names) {
+        const candidate = path.join(dir, name);
+        if (isRegularFile(candidate)) return candidate;
+      }
+    }
+    return null;
+  };
+  const findNodeExe = (preferDir) => {
+    if (preferDir) {
+      const localNode = path.join(preferDir, 'node.exe');
+      if (isRegularFile(localNode)) return localNode;
+    }
+    return findInDirs(['node.exe']);
+  };
+
+  const ext = path.extname(cmd).toLowerCase();
+  const hasSep = cmd.includes('\\') || cmd.includes('/');
+  const baseNoExt = ext ? path.basename(cmd, ext) : cmd;
+  const batchErr = 'Les scripts batch (.cmd/.bat) arbitraires sont refusés pour éviter toute injection shell ; ciblez directement l’exécutable (.exe) ou le script Node/Python.';
+
+  // 1. Built-in Node runners (npx / npm / corepack) -> invoke JS entry via node.exe (shell: false)
+  const runnerRel = {
+    npx: path.join('node_modules', 'npm', 'bin', 'npx-cli.js'),
+    npm: path.join('node_modules', 'npm', 'bin', 'npm-cli.js'),
+    corepack: path.join('node_modules', 'corepack', 'dist', 'corepack.js'),
+  }[baseNoExt.toLowerCase()];
+  if (runnerRel) {
+    const nodeExe = findNodeExe(hasSep ? path.dirname(cmd) : null);
+    const cliCandidates = [
+      appData ? path.join(appData, 'npm', runnerRel) : '',
+      nodeExe ? path.join(path.dirname(nodeExe), runnerRel) : '',
+    ].filter(Boolean);
+    const cliJs = cliCandidates.find(isRegularFile);
+    if (nodeExe && cliJs) return { ok: true, command: nodeExe, args: [cliJs, ...args] };
+  }
+
+  // 2. Direct JS script path
+  if (['.js', '.mjs', '.cjs'].includes(ext)) {
+    const nodeExe = findNodeExe(null);
+    if (nodeExe) return { ok: true, command: nodeExe, args: [cmd, ...args] };
+  }
+
+  // 3. Native .exe / .com binaries
+  if (hasSep) {
+    if (ext === '.exe' || ext === '.com') return { ok: true, command: cmd, args };
+    if (!ext && isRegularFile(cmd + '.exe')) return { ok: true, command: cmd + '.exe', args };
+    if (!ext && isRegularFile(cmd)) return { ok: true, command: cmd, args };
+  } else {
+    if (ext === '.exe' || ext === '.com') return { ok: true, command: findInDirs([cmd]) || cmd, args };
+    if (!ext) {
+      const exeFound = findInDirs([cmd + '.exe', cmd + '.com']);
+      if (exeFound) return { ok: true, command: exeFound, args };
+    }
+  }
+
+  // 4. Global npm/pnpm/yarn .cmd shim -> resolve JS entry strictly inside shim directory
+  let cmdFile = null;
+  if (hasSep) {
+    if ((ext === '.cmd' || ext === '.bat') && isRegularFile(cmd)) cmdFile = cmd;
+    else if (!ext && isRegularFile(cmd + '.cmd')) cmdFile = cmd + '.cmd';
+  } else {
+    if (ext === '.cmd' || ext === '.bat') cmdFile = findInDirs([cmd]);
+    else if (!ext) cmdFile = findInDirs([cmd + '.cmd']);
+  }
+
+  if (cmdFile) {
+    try {
+      const lstat = fs.lstatSync(cmdFile);
+      if (!lstat.isSymbolicLink() && lstat.isFile() && lstat.size <= 16384) {
+        const content = fs.readFileSync(cmdFile, 'utf8');
+        const match = content.match(/["']%(?:~?dp0%?)\\([^"'\r\n]+?\.(?:m|c)?js)["']/i);
+        if (match) {
+          const cmdDir = path.dirname(cmdFile);
+          const jsTarget = path.resolve(cmdDir, match[1]);
+          const rel = path.relative(cmdDir, jsTarget);
+          const nodeExe = findNodeExe(cmdDir);
+          if (nodeExe && rel && !rel.startsWith('..') && !path.isAbsolute(rel) && isRegularFile(jsTarget)) {
+            return { ok: true, command: nodeExe, args: [jsTarget, ...args] };
+          }
+        }
+      }
+    } catch { /* fall through to fail-closed error */ }
+    return { ok: false, error: batchErr };
+  }
+
+  if (ext === '.cmd' || ext === '.bat') return { ok: false, error: batchErr };
+  return { ok: true, command: cmd, args };
+}
+
 function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000, signal) {
   if(signal?.aborted)return Promise.resolve({ok:false,error:'Opération MCP annulée.'});
   if (!serverCfg || !serverCfg.command) {
@@ -180,11 +294,14 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000, signal)
     if(signal?.aborted){onAbort();return;}
     try {
       const minimalEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP','TMPDIR','LANG','LC_ALL','XDG_CACHE_HOME','XDG_CONFIG_HOME'].includes(k.toUpperCase())));
-      proc = spawn(serverCfg.command, sanitizeArgs(serverCfg.args), {
+      const spawnEnv={ ...minimalEnv, ...sanitizeEnv(serverCfg.env) };
+      const resolved=resolveMcpCommand(serverCfg.command, serverCfg.args, spawnEnv);
+      if(!resolved.ok){finish({ok:false,error:resolved.error});return;}
+      proc = spawn(resolved.command, resolved.args, {
         windowsHide: true,
         shell: false,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...minimalEnv, ...sanitizeEnv(serverCfg.env) },
+        env: spawnEnv,
       });
     } catch (err) {
       finish({ ok: false, error: `Impossible de lancer le serveur MCP : ${err.message}` });
@@ -256,7 +373,7 @@ function callMcpStdio(serverCfg, method, params = {}, timeoutMs = 15000, signal)
   });
 }
 
-async function discoverMcpTools(serverCfg, timeoutMs = 15000, signal) {
+async function discoverMcpTools(serverCfg, timeoutMs = 30000, signal) {
   const res = await callMcpStdio(serverCfg, 'tools/list', {}, timeoutMs,signal);
   if (!res.ok) return res;
   const rawTools = Array.isArray(res.result && res.result.tools) ? res.result.tools : [];
@@ -311,6 +428,7 @@ module.exports = {
   saveMcpServer,
   deleteMcpServer,
   callMcpStdio,
+  resolveMcpCommand,
   discoverMcpTools,
   invokeMcpTool,
   flattenMcpContent,
