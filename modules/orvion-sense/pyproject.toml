@@ -25,13 +25,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=8.3.0,<9.0.0",
+  "pytest>=8.3.0,<10.0.0",
 ]
 kokoro = [
   "kokoro-onnx>=0.4.9,<1.0.0",
 ]
 gestures = [
-  "mediapipe>=0.10.20,<1.0.0",
+  "mediapipe>=0.10.20,<2.0.0",
 ]
 
 [tool.setuptools.packages.find]

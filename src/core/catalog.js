@@ -1,4 +1,6 @@
 'use strict';
+const { appleMemoryBudget } = require('./platform');
+const { MLX_PROFILES, mlxFit, mlxScore } = require('./mlx_catalog');
 
 /**
  * Catalogue des LLM locaux verifies (Strata & Ollama) + moteur d'evaluation
@@ -151,6 +153,10 @@ const MODEL_CATALOG = [
 ];
 
 function computeAdaptiveParams(hw, model) {
+  if (hw.platform === 'darwin' && hw.arch === 'arm64') {
+    return { context: hw.totalRamGB <= 8 && model.engine === 'mlx' ? '4k' : '8k', kv: model.engine === 'mlx' ? 'fp16' : 'q4_0', vision: 'cpu', asrDevice: 'cpu',
+      disableLocaliveRouter: true, note: 'Mémoire unifiée Apple Silicon : contexte initial 8K, à tester avec le modèle réel.' };
+  }
   const vramGB = hw.gpu ? hw.gpu.totalMiB / 1024 : 0;
   const ramGB = hw.totalRamGB || 8;
   const hasCuda = hw.gpu && hw.gpu.vendor === 'nvidia';
@@ -229,6 +235,27 @@ function computeAdaptiveParams(hw, model) {
 }
 
 function evaluateModel(model, hw, installed = {}) {
+  if (hw.platform === 'darwin' && hw.arch === 'arm64') {
+    if (model.engine==='mlx') {
+      const isInstalled=(installed.mlxModels||[]).includes(model.id);
+      const {fit,reason}=mlxFit(model,hw,isInstalled);
+      return {...model,fit,reason,isInstalled,score:mlxScore(model,installed.mlxGoal||'balanced'),
+        speedEstimate:'MLX / Metal · à mesurer',recommendedParams:computeAdaptiveParams(hw,model)};
+    }
+    const budget = appleMemoryBudget(hw.totalRamGB);
+    const isInstalled = model.engine === 'ollama' && (installed.ollamaModels || []).some(t => t.toLowerCase() === String(model.pullTag || '').toLowerCase());
+    const diskOK = isInstalled || !hw.disk || hw.disk.freeGB >= model.diskGB + 5;
+    const knownSize = Number.isFinite(model.diskGB) && model.diskGB > 0;
+    const fit = model.engine === 'strata' || !diskOK ? 'incompatible'
+      : !knownSize ? 'tight' : model.diskGB + 4 <= budget ? 'good' : model.diskGB <= budget ? 'tight' : 'incompatible';
+    return { ...model, fit, score: (isInstalled ? 50 : 0) + (fit === 'good' ? 50 : 0),
+      isInstalled, speedEstimate: 'À mesurer sur le Mac',
+      reason: model.engine === 'strata' ? 'Strata Windows non porté.'
+        : !diskOK ? 'Espace disque insuffisant.'
+        : !knownSize ? 'Taille inconnue : tester la mémoire réelle.'
+        : `Estimation prudente : ${budget} Go pour le modèle et son contexte (mémoire unifiée, non VRAM dédiée).`,
+      recommendedParams: computeAdaptiveParams(hw, model) };
+  }
   const vramGB = hw.gpu ? hw.gpu.totalMiB / 1024 : 0;
   const ramGB = hw.totalRamGB || 0;
   const freeDiskGB = hw.disk ? hw.disk.freeGB : 999;
@@ -302,7 +329,18 @@ function evaluateModel(model, hw, installed = {}) {
 }
 
 function getRecommendations(hw, installed = {}) {
-  return MODEL_CATALOG.map((m) => evaluateModel(m, hw, installed)).sort((a, b) => {
+  const catalog = [...MODEL_CATALOG];
+  if (hw.platform === 'darwin' && hw.arch === 'arm64') {
+    catalog.push(...MLX_PROFILES);
+    for (const tag of installed.ollamaModels || []) {
+      if (!catalog.some(m => m.pullTag === tag)) catalog.push({
+        id: 'ollama-installed-' + tag, name: tag, engine: 'ollama', pullTag: tag,
+        diskGB: Number(installed.ollamaDetails?.[tag]?.sizeGB || 0), minRamGB: 0, minVramGB: 0, idealVramGB: 0,
+        capabilities: ['local'], description: 'Modèle Ollama déjà installé'+(installed.ollamaDetails?.[tag]?.format?' ('+installed.ollamaDetails[tag].format+')':'')+' ; compatibilité à mesurer.',
+      });
+    }
+  }
+  return catalog.map((m) => evaluateModel(m, hw, installed)).sort((a, b) => {
     const order = { optimal: 0, good: 1, tight: 2, incompatible: 3 };
     if (order[a.fit] !== order[b.fit]) return order[a.fit] - order[b.fit];
     return b.score - a.score;

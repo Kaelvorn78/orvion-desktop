@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genere assets/icon.png (256x256) et assets/icon.ico (multi-tailles) sans dependance externe."""
+"""Genere les icônes Windows et macOS sans dependance externe."""
 
 from __future__ import annotations
 
@@ -108,11 +108,14 @@ def build_ico(sizes: list[int]) -> bytes:
 def main() -> None:
     out_dir = Path(__file__).resolve().parent.parent / "assets"
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Separate native-resolution icon: electron-builder requires at least 512 px on macOS.
+    png_mac = encode_png(512, 512, render_icon(512))
+    (out_dir / "icon-mac.png").write_bytes(png_mac)
     png_256 = encode_png(256, 256, render_icon(256))
     (out_dir / "icon.png").write_bytes(png_256)
     ico = build_ico([16, 24, 32, 48, 64, 128, 256])
     (out_dir / "icon.ico").write_bytes(ico)
-    print(f"Generated {out_dir / 'icon.png'} ({len(png_256)} B) and icon.ico ({len(ico)} B)")
+    print(f"Generated {out_dir / 'icon.png'} ({len(png_256)} B) and icon.ico ({len(ico)} B), icon-mac.png ({len(png_mac)} B)")
 
 
 if __name__ == "__main__":

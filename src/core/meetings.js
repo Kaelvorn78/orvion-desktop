@@ -48,7 +48,7 @@ function formatMeetingMarkdown({ title, dateIso, durationSec, mode, summary, tra
   const mins = Math.max(0, Math.floor((Number(durationSec) || 0) / 60));
   const secs = Math.max(0, Math.floor((Number(durationSec) || 0) % 60));
   const durStr = `${mins} min ${String(secs).padStart(2, '0')} s`;
-  const sourceLabel = mode === 'both' ? 'Audio PC (WASAPI loopback) + Micro' : 'Microphone local';
+  const sourceLabel = mode === 'both' ? 'Audio système + Micro' : 'Microphone local';
 
   return (
     `# Compte-rendu : ${String(title || 'Réunion locale').trim()}\n\n` +

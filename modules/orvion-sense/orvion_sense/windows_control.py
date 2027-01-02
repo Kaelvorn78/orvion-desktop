@@ -308,6 +308,89 @@ def _spawn_detached(cmd: list[str]) -> None:
     )
 
 
+# Fixed executable names only; never use a path or argument from an utterance.
+REGISTERED_APPS: dict[str, tuple[str, str]] = {
+    "outlook": ("Microsoft Outlook classique", "OUTLOOK.EXE"),
+    "word": ("Microsoft Word", "WINWORD.EXE"),
+    "excel": ("Microsoft Excel", "EXCEL.EXE"),
+    "powerpoint": ("Microsoft PowerPoint", "POWERPNT.EXE"),
+    "chrome": ("Google Chrome", "chrome.exe"),
+    "firefox": ("Mozilla Firefox", "firefox.exe"),
+}
+REGISTERED_APP_NAMES = {
+    "outlook": "outlook", "microsoft outlook": "outlook",
+    "word": "word", "microsoft word": "word",
+    "excel": "excel", "microsoft excel": "excel",
+    "powerpoint": "powerpoint", "power point": "powerpoint", "microsoft powerpoint": "powerpoint",
+    "chrome": "chrome", "google chrome": "chrome",
+    "firefox": "firefox", "mozilla firefox": "firefox",
+    "gestionnaire des taches": "taskmgr", "task manager": "taskmgr",
+    "edge": "edge", "microsoft edge": "edge",
+    "explorateur": "explorer", "explorateur de fichiers": "explorer", "mes fichiers": "explorer", "fichiers": "explorer", "file explorer":"explorer", "files":"explorer",
+    "calculatrice":"calc", "calculette":"calc", "calculator":"calc",
+    "bloc notes":"notepad", "bloc-notes":"notepad", "notepad":"notepad",
+    "paint":"paint", "mes documents":"documents", "documents":"documents", "telechargements":"downloads", "downloads":"downloads",
+    "outlook classique":"outlook", "microsoft outlook classique":"outlook",
+}
+
+
+def _registered_app_intent(text: str) -> dict[str, Any] | None:
+    clean = re.sub(r"^\s*(?:(?:dis|hey|salut)\s+)?(?:orvion|orvi)[\s,:]+", "", _normalize(text))
+    clean = re.sub(r"[.!?]+$", "", clean).strip()
+    clean = re.sub(r"\s+", " ", clean)
+    match = re.fullmatch(r"(?:ouvre|lance|demarre|open|launch|start)\s+(?:(?:le|la|the)\s+|l['’])?(.+?)(?:\s+s'il te plait|\s+please)?", clean)
+    key = REGISTERED_APP_NAMES.get(match.group(1).strip()) if match else None
+    return {"action": "edge_open", "arg": ""} if key == "edge" else ({"action": "open_app", "arg": key} if key else None)
+
+
+def _find_registered_app(app_key: str) -> list[str] | None:
+    # Microsoft App Paths supports per-user and machine registrations. Read only the
+    # fixed executable's entry; launch the exact validated file, never a command line.
+    app = REGISTERED_APPS.get(app_key)
+    if not app or sys.platform != "win32":
+        return None
+    import winreg
+    exe = app[1]
+    subkey = rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}"
+    flags = (0, getattr(winreg, "KEY_WOW64_64KEY", 0), getattr(winreg, "KEY_WOW64_32KEY", 0))
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for flag in dict.fromkeys(flags):
+            try:
+                with winreg.OpenKey(root, subkey, 0, winreg.KEY_READ | flag) as key:
+                    value, typ = winreg.QueryValueEx(key, "")
+                if not isinstance(value, str) or typ not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+                    continue
+                raw_path = value.strip()
+                if raw_path.startswith('"') and raw_path.endswith('"'):
+                    raw_path = raw_path[1:-1]
+                candidate = Path(os.path.expandvars(raw_path))
+                if candidate.is_absolute() and candidate.name.casefold() == exe.casefold() and candidate.is_file():
+                    return [str(candidate)]
+            except (OSError, ValueError):
+                continue
+    # Fixed common installation locations if an app does not register App Paths.
+    for root_name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        root = os.environ.get(root_name)
+        if not root:
+            continue
+        base = Path(root)
+        if not base.is_absolute():
+            continue
+        rels = {
+            "chrome": (Path("Google/Chrome/Application"),),
+            "firefox": (Path("Mozilla Firefox"),),
+            "outlook": (Path("Microsoft Office/root/Office16"), Path("Microsoft Office/Office16")),
+            "word": (Path("Microsoft Office/root/Office16"), Path("Microsoft Office/Office16")),
+            "excel": (Path("Microsoft Office/root/Office16"), Path("Microsoft Office/Office16")),
+            "powerpoint": (Path("Microsoft Office/root/Office16"), Path("Microsoft Office/Office16")),
+        }.get(app_key, ())
+        for rel in rels:
+            candidate = base / rel / exe
+            if candidate.is_file():
+                return [str(candidate)]
+    return None
+
+
 # Table stricte d'applications autorisées (pas d'exécution libre)
 ALLOWED_APPS: dict[str, tuple[str, list[str]]] = {
     "explorer": ("Explorateur Windows", ["explorer.exe"]),
@@ -387,15 +470,15 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
     "minority_off": {"label": "Fermer le mode gestuel Minority Report", "requires_confirmation": False},
     # Édition & clavier actif
     "copy": {"label": "Copier (Ctrl+C)", "requires_confirmation": False},
-    "paste": {"label": "Coller (Ctrl+V)", "requires_confirmation": False},
-    "cut": {"label": "Couper (Ctrl+X)", "requires_confirmation": False},
-    "undo": {"label": "Annuler (Ctrl+Z)", "requires_confirmation": False},
-    "redo": {"label": "Rétablir (Ctrl+Y)", "requires_confirmation": False},
+    "paste": {"label": "Coller (Ctrl+V)", "requires_confirmation": True},
+    "cut": {"label": "Couper (Ctrl+X)", "requires_confirmation": True},
+    "undo": {"label": "Annuler (Ctrl+Z)", "requires_confirmation": True},
+    "redo": {"label": "Rétablir (Ctrl+Y)", "requires_confirmation": True},
     "select_all": {"label": "Tout sélectionner (Ctrl+A)", "requires_confirmation": False},
-    "save_file": {"label": "Enregistrer (Ctrl+S)", "requires_confirmation": False},
-    "press_enter": {"label": "Appuyer sur Entrée", "requires_confirmation": False},
+    "save_file": {"label": "Enregistrer (Ctrl+S)", "requires_confirmation": True},
+    "press_enter": {"label": "Appuyer sur Entrée", "requires_confirmation": True},
     "press_escape": {"label": "Appuyer sur Échap", "requires_confirmation": False},
-    "type_text": {"label": "Saisir du texte au clavier", "requires_confirmation": False},
+    "type_text": {"label": "Saisir du texte au clavier", "requires_confirmation": True},
     # Applications & modes Orvion
     "open_app": {"label": "Ouvrir une application autorisée", "requires_confirmation": False},
     "screen_vision": {"label": "Capturer et analyser l'écran", "requires_confirmation": False},
@@ -429,6 +512,12 @@ def _normalize(text: str) -> str:
     return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn").lower().strip()
 
 
+def is_network_control(action: str, arg: str = "") -> bool:
+    # Offline-strict must not trigger browser startup or outbound navigation.
+    return action in {"edge_search", "edge_open_url", "edge_open"} or (
+        action == "open_app" and arg in {"browser", "edge", "chrome", "firefox"})
+
+
 def list_actions() -> list[dict[str, Any]]:
     return [
         {"id": k, "label": v["label"], "requires_confirmation": v["requires_confirmation"]}
@@ -441,6 +530,11 @@ def parse_voice_command(text: str) -> dict[str, Any] | None:
     raw = (text or "").strip()
     t = _normalize(raw)
     if not t:
+        return None
+    registered = _registered_app_intent(raw)
+    if registered:
+        return registered
+    if re.match(r"^(?:ne\b|n['’]|non\b|don't\b|do not\b|comment\b|pourquoi\b|explique\b|how\b|why\b|explain\b)", t):
         return None
 
     # --- Alimentation PC (PRIORITAIRE avant standby_on pour éviter toute confusion) ---
@@ -687,6 +781,9 @@ def execute_pointer_event(
     if et not in allowed:
         raise ValueError(f"Événement pointeur non autorisé : {et}")
 
+    if sys.platform == "darwin" and not dry_run:
+        return {"ok": False, "executed": False, "event": et, "message": "Contrôle gestuel macOS non porté."}
+
     with _pointer_lock:
         if et == "release_all":
             if _drag_active and not dry_run and sys.platform == "win32":
@@ -775,6 +872,9 @@ def execute_action(
     if act not in ACTION_SPECS:
         raise ValueError(f"Action non autorisée : {act}")
 
+    if sys.platform == "darwin" and not dry_run and act not in {"standby_on", "standby_off", "pc_status"}:
+        return {"ok": False, "executed": False, "action": act, "message": "Commande système macOS non portée."}
+
     spec = ACTION_SPECS[act]
     confirm_prompts = {
         "lock_screen": "Confirme par d'accord ou ok que tu veux bien verrouiller l'écran Windows.",
@@ -824,6 +924,26 @@ def execute_action(
 
     if act == "open_app":
         app_key = str(arg or "").strip().lower()
+        if app_key in REGISTERED_APPS:
+            app_label = REGISTERED_APPS[app_key][0]
+            if dry_run:
+                return {"ok": True, "executed": False, "dry_run": True, "action": act, "arg": app_key,
+                        "spoken_reply": f"Simulation : ouverture de {app_label}.", "message": f"Simulation : {app_label}."}
+            if sys.platform != "win32":
+                return {"ok": False, "executed": False, "action": act, "arg": app_key,
+                        "message": "Cette application nécessite Windows.", "spoken_reply": "Cette application nécessite Windows."}
+            cmd = _find_registered_app(app_key)
+            if not cmd:
+                message = f"{app_label} n’est pas installé ou son exécutable autorisé n’a pas été trouvé."
+                return {"ok": False, "executed": False, "action": act, "arg": app_key, "message": message, "spoken_reply": message}
+            try:
+                _spawn_detached(cmd)
+            except OSError:
+                message = f"Impossible de démarrer {app_label}."
+                return {"ok": False, "executed": False, "action": act, "arg": app_key, "message": message, "spoken_reply": message}
+            return {"ok": True, "executed": True, "action": act, "arg": app_key,
+                    "spoken_reply": f"J'ai demandé l'ouverture de {app_label}.",
+                    "message": f"Ouverture de {app_label} demandée."}
         if app_key not in ALLOWED_APPS:
             raise ValueError(f"Application non autorisée : {app_key}")
         app_label, cmd = ALLOWED_APPS[app_key]

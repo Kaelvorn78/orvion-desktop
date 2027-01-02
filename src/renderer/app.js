@@ -6,6 +6,7 @@ let voiceState = { voices: [], styles: [], voice: {}, style: {}, filter: 'all' }
 let chats = [];
 let currentChat = null;
 let activeStreamEl = null;
+let privateGuardianTurn = false;
 let streamText = '';
 let pendingImages = [];
 let pollTimer = null;
@@ -153,10 +154,13 @@ function renderBriefingSummary(cfg) {
     .replace('{station}', st);
 }
 
+let lastStatusPlatform='';
 async function refreshStatus(force = false) {
   try {
     const st = await window.iaLocale.getStatus(force);
     currentConfig = st.config;
+    lastStatusPlatform = st.platform;
+    if (window.orvionWorkspace) window.orvionWorkspace.syncConfig(currentConfig);
     if (window.orvionI18n && st.config && st.config.language && st.config.language !== lastAppliedLang) {
       lastAppliedLang = st.config.language;
       window.orvionI18n.setLang(st.config.language);
@@ -182,9 +186,26 @@ async function refreshStatus(force = false) {
       ? tr('dash.detail.senseActive', 'Actif · {lic} (port 8790)').replace('{lic}', sense.license || 'GPL-3.0-only')
       : (sense.ready ? tr('dash.detail.senseReady', 'Prêt à démarrer (100 % GPLv3)') : (sense.installed ? tr('dash.detail.senseSetup', 'Environnement à installer (1 clic)') : tr('dash.detail.senseMissing', 'Module absent')));
     const setupBtn = document.getElementById('btn-setup-sense');
-    if (setupBtn) setupBtn.classList.toggle('hidden', Boolean(sense.ready || !sense.installed));
+    if (sense.needsUpdate && !sense.setupBusy) {
+      document.getElementById('detail-orvion-sense').textContent = sense.up
+        ? tr('dash.senseStopForUpdate', 'Arrêtez Sense pour le mettre à jour.')
+        : tr('dash.senseUpdateNeeded', 'Dépendances à mettre à jour.');
+    }
+    if (setupBtn && !setupBtn.dataset.busy) {
+      setupBtn.classList.toggle('hidden', Boolean(!sense.installed || (sense.ready && !sense.needsUpdate)));
+      setupBtn.disabled = Boolean(sense.setupBusy || sense.up);
+      setupBtn.dataset.i18n = sense.ready ? 'dash.updateSense' : 'dash.setupSense';
+      setupBtn.textContent = tr(setupBtn.dataset.i18n, sense.ready ? 'Mettre à jour Sense' : 'Installer Sense');
+    }
 
-    const upCount = [st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
+    if (st.platform === 'darwin') {
+      document.getElementById('primary-engine-name').textContent = isEn() ? 'Native MLX (Apple Silicon)' : 'MLX natif (Apple Silicon)';
+      document.getElementById('primary-engine-endpoint').textContent = '127.0.0.1:11435/v1';
+      setBadge('badge-strata', Boolean(st.mlx?.up));
+      document.getElementById('detail-strata').textContent = st.mlx?.detail || (st.mlx?.ready ? (isEn() ? 'MLX ready' : 'MLX prêt') : (isEn() ? 'Install in Models & Hardware' : 'Installer dans Modèles & Matériel'));
+    }
+    renderMlxStatus(st.mlx, st.config);
+    const upCount = [st.platform === 'darwin' ? st.mlx?.up : st.strata.up, st.ollama.up, st.hermes.up, sense.up].filter(Boolean).length;
     document.getElementById('global-status').textContent = tr('dash.status.servicesCount', '{n} / 4 services actifs').replace('{n}', upCount);
     const svcBadge = document.getElementById('dash-cat-services-badge');
     if (svcBadge) {
@@ -200,7 +221,7 @@ async function refreshStatus(force = false) {
 
     const hw = st.hwSpec;
     if (hw) {
-      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v3.0.0';
+      document.getElementById('sidebar-tier').textContent = hw.tier ? hw.tier.label : 'v3.0.1';
       document.getElementById('ram-info').textContent = `${hw.freeRamGB} / ${hw.totalRamGB} ${memUnit()}`;
       const ramBar = document.getElementById('ram-bar');
       if (ramBar && hw.totalRamGB > 0) {
@@ -215,7 +236,11 @@ async function refreshStatus(force = false) {
         ? `${tr('dash.disk.free', 'Disque libre :')} ${hw.disk.freeGB} / ${hw.disk.totalGB} ${memUnit()}`
         : `${hw.logicalCores} threads CPU`;
 
-      if (hw.gpu && hw.gpu.totalMiB > 0) {
+      if (hw.unifiedMemory) {
+        document.getElementById('gpu-vram').textContent = `${hw.totalRamGB} Go partagés`;
+        document.getElementById('gpu-bar').style.width = '0%';
+        document.getElementById('gpu-name').textContent = `${hw.cpuModel} · Metal`;
+      } else if (hw.gpu && hw.gpu.totalMiB > 0) {
         const usedGb = (hw.gpu.usedMiB / 1024).toFixed(1);
         const totalGb = (hw.gpu.totalMiB / 1024).toFixed(1);
         const pct = Math.min(100, Math.round((hw.gpu.usedMiB / hw.gpu.totalMiB) * 100));
@@ -236,7 +261,9 @@ async function refreshStatus(force = false) {
       : '—';
 
     document.getElementById('toggle-autostart').checked = Boolean(st.autostart);
-    document.getElementById('autostart-label').textContent = st.autostart ? tr('dash.autostart.on', 'Auto Windows activé') : tr('dash.autostart.off', 'Auto Windows désactivé');
+    document.getElementById('autostart-label').textContent = st.platform === 'darwin'
+      ? (st.autostart ? (isEn() ? 'Login item enabled' : 'Ouverture de session activée') : (isEn() ? 'Login item disabled' : 'Ouverture de session désactivée'))
+      : (st.autostart ? tr('dash.autostart.on', 'Auto Windows activé') : tr('dash.autostart.off', 'Auto Windows désactivé'));
     const uiCfg = (st.config && st.config.ui) || {};
     document.getElementById('toggle-tray').checked = Boolean(uiCfg.minimizeToTray);
     document.getElementById('toggle-watchdog').checked = Boolean(uiCfg.watchdogEnabled);
@@ -249,12 +276,42 @@ async function refreshStatus(force = false) {
     if (typeof applyDashboardPrefs === 'function') {
       applyDashboardPrefs(uiCfg, false);
     }
+    if (typeof syncGeneralSettingsUi === 'function') syncGeneralSettingsUi();
 
     if (st.config && !document.getElementById('custom-url').value) {
       document.getElementById('custom-url').value = st.config.endpointUrl || '';
       document.getElementById('custom-model').value = st.config.activeModel || '';
     }
 
+    if (st.platform === 'darwin') {
+      for (const selector of ['[data-svc="strata"]', '[data-svc="hermes"]', '#btn-open-strata-desktop', '#btn-dictation', '#btn-mode-minority', '#chat-gestures', '#chat-gesture-target', '#btn-chat-minority', '#btn-rag-ocr-image', 'option[value="strata"]', 'option[value="both"]']) {
+        for (const node of document.querySelectorAll(selector)) {
+          node.disabled = true;
+          node.title = 'Disponible après adaptation native macOS';
+          if (node.type === 'checkbox') node.checked = false;
+        }
+      }
+      const audioLabel=document.getElementById('chat-audio-label');
+      if(audioLabel) audioLabel.textContent='Audio macOS :';
+      const gestureLabel=document.querySelector('[data-i18n="chat.gestures"]');
+      if(gestureLabel) gestureLabel.textContent='Gestes système (à porter)';
+      const gestureTarget=document.getElementById('chat-gesture-target');
+      if(gestureTarget) gestureTarget.classList.add('hidden');
+      for(const b of document.querySelectorAll('#chat-audio-ctrl [data-win-act^="media_"]')){
+        b.disabled=true;b.title='Touches multimédia système : portage macOS à venir';
+      }
+      const stateBtn=document.querySelector('[data-win-act="pc_status"]');
+      if(stateBtn) stateBtn.textContent='💻 État Mac';
+      const voiceCtrl=document.getElementById('chat-voice-ctrl');
+      if(voiceCtrl && !voiceCtrl.dataset.macInit){voiceCtrl.checked=false;voiceCtrl.dataset.macInit='1';}
+      const camSend=document.getElementById('chat-send-cam');
+      if(camSend){
+        camSend.disabled=st.config?.engine==='mlx';
+        if(camSend.disabled){camSend.checked=false;camSend.title='MLX-LM texte : choisissez un LLM multimodal pour joindre une image.';}
+      }
+      const mode = document.querySelector('option[value="both"]');
+      if (mode && mode.parentElement.value === 'both') mode.parentElement.value = 'mic';
+    }
     renderHardwareSummary(st.media);
     renderEnvBadges(st.envStatus);
     renderBriefingSummary(st.config);
@@ -273,6 +330,60 @@ async function refreshStatus(force = false) {
 }
 
 // ---------------------------------------------------------------------------
+// MLX uses the same local chat API as the other engines, but owns its
+// dedicated model, Python environment and process. No network install at launch.
+let mlxUiBusy = false;
+function renderMlxStatus(state, cfg) {
+  const card = document.getElementById('mlx-card');
+  if (!card) return;
+  card.classList.toggle('hidden', !state?.supported);
+  if (!state?.supported) return;
+  document.getElementById('mlx-goal').value = cfg?.mlxGoal || 'balanced';
+  document.getElementById('mlx-status').textContent = state.up
+    ? 'Actif · ' + (cfg?.engine === 'mlx' ? 'moteur sélectionné' : 'serveur prêt')
+    : state.detail || ((state.installedIds || []).length ? 'Modèles MLX installés : '+state.installedIds.length : 'Sélectionnez un modèle compatible dans le catalogue.');
+  document.getElementById('btn-mlx-stop').disabled = !(state.up || state.starting);
+  document.getElementById('btn-mlx-cancel').classList.toggle('hidden', !state.installing && !mlxUiBusy);
+}
+document.getElementById('mlx-goal').addEventListener('change', async e => {
+  currentConfig = await window.iaLocale.saveConfig({mlxGoal:e.target.value});
+  await loadCatalog(true);
+});
+async function installOrActivateMlx(m, button) {
+  if (mlxUiBusy) return;
+  if (!m.isInstalled && !(await askConfirm('Installer '+m.name, 'Télécharger ce modèle (~'+m.diskGB+' Gio) et MLX dans un environnement Orvion isolé ? Aucun abonnement requis.'))) return;
+  mlxUiBusy = true; button.disabled = true;
+  try {
+    let result;
+    if (!m.isInstalled) {
+      document.getElementById('btn-mlx-cancel').classList.remove('hidden');
+      result = await window.iaLocale.mlxSetup(m.id);
+    } else {
+      document.getElementById('mlx-progress').textContent = 'Chargement et test local du modèle…';
+      result = await window.iaLocale.mlxActivate(m.id);
+    }
+    showToast(result.ok ? result.message : result.error);
+    document.getElementById('mlx-progress').textContent = result.ok ? result.message : result.error;
+  } finally { mlxUiBusy = false; await refreshStatus(true); await loadCatalog(true); }
+}
+document.getElementById('btn-mlx-cancel').addEventListener('click', ()=>window.iaLocale.mlxCancel());
+document.getElementById('btn-local-benchmark').addEventListener('click', async e => {
+  const button=e.currentTarget, line=document.getElementById('mlx-progress');
+  button.disabled=true; line.textContent='Mesure locale : même prompt, un moteur à la fois…';
+  try {
+    const r=await window.iaLocale.localBenchmark();
+    if(!r.ok){line.textContent=r.error;return;}
+    const v=r.result;
+    line.textContent=r.engine.toUpperCase()+' · premier texte '+v.ttftMs+' ms · total '+v.elapsedMs+' ms · '+(v.tokensPerSecond===null?'débit non communiqué par le serveur':v.tokensPerSecond+' tokens/s effectifs (usage API)');
+  } finally {button.disabled=false;}
+});
+document.getElementById('btn-mlx-stop').addEventListener('click', async () => {
+  const result = await window.iaLocale.mlxStop();
+  showToast(result.ok ? result.message : result.error);
+  await refreshStatus(true);
+});
+window.iaLocale.onMlxProgress(d => { document.getElementById('mlx-progress').textContent = d.line || ''; });
+
 // Hardware & Adaptive LLM Catalog
 // ---------------------------------------------------------------------------
 async function loadCatalog(force = false) {
@@ -287,10 +398,13 @@ function renderCatalogBanner() {
   if (!lastCatalog) return;
   const banner = document.getElementById('hw-banner');
   const { hw, installedEngines, ollamaModels } = lastCatalog;
+  renderMlxStatus(lastCatalog.mlx, currentConfig);
 
   banner.textContent = '';
   const left = document.createElement('div');
-  const gText = hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} ${memUnit()} VRAM)` : tr('models.banner.noGpu', 'Pas de GPU dédié');
+  const gText = hw.unifiedMemory
+    ? (isEn() ? 'Apple Silicon / Metal — unified memory' : 'Apple Silicon / Metal — mémoire unifiée')
+    : (hw.gpu ? `${hw.gpu.name} (${(hw.gpu.totalMiB / 1024).toFixed(1)} ${memUnit()} VRAM)` : tr('models.banner.noGpu', 'Pas de GPU dédié'));
   const strong = document.createElement('strong');
   strong.textContent = `${tr('models.banner.detected', 'Profil détecté :')} ${hw.tier.label}`;
   const sub = document.createElement('div');
@@ -307,7 +421,7 @@ function renderCatalogBanner() {
     return sp;
   };
   right.append(
-    mkChip('Strata', installedEngines.strata),
+    hw.unifiedMemory ? mkChip('MLX', Boolean(lastCatalog.mlx?.installedIds?.length)) : mkChip('Strata', installedEngines.strata),
     mkChip(`Ollama (${ollamaModels.length})`, installedEngines.ollama),
     mkChip('Hermes', installedEngines.hermes),
     mkChip('Orvion Sense', installedEngines.orvionSense)
@@ -345,7 +459,7 @@ function renderCatalogCards() {
     nm.textContent = m.name;
     const ep = document.createElement('div');
     ep.className = 'service-endpoint';
-    ep.textContent = `${m.engine.toUpperCase()} · ${m.params} · ~${m.diskGB} ${memUnit()} ${tr('models.card.disk', 'disque')}`;
+    ep.textContent = `${m.engine.toUpperCase()} · ${m.params || (isEn() ? 'Local model' : 'Modèle local')} · ${m.diskGB ? '~' + m.diskGB + ' ' + memUnit() + ' ' + tr('models.card.disk', 'disque') : (isEn() ? 'size TBD' : 'taille à mesurer')}`;
     titleWrap.append(nm, ep);
 
     const [fitLabel, fitCls] = fitMap[m.fit] || ['—', ''];
@@ -384,9 +498,12 @@ function renderCatalogCards() {
 
     const applyBtn = document.createElement('button');
     applyBtn.className = 'btn btn-sm btn-primary';
-    applyBtn.textContent = m.isInstalled ? tr('models.btn.activate', 'Activer & adapter') : tr('models.btn.apply', 'Appliquer ce profil');
+    applyBtn.textContent = m.engine === 'mlx'
+      ? (m.isInstalled ? (isEn() ? 'Activate MLX & tune' : 'Activer MLX & adapter') : (isEn() ? 'Install MLX + model' : 'Installer MLX + modèle'))
+      : (m.isInstalled ? tr('models.btn.activate', 'Activer & adapter') : tr('models.btn.apply', 'Appliquer ce profil'));
     applyBtn.disabled = m.fit === 'incompatible';
     applyBtn.addEventListener('click', async () => {
+      if (m.engine==='mlx') return installOrActivateMlx(m,applyBtn);
       if (m.uncensored && !(await askConfirm(
         'Modèle non censuré',
         `Vous activez « ${m.name} », dont les garde-fous de refus sont réduits. Gardez un usage légal et vérifiez les réponses importantes.`
@@ -459,6 +576,21 @@ function renderCatalogCards() {
 // ---------------------------------------------------------------------------
 // Streaming Markdown Chat with persistent history
 // ---------------------------------------------------------------------------
+let chatListExpanded = false;
+const CHAT_LIST_DEFAULT_LIMIT = 8;
+
+function formatRelativeAge(iso) {
+  if (!iso) return '';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return '1m';
+  const mins = Math.max(1, Math.floor(ms / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `${days}${isEn() ? 'd' : 'j'}`;
+}
+
 async function loadChats() {
   chats = await window.iaLocale.listChats();
   renderChatList();
@@ -467,6 +599,7 @@ async function loadChats() {
 function renderChatList() {
   const list = document.getElementById('chat-history-list');
   const qEl = document.getElementById('chat-search-input');
+  const toggleBtn = document.getElementById('btn-chat-show-toggle');
   const query = qEl ? qEl.value.trim().toLowerCase() : '';
   list.textContent = '';
   const visible = query
@@ -476,29 +609,50 @@ function renderChatList() {
     const empty = document.createElement('div');
     empty.className = 'muted small';
     empty.style.padding = '8px 10px';
-    empty.textContent = 'Aucune discussion trouvée.';
+    empty.textContent = tr('sidebar.noChats', 'Aucune discussion trouvée.');
     list.appendChild(empty);
+    if (toggleBtn) toggleBtn.classList.add('hidden');
     return;
   }
-  for (const c of visible) {
+  const hasOverflow = !query && visible.length > CHAT_LIST_DEFAULT_LIMIT;
+  const shown = hasOverflow && !chatListExpanded ? visible.slice(0, CHAT_LIST_DEFAULT_LIMIT) : visible;
+  for (const c of shown) {
     const row = document.createElement('div');
     row.className = `chat-item ${currentChat && currentChat.id === c.id ? 'active' : ''}`;
-    const title = document.createElement('span');
+    row.addEventListener('click', () => openChat(c));
+
+    const title = document.createElement('button');
+    title.type = 'button';
     title.className = 'chat-item-title';
-    title.textContent = c.title || 'Discussion';
-    title.addEventListener('click', () => openChat(c));
+    title.textContent = c.title || tr('chat.defaultTitle', 'Discussion');
+
+    const time = document.createElement('span');
+    time.className = 'chat-item-time';
+    time.textContent = formatRelativeAge(c.updatedAt || c.createdAt);
 
     const del = document.createElement('button');
+    del.type = 'button';
     del.className = 'chat-del';
     del.textContent = '×';
+    del.setAttribute('aria-label', `${tr('workspace.deleteChat', 'Supprimer la discussion')} ${c.title || ''}`);
     del.addEventListener('click', async (e) => {
       e.stopPropagation();
       chats = await window.iaLocale.deleteChat(c.id);
       if (currentChat && currentChat.id === c.id) newChat();
       else renderChatList();
     });
-    row.append(title, del);
+    row.append(title, time, del);
     list.appendChild(row);
+  }
+  if (toggleBtn) {
+    if (hasOverflow) {
+      toggleBtn.classList.remove('hidden');
+      toggleBtn.textContent = chatListExpanded
+        ? tr('sidebar.showLess', 'Afficher moins')
+        : tr('sidebar.showMore', 'Afficher plus');
+    } else {
+      toggleBtn.classList.add('hidden');
+    }
   }
 }
 
@@ -508,68 +662,13 @@ function renderChatEmptyState(box) {
   const t = document.createElement('h3');
   t.className = 'chat-empty-title';
   t.textContent = tr('chat.emptyTitle', 'Que puis-je faire pour vous ?');
-  const sub = document.createElement('p');
-  sub.className = 'chat-empty-sub';
-  sub.textContent = tr('chat.emptySub', '100 % local · streaming SSE · voix, vision, RAG, agent supervisé et pilotage Windows.');
-  const grid = document.createElement('div');
-  grid.className = 'chat-starter-grid';
-
-  const starters = [
-    {
-      title: tr('chat.starter.pcTitle', '💻 État de mon PC'),
-      desc: tr('chat.starter.pcDesc', 'Lire heure, mémoire RAM et batterie'),
-      run: () => {
-        const inp = document.getElementById('chat-input');
-        inp.value = tr('chat.starter.pcPrompt', 'Donne-moi l’état de mon PC');
-        document.getElementById('chat-form').requestSubmit();
-      },
-    },
-    {
-      title: tr('chat.starter.agentTitle', '🤖 Planifier une action'),
-      desc: tr('chat.starter.agentDesc', 'Ouvrir l’agent supervisé (/agent)'),
-      run: () => {
-        const inp = document.getElementById('chat-input');
-        inp.value = '/agent ';
-        inp.focus();
-      },
-    },
-    {
-      title: tr('chat.starter.webTitle', '🌐 Résumer Wikipédia'),
-      desc: tr('chat.starter.webDesc', 'Lecteur Web anti-SSRF (/web)'),
-      run: () => {
-        const inp = document.getElementById('chat-input');
-        inp.value = tr('chat.starter.webPrompt', '/web https://fr.wikipedia.org/wiki/Intelligence_artificielle');
-        inp.focus();
-      },
-    },
-    {
-      title: tr('chat.starter.liveTitle', '🎙 Mode Direct'),
-      desc: tr('chat.starter.liveDesc', 'Conversation vocale fluide temps réel'),
-      run: () => {
-        const btn = document.getElementById('btn-chat-live');
-        if (btn) btn.click();
-      },
-    },
-  ];
-
-  starters.forEach((s) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chat-starter-btn';
-    const st = document.createElement('strong');
-    st.textContent = s.title;
-    const sp = document.createElement('span');
-    sp.textContent = s.desc;
-    b.append(st, sp);
-    b.addEventListener('click', s.run);
-    grid.appendChild(b);
-  });
-
-  wrap.append(t, sub, grid);
+  wrap.appendChild(t);
   box.appendChild(wrap);
 }
 
 function newChat() {
+  if (activeStreamEl) { showToast('Interrompez la génération avant de changer de discussion.'); return; }
+  window.orvionIntelligenceStart?.();
   chatPendingAgent = null;
   const newTitle = tr('chat.newTitle', 'Nouvelle discussion');
   currentChat = { id: null, title: newTitle, messages: [] };
@@ -582,6 +681,9 @@ function newChat() {
 }
 
 function openChat(chat) {
+  if (activeStreamEl) { showToast('Interrompez la génération avant de changer de discussion.'); return; }
+  window.orvionIntelligenceStart?.();
+  activateTab('chat');
   chatPendingAgent = null;
   currentChat = structuredClone(chat);
   document.getElementById('chat-current-title').textContent = chat.title;
@@ -781,21 +883,117 @@ async function renderWizardStep() {
 // ---------------------------------------------------------------------------
 // Events wiring
 // ---------------------------------------------------------------------------
+const tabHistory = ['chat'];
+let tabHistoryIdx = 0;
+let navigatingHistory = false;
+
+function updateNavHistoryButtons() {
+  const backBtn = document.getElementById('btn-nav-back');
+  const fwdBtn = document.getElementById('btn-nav-forward');
+  if (backBtn) backBtn.disabled = tabHistoryIdx <= 0;
+  if (fwdBtn) fwdBtn.disabled = tabHistoryIdx >= tabHistory.length - 1;
+}
+
+const SETTINGS_TABS = new Set(['general', 'models', 'voice', 'knowledge', 'briefing', 'logs']);
+let lastSettingsTab = 'general';
+
+function activateTab(tabName) {
+  const btn = document.querySelector(`.nav-btn[data-tab="${tabName}"]`);
+  const panel = document.getElementById(`tab-${tabName}`);
+  if (!btn || !panel) return;
+  const inSettings = SETTINGS_TABS.has(tabName);
+  if (inSettings) lastSettingsTab = tabName;
+  if (!navigatingHistory && tabHistory[tabHistoryIdx] !== tabName) {
+    tabHistory.splice(tabHistoryIdx + 1);
+    tabHistory.push(tabName);
+    tabHistoryIdx = tabHistory.length - 1;
+  }
+  updateNavHistoryButtons();
+  document.querySelectorAll('.nav-btn').forEach((b) => { b.classList.remove('active'); b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+  btn.classList.add('active');
+  btn.setAttribute('aria-current', 'page');
+  document.body.dataset.activeTab = tabName;
+  panel.classList.add('active');
+  const appEl = document.querySelector('.app');
+  if (appEl) appEl.classList.toggle('in-settings', inSettings);
+  const subnav = document.getElementById('settings-subnav');
+  if (subnav) subnav.classList.toggle('hidden', !inSettings);
+  const settingsBtn = document.getElementById('btn-sidebar-settings');
+  if (settingsBtn) settingsBtn.classList.toggle('active', inSettings);
+  if (tabName === 'general' && typeof syncGeneralSettingsUi === 'function') syncGeneralSettingsUi();
+  if (tabName !== 'models' && typeof leaveArenaUi === 'function') leaveArenaUi();
+  if (tabName === 'models') { loadCatalog(false); if (typeof loadArenaTargets === 'function') loadArenaTargets(); }
+  if (tabName === 'voice') loadVoicesStyle();
+  if (tabName === 'knowledge') loadKnowledgeTab();
+  if (tabName === 'agent') loadAgentTab();
+  if (tabName === 'logs') { loadLog(); loadSecurityPanel(); }
+  if (tabName === 'chat') loadChats();
+  if (typeof resetMetricsPolling === 'function') resetMetricsPolling();
+}
+
 document.querySelectorAll('.nav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+});
+document.querySelectorAll('[data-goto-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => activateTab(btn.dataset.gotoTab));
+});
+document.querySelectorAll('[data-open-dialog]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    if (btn.dataset.tab === 'models') { loadCatalog(false); if (typeof loadArenaTargets === 'function') loadArenaTargets(); }
-    if (btn.dataset.tab === 'voice') loadVoicesStyle();
-    if (btn.dataset.tab === 'knowledge') loadKnowledgeTab();
-if (btn.dataset.tab === 'agent') loadAgentTab();
-    if (btn.dataset.tab === 'logs') { loadLog(); loadSecurityPanel(); }
-    if (btn.dataset.tab === 'chat') loadChats();
-    if (typeof resetMetricsPolling === 'function') resetMetricsPolling();
+    const trigger = document.getElementById(btn.dataset.openDialog);
+    if (trigger) trigger.click();
   });
 });
+
+const sidebarSettingsBtn = document.getElementById('btn-sidebar-settings');
+if (sidebarSettingsBtn) {
+  sidebarSettingsBtn.addEventListener('click', () => activateTab(lastSettingsTab));
+}
+const brandChatBtn = document.getElementById('btn-brand-chat');
+if (brandChatBtn) {
+  brandChatBtn.addEventListener('click', () => activateTab('chat'));
+}
+
+const navBackBtn = document.getElementById('btn-nav-back');
+if (navBackBtn) {
+  navBackBtn.addEventListener('click', () => {
+    if (tabHistoryIdx <= 0) return;
+    tabHistoryIdx -= 1;
+    navigatingHistory = true;
+    activateTab(tabHistory[tabHistoryIdx]);
+    navigatingHistory = false;
+  });
+}
+const navForwardBtn = document.getElementById('btn-nav-forward');
+if (navForwardBtn) {
+  navForwardBtn.addEventListener('click', () => {
+    if (tabHistoryIdx >= tabHistory.length - 1) return;
+    tabHistoryIdx += 1;
+    navigatingHistory = true;
+    activateTab(tabHistory[tabHistoryIdx]);
+    navigatingHistory = false;
+  });
+}
+const appRootEl = document.querySelector('.app');
+const sidebarCollapseBtn = document.getElementById('btn-sidebar-collapse');
+if (sidebarCollapseBtn && appRootEl) {
+  sidebarCollapseBtn.addEventListener('click', () => appRootEl.classList.toggle('sidebar-collapsed'));
+}
+const searchFocusBtn = document.getElementById('btn-search-focus');
+if (searchFocusBtn) {
+  searchFocusBtn.addEventListener('click', () => {
+    if (appRootEl) appRootEl.classList.remove('sidebar-collapsed');
+    const qEl = document.getElementById('chat-search-input');
+    if (qEl) { qEl.focus(); qEl.select(); }
+  });
+}
+const chatShowToggleBtn = document.getElementById('btn-chat-show-toggle');
+if (chatShowToggleBtn) {
+  chatShowToggleBtn.addEventListener('click', () => {
+    chatListExpanded = !chatListExpanded;
+    renderChatList();
+  });
+}
 
 document.getElementById('btn-mode-max').addEventListener('click', async () => {
   const res = await window.iaLocale.applyMode('ia-max');
@@ -869,17 +1067,25 @@ document.getElementById('btn-setup-sense').addEventListener('click', async () =>
   const wrap = document.getElementById('sense-setup-progress-wrap');
   const bar = document.getElementById('sense-setup-bar');
   const line = document.getElementById('sense-setup-line');
+  btn.dataset.busy = '1';
   btn.disabled = true;
-  btn.textContent = 'Installation…';
+  btn.textContent = tr('dash.senseInstalling', 'Installation en cours…');
   if (wrap) wrap.classList.remove('hidden');
   if (bar) bar.style.width = '5%';
-  if (line) line.textContent = 'Initialisation…';
-  showToast('Installation d’Orvion Sense (Python + Whisper + Piper)… cela peut prendre 1 à 2 min.');
-  const res = await window.iaLocale.setupOrvionSense();
-  btn.disabled = false;
-  btn.textContent = window.orvionI18n ? window.orvionI18n.t('dash.setupSense', 'Installer Sense') : 'Installer Sense';
-  showToast(res.ok ? res.message : res.error);
-  refreshStatus(true);
+  if (line) line.textContent = btn.textContent;
+  try {
+    const res = await window.iaLocale.setupOrvionSense();
+    if (line) line.textContent = res.ok ? res.message : res.error;
+    showToast(res.ok ? res.message : res.error);
+  } catch (err) {
+    if (line) line.textContent = err.message;
+    showToast(err.message);
+  } finally {
+    delete btn.dataset.busy;
+    btn.disabled = false;
+    btn.textContent = tr(btn.dataset.i18n, 'Installer Sense');
+    refreshStatus(true);
+  }
 });
 window.iaLocale.onSenseSetupProgress((d) => {
   const wrap = document.getElementById('sense-setup-progress-wrap');
@@ -915,6 +1121,10 @@ function refreshDynamicI18nViews() {
   try {
     if (currentChat && (!currentChat.messages || !currentChat.messages.length)) newChat();
   } catch {}
+  try { renderChatList(); } catch {}
+  try { if (window.orvionWorkspace) window.orvionWorkspace.syncConfig(currentConfig); } catch {}
+  try { applyPlatformShortcuts(); } catch {}
+  try { syncGeneralSettingsUi(); } catch {}
 }
 
 document.getElementById('btn-lang-toggle').addEventListener('click', async () => {
@@ -937,6 +1147,7 @@ document.getElementById('btn-theme-toggle').addEventListener('click', async () =
   const next = cur === 'light' ? 'dark' : 'light';
   applyTheme(next);
   currentConfig = await window.iaLocale.saveConfig({ ui: { theme: next } });
+  syncGeneralSettingsUi();
 });
 document.getElementById('btn-quickbar').addEventListener('click', () => window.iaLocale.openQuickBar());
 document.getElementById('toggle-check-updates').addEventListener('change', async (e) => {
@@ -1041,7 +1252,7 @@ window.iaLocale.onChatChunk((d) => {
   streamLastMeta = `Génération… ${d.tokens} tokens (${d.tokPerSec} tok/s)`;
   scheduleStreamRender();
   const autoSpeak = document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked;
-  if (chatAv.liveMode || autoSpeak) {
+  if (!privateGuardianTurn && (chatAv.liveMode || autoSpeak)) {
     chatAv.streamSpeechBuf += d.delta;
     const { sentences, rest } = popReadySentences(chatAv.streamSpeechBuf);
     chatAv.streamSpeechBuf = rest;
@@ -1056,20 +1267,133 @@ if (chatSearchInput) {
   chatSearchInput.addEventListener('input', () => renderChatList());
 }
 
-document.getElementById('btn-chat-new').addEventListener('click', newChat);
+async function runInlineFileOrganization(requestText) {
+  if (!currentChat) newChat();
+  const chat = currentChat;
+  if (!chat.messages.length) {
+    chat.title = requestText.slice(0, 48);
+    document.getElementById('chat-current-title').textContent = chat.title;
+  }
+  appendMessageBubble('user', requestText);
+  chat.messages.push({ role: 'user', content: requestText });
+  document.getElementById('chat-meta').textContent = 'Préparation du classement local…';
+  let preview;
+  try { preview = await window.iaLocale.fileOrganizePreview(); }
+  catch { preview = { ok: false, error: 'Impossible de préparer le classement.' }; }
+  if (currentChat !== chat) { if (preview && preview.id) await window.iaLocale.fileOrganizeCancel(preview.id); return; }
+  const persistSummary = async (message) => {
+    chat.messages.push({ role: 'assistant', content: message });
+    const saved = await window.iaLocale.saveChat({ ...chat, model: 'local-file-organizer' });
+    chat.id = saved.id;
+    loadChats();
+    if (currentChat === chat) document.getElementById('chat-meta').textContent = 'Classement local';
+    if (currentChat === chat && (chatAv.liveMode || chatAv.wakeMode || document.getElementById('chat-auto-speak').checked)) speakChatReply(message);
+  };
+  if (!preview || !preview.ok) {
+    const message = preview && preview.canceled ? 'Classement annulé. Rien n’a été modifié.' : ((preview && preview.error) || 'Aucun classement préparé.');
+    appendMessageBubble('assistant', message);
+    await persistSummary(message);
+    return;
+  }
+  const box = document.getElementById('chat-messages');
+  const card = document.createElement('section');
+  card.className = 'file-organize-card card';
+  const heading = document.createElement('h3');
+  heading.textContent = 'Aperçu du classement';
+  const folder = document.createElement('p');
+  folder.className = 'muted small';
+  folder.textContent = preview.folder;
+  const notice = document.createElement('p');
+  const count = preview.files.length;
+  notice.textContent = `${count} fichier(s) · ${(preview.totalBytes / 1048576).toFixed(1)} Mo. Les originaux restent à leur place.`
+    + (preview.capped ? ' Lot limité : d’autres fichiers peuvent rester à traiter.' : '')
+    + (preview.skipped ? ` ${preview.skipped} élément(s) ignoré(s).` : '');
+  const list = document.createElement('ul');
+  list.className = 'file-organize-list';
+  for (const entry of preview.files) {
+    const row = document.createElement('li');
+    const name = document.createElement('span'); name.textContent = entry.name;
+    const category = document.createElement('strong'); category.textContent = entry.category;
+    row.append(name, category); list.appendChild(row);
+  }
+  const actions = document.createElement('div'); actions.className = 'header-actions';
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn btn-ghost'; cancel.textContent = 'Annuler';
+  const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'btn btn-primary'; apply.textContent = 'Créer les copies';
+  apply.dataset.fileOrganizeApply = 'true';
+  const result = document.createElement('p'); result.className = 'muted'; result.setAttribute('role', 'status');
+  actions.append(cancel, apply);
+  card.append(heading, folder, notice, list, actions, result); box.appendChild(card); box.scrollTop = box.scrollHeight;
+  document.getElementById('chat-meta').textContent = 'Aperçu prêt · validation nécessaire';
+  if (chatAv.liveMode || chatAv.wakeMode || document.getElementById('chat-auto-speak').checked) speakChatReply(`J'ai préparé ${count} fichiers. Vérifie la liste à l’écran et confirme si tu veux créer les copies.`);
+  const disable = () => { cancel.disabled = true; apply.disabled = true; };
+  cancel.addEventListener('click', async () => {
+    disable();
+    await window.iaLocale.fileOrganizeCancel(preview.id);
+    result.textContent = 'Annulé. Aucun fichier modifié.';
+    if (currentChat === chat) await persistSummary(result.textContent);
+  });
+  apply.addEventListener('click', async () => {
+    if (currentChat !== chat) return;
+    disable();
+    result.textContent = 'En attente de la confirmation Windows…';
+    let res;
+    try { res = await window.iaLocale.fileOrganizeCopy(preview.id); } catch { res = { ok: false, error: 'Classement interrompu.' }; }
+    const copied = (res && res.copied && res.copied.length) || 0;
+    const failed = (res && res.failures && res.failures.length) || 0;
+    const message = res && res.canceled ? 'Classement annulé. Aucun fichier modifié.'
+      : (res && res.error ? res.error : `${copied} copie(s) créée(s), ${failed} fichier(s) non copié(s). Les originaux n’ont pas été déplacés.`);
+    result.textContent = message;
+    if (res && res.output) {
+      const location = document.createElement('p'); location.className = 'muted small'; location.textContent = res.output; card.appendChild(location);
+    }
+    if (currentChat === chat) await persistSummary(message);
+  });
+}
+
+document.getElementById('btn-chat-new').addEventListener('click', () => {
+  activateTab('chat');
+  newChat();
+  const inp = document.getElementById('chat-input');
+  if (inp) inp.focus();
+});
+const organizeFilesBtn = document.getElementById('btn-organize-files');
+if (organizeFilesBtn) {
+  organizeFilesBtn.addEventListener('click', async () => {
+    const send = document.getElementById('btn-chat-send');
+    if (send.disabled) return;
+    send.disabled = true;
+    try { await runInlineFileOrganization(tr('workspace.organizeFiles', 'Classer des fichiers')); }
+    finally { send.disabled = false; }
+  });
+}
+const chatInputAutoEl = document.getElementById('chat-input');
+if (chatInputAutoEl) {
+  chatInputAutoEl.addEventListener('input', () => {
+    chatInputAutoEl.style.height = 'auto';
+    chatInputAutoEl.style.height = `${Math.min(168, Math.max(44, chatInputAutoEl.scrollHeight))}px`;
+  });
+}
 document.getElementById('btn-chat-stop').addEventListener('click', () => window.iaLocale.chatStreamAbort());
 document.getElementById('chat-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  const useCtrlEnter = Boolean(currentConfig && currentConfig.ui && currentConfig.ui.sendKey === 'ctrl-enter');
+  if (useCtrlEnter) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      document.getElementById('chat-form').requestSubmit();
+    }
+  } else if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     document.getElementById('chat-form').requestSubmit();
   }
 });
 document.getElementById('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (activeStreamEl || document.getElementById('btn-chat-send').disabled) return;
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   if (!text) return;
   if (!currentChat) newChat();
+  const guardianPriorTitle = currentChat.title;
 
   input.value = '';
   document.getElementById('btn-chat-send').disabled = true;
@@ -1117,7 +1441,8 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   }
   const dirRes = await window.iaLocale.chatParseDirective(
     userText,
-    Boolean(document.getElementById('chat-agent-mode') && document.getElementById('chat-agent-mode').checked)
+    Boolean(document.getElementById('chat-agent-mode') && document.getElementById('chat-agent-mode').checked),
+    Boolean(document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked)
   );
   if (dirRes && dirRes.faceIntent) {
     appendMessageBubble('user', userText);
@@ -1150,6 +1475,14 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   }
   if (dirRes && dirRes.directive) {
     const d = dirRes.directive;
+    if (d.mode === 'file_organize') {
+      try { await runInlineFileOrganization(userText); }
+      finally {
+        document.getElementById('btn-chat-send').disabled = false;
+        document.getElementById('btn-chat-stop').classList.add('hidden');
+      }
+      return;
+    }
     if (d.mode === 'web_error') {
       appendMessageBubble('user', userText);
       appendMessageBubble('error', d.error || 'URL non autorisée.');
@@ -1176,7 +1509,7 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
       return;
     }
   }
-  if (document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
+  if (!dirRes?.localDiagnostic && document.getElementById('chat-voice-ctrl') && document.getElementById('chat-voice-ctrl').checked) {
     const cmdRes = await window.iaLocale.chatAudioCommand(userText, false);
     if (cmdRes && cmdRes.matched) {
       if (cmdRes.action === 'screen_vision') {
@@ -1205,10 +1538,10 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
         currentChat.id = savedCmd.id;
         loadChats();
         showChatGestureOsd(replyMsg.slice(0, 60));
-        document.getElementById('chat-meta').textContent = 'Commande audio/PC exécutée';
+        document.getElementById('chat-meta').textContent = finalCmd && finalCmd.ok ? 'Commande audio/PC exécutée' : 'Commande non exécutée';
         document.getElementById('btn-chat-send').disabled = false;
         document.getElementById('btn-chat-stop').classList.add('hidden');
-        if ((chatAv.liveMode || chatAv.wakeMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) && finalCmd && finalCmd.ok) {
+        if ((chatAv.liveMode || chatAv.wakeMode || (document.getElementById('chat-auto-speak') && document.getElementById('chat-auto-speak').checked)) && finalCmd) {
           speakChatReply(replyMsg);
         }
         return;
@@ -1235,7 +1568,12 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   document.getElementById('chat-meta').textContent = 'Connexion au LLM…';
   if (chatAv.liveMode) setLiveHud('thinking', 'En direct — Réflexion…', 'Parlez pour interrompre');
 
+  const intelligenceRequest = window.orvionIntelligenceRequest ? window.orvionIntelligenceRequest() : {};
+  const guardianRequest = window.orvionGuardianRequest ? window.orvionGuardianRequest() : {};
+  privateGuardianTurn = guardianRequest.guardianMemory === true;
   const res = await window.iaLocale.chatStreamStart({
+    ...intelligenceRequest,
+    ...guardianRequest,
     messages: currentChat.messages,
     effort: document.getElementById('chat-effort').value,
     useRag: document.getElementById('chat-use-rag').checked,
@@ -1247,12 +1585,35 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
   document.getElementById('btn-chat-send').disabled = false;
   document.getElementById('btn-chat-stop').classList.add('hidden');
 
+  if (res.intelligence && window.orvionIntelligenceFinish) window.orvionIntelligenceFinish(res.intelligence);
   if (!res.ok) {
     activeStreamEl.className = 'msg error';
     activeStreamEl.textContent = `Erreur : ${res.error}`;
     currentChat.messages.pop();
+    if (privateGuardianTurn) {
+      currentChat.title = guardianPriorTitle;
+      document.getElementById('chat-current-title').textContent = guardianPriorTitle;
+    }
     activeStreamEl = null;
+    privateGuardianTurn = false;
     document.getElementById('chat-meta').textContent = 'Échec.';
+    return;
+  }
+
+  if (res.aborted && !res.reply && !streamText) {
+    activeStreamEl.textContent = 'Génération interrompue.';
+    activeStreamEl = null;
+    document.getElementById('chat-meta').textContent = 'Génération interrompue.';
+    if (privateGuardianTurn) {
+      currentChat.messages.pop();
+      currentChat.title = guardianPriorTitle;
+      document.getElementById('chat-current-title').textContent = guardianPriorTitle;
+      privateGuardianTurn = false;
+      return;
+    }
+    const savedAbort = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
+    currentChat.id = savedAbort.id;
+    loadChats();
     return;
   }
 
@@ -1295,11 +1656,28 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     act.appendChild(rb);
     prev.appendChild(act);
   }
+  if (privateGuardianTurn) {
+    currentChat.messages.pop();
+    currentChat.title = guardianPriorTitle;
+    document.getElementById('chat-current-title').textContent = guardianPriorTitle;
+    privateGuardianTurn = false;
+    activeStreamEl = null;
+    const banner = document.createElement('span');
+    banner.className = 'badge info';
+    banner.textContent = 'Coffre · réponse temporaire non enregistrée';
+    prev.append(banner);
+    document.getElementById('chat-meta').textContent = 'Réponse temporaire (coffre local)';
+    return;
+  }
   currentChat.messages.push({ role: 'assistant', content: finalTxt });
   activeStreamEl = null;
-  document.getElementById('chat-meta').textContent = res.aborted
+  document.getElementById('chat-meta').textContent = res.localDiagnostic
+    ? 'Diagnostic local • mesures réelles'
+    : res.aborted
     ? 'Génération interrompue.'
-    : `${res.tokens} tokens en ${res.elapsedSec} s (${res.tokPerSec || '—'} tok/s)`;
+    : (res.intelligence
+      ? `${res.intelligence.requestedMode === 'autopilot' ? 'Autopilot' : 'Swarm'} · ${(res.intelligence.models && res.intelligence.models.length) || 0} modèle(s) · ${res.tokens ?? '—'} tokens · ${res.elapsedSec} s`
+      : `${res.tokens} tokens en ${res.elapsedSec} s (${res.tokPerSec || '—'} tok/s)`);
 
   const saved = await window.iaLocale.saveChat({ ...currentChat, model: res.model });
   currentChat.id = saved.id;
@@ -1743,8 +2121,9 @@ async function toggleChatMic() {
     const out = chatAv.micManualCapture.stopManual();
     chatAv.micManualCapture.stop();
     chatAv.micManualCapture = null;
-    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
     btn.classList.remove('recording');
+    btn.title = window.orvionI18n ? window.orvionI18n.t('chat.mic', 'Dicter au micro') : 'Dicter au micro';
+    btn.setAttribute('aria-label', btn.title);
     if (chatAv.micStream) {
       chatAv.micStream.getTracks().forEach((t) => t.stop());
       chatAv.micStream = null;
@@ -1791,8 +2170,9 @@ async function toggleChatMic() {
         if (ev.data.size > 0) chatAv.micChunks.push(ev.data);
       };
       rec.onstop = async () => {
-        btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.mic', '🎙 Parler') : '🎙 Parler';
         btn.classList.remove('recording');
+        btn.title = window.orvionI18n ? window.orvionI18n.t('chat.mic', 'Dicter au micro') : 'Dicter au micro';
+        btn.setAttribute('aria-label', btn.title);
         if (chatAv.micStream) {
           chatAv.micStream.getTracks().forEach((t) => t.stop());
           chatAv.micStream = null;
@@ -1804,8 +2184,9 @@ async function toggleChatMic() {
       };
       rec.start();
     }
-    btn.textContent = '⏹ Stop';
     btn.classList.add('recording');
+    btn.title = window.orvionI18n ? window.orvionI18n.t('chat.stop', 'Stop') : 'Stop';
+    btn.setAttribute('aria-label', btn.title);
     const panel = document.getElementById('chat-av-panel');
     if (panel) panel.classList.remove('hidden');
     populateMicSelectors(getSelectedMicDeviceId());
@@ -2157,7 +2538,7 @@ async function runInlineChatWeb(userText, url) {
       document.getElementById('chat-meta').textContent = 'Accès Web annulé';
       return;
     }
-    res = await window.iaLocale.webSummarizePage(url, { authorized: true, alwaysAllow: true });
+    res = await window.iaLocale.webSummarizePage(url, { authorized: true, alwaysAllow: false });
     if (typeof refreshWebStatusUi === 'function') refreshWebStatusUi();
   }
 
@@ -2420,8 +2801,36 @@ async function runInlineChatAgent(userText, goal) {
 document.getElementById('btn-chat-av-toggle').addEventListener('click', () => {
   const panel = document.getElementById('chat-av-panel');
   panel.classList.toggle('hidden');
-  if (!panel.classList.contains('hidden')) populateMicSelectors(getSelectedMicDeviceId());
+  const open = !panel.classList.contains('hidden');
+  const avBtn = document.getElementById('btn-chat-av-toggle');
+  if (avBtn) avBtn.classList.toggle('active', open);
+  const rpBtn = document.getElementById('btn-win-rightpanel');
+  if (rpBtn) rpBtn.classList.toggle('active', open);
+  if (open) populateMicSelectors(getSelectedMicDeviceId());
 });
+const winRightPanelBtn = document.getElementById('btn-win-rightpanel');
+if (winRightPanelBtn) {
+  winRightPanelBtn.addEventListener('click', () => {
+    const chatTab = document.getElementById('tab-chat');
+    const panel = document.getElementById('chat-av-panel');
+    if (!chatTab || !panel) return;
+    if (!chatTab.classList.contains('active')) {
+      activateTab('chat');
+      panel.classList.remove('hidden');
+    } else {
+      panel.classList.toggle('hidden');
+    }
+    const open = !panel.classList.contains('hidden');
+    winRightPanelBtn.classList.toggle('active', open);
+    const avBtn = document.getElementById('btn-chat-av-toggle');
+    if (avBtn) avBtn.classList.toggle('active', open);
+    if (open) populateMicSelectors(getSelectedMicDeviceId());
+  });
+}
+const chatMoreBtn = document.getElementById('btn-chat-more');
+if (chatMoreBtn) chatMoreBtn.addEventListener('click', () => { if (typeof openCmdPalette === 'function') openCmdPalette(); });
+const chatRefreshBtn = document.getElementById('btn-chat-refresh');
+if (chatRefreshBtn) chatRefreshBtn.addEventListener('click', () => refreshStatus(true));
 document.getElementById('chat-mic-select').addEventListener('change', async (e) => {
   const micDeviceId = e.target.value || '';
   const voiceSel = document.getElementById('voice-mic-device');
@@ -2492,12 +2901,15 @@ document.querySelectorAll('#chat-audio-ctrl [data-win-act]').forEach((btn) => {
 const voiceHelpBtn = document.getElementById('btn-chat-voice-help');
 if (voiceHelpBtn) {
   voiceHelpBtn.addEventListener('click', () => {
+    if(lastStatusPlatform==='darwin'){appendMessageBubble('assistant','**Commandes natives macOS** : Monte / baisse / coupe le son, ouvre Edge, état du Mac. Activez volontairement Pilotage audio pour utiliser les commandes écrites ou vocales. Gestes et touches média restent désactivés dans cette préversion.');return;}
     const helpMd = [
       '**Commandes vocales & écrites — PC, Windows & Edge**',
       '- **Système** : *« État du PC »*, *« Recherche Windows »*, *« Paramètres rapides »*, *« Notifications Windows »*, *« Capture d\'écran »*, *« Historique presse-papiers »*, *« Panneau émojis »*',
       '- **Fenêtres & Bureaux** : *« Vue des tâches »*, *« Nouveau bureau virtuel »*, *« Bureau suivant / précédent »*, *« Fenêtre à gauche / droite »*, *« Agrandis / Réduis la fenêtre »*, *« Affiche le bureau »*, *« Ferme la fenêtre »* *(confirmation)*',
-      '- **Apps & Dossiers** : *« Ouvre Calculatrice / Bloc-notes / Paint / Explorateur / Téléchargements / Documents / Terminal / Gestionnaire des tâches / Paramètres Son / Bluetooth / Wi-Fi / Microsoft Store »*',
-      '- **Édition & Clavier** : *« Copie »*, *« Colle »*, *« Coupe »*, *« Ctrl Z »*, *« Ctrl Y »*, *« Sélectionne tout »*, *« Sauvegarde »*, *« Appuie sur Entrée / Échap »*, *« Tape au clavier <texte> »*',
+      '- **Apps & Dossiers** : *« Ouvre Calculatrice / Bloc-notes / Paint / Explorateur / Téléchargements / Documents / Outlook classique / Word / Excel / PowerPoint / Chrome / Firefox / Terminal / Gestionnaire des tâches / Paramètres Son / Bluetooth / Wi-Fi / Microsoft Store »*',
+      '- **Agent supervisé** : *« Prépare un plan pour… »* → étapes proposées, validation avant exécution.',
+      '- **Classement local** : *« Classe mes fichiers »* → choisissez le dossier, contrôlez l’aperçu, confirmez les copies. Aucun original supprimé ou déplacé.',
+      '- **Édition & Clavier** : *« Copie »*, *« Colle »*, *« Coupe »*, *« Ctrl Z »*, *« Ctrl Y »*, *« Sélectionne tout »*, *« Sauvegarde »*, *« Appuie sur Entrée / Échap »*, *« Tape au clavier <texte> »* (écritures et actions sensibles à confirmer).',
       '- **Audio & Modes** : *« Monte / Baisse / Coupe le son »*, *« Pause / Lecture / Suivant / Précédent »*, *« Active le mode veille »*, *« Active Minority Report »*',
       '- **Microsoft Edge** : *« Ouvre Edge »*, *« Cherche sur Edge <requête> »*, *« Va sur wikipedia / youtube / github »*, *« Nouvel onglet »*, *« Ferme l\'onglet »*, *« Onglet suivant / précédent »*, *« Page précédente / suivante »*, *« Actualise »*, *« Descends / Remonte »*, *« Lis la page dans Edge »*',
       '- **Alimentation (confirmation obligatoire)** : *« Verrouille le PC »*, *« Mets le PC en veille »*, *« Redémarre le PC »*, *« Éteins le PC »* → répondez *« d\'accord »* / *« ok »* ou *« non »*.',
@@ -2617,7 +3029,8 @@ function stopLiveConversation() {
   const btn = document.getElementById('btn-chat-live');
   if (btn) {
     btn.classList.remove('recording');
-    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.live', '🎙 Direct') : '🎙 Direct';
+    btn.title = window.orvionI18n ? window.orvionI18n.t('chat.live', 'Direct') : 'Direct';
+    btn.setAttribute('aria-label', btn.title);
   }
 }
 
@@ -2644,12 +3057,13 @@ async function startLiveConversation() {
     chatAv.bargeInSince = 0;
 
     const autoChk = document.getElementById('chat-auto-speak');
-    if (autoChk) autoChk.checked = true;
+    if (autoChk) { autoChk.checked = true; if (window.orvionWorkspace) window.orvionWorkspace.syncModes(); }
     document.getElementById('chat-live-bar').classList.remove('hidden');
     const btn = document.getElementById('btn-chat-live');
     if (btn) {
       btn.classList.add('recording');
-      btn.textContent = '⏹ Direct';
+      btn.title = window.orvionI18n ? window.orvionI18n.t('chat.liveStop', 'Quitter le direct') : 'Quitter le direct';
+      btn.setAttribute('aria-label', btn.title);
     }
     setLiveHud('listening', 'En direct — À l’écoute…', 'Parlez naturellement · parlez pour interrompre');
 
@@ -2723,7 +3137,9 @@ function stopChatWakeMode() {
   const btn = document.getElementById('btn-chat-wake');
   if (btn) {
     btn.classList.remove('recording');
-    btn.textContent = window.orvionI18n ? window.orvionI18n.t('chat.wake', '👂 Dis « Orvion »') : '👂 Dis « Orvion »';
+    const title = window.orvionI18n ? window.orvionI18n.t('chat.wakeTitle', 'Dites « Orvion » pour qu’il vous réponde à la voix') : 'Dites « Orvion » pour qu’il vous réponde à la voix';
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
   }
 }
 
@@ -2822,13 +3238,15 @@ async function startChatWakeMode() {
     chatAv.liveCooldownUntil = Date.now() + 250;
 
     const autoChk = document.getElementById('chat-auto-speak');
-    if (autoChk) autoChk.checked = true;
+    if (autoChk) { autoChk.checked = true; if (window.orvionWorkspace) window.orvionWorkspace.syncModes(); }
     const wakeLabel = (currentConfig && currentConfig.voice && currentConfig.voice.wakeWord) || 'orvion';
     document.getElementById('chat-live-bar').classList.remove('hidden');
     const btn = document.getElementById('btn-chat-wake');
     if (btn) {
       btn.classList.add('recording');
-      btn.textContent = `👂 Veille « ${wakeLabel} »`;
+      const activeTitle = `Veille « ${wakeLabel} » active`;
+      btn.title = activeTitle;
+      btn.setAttribute('aria-label', activeTitle);
     }
     setLiveHud('listening', `Veille « ${wakeLabel} » active`, `Dites « ${wakeLabel} » pour qu’il vous réponde`);
 
@@ -3086,10 +3504,10 @@ function renderVoicesGrid() {
     tLic.textContent = v.license;
     const tEng = document.createElement('span');
     tEng.className = v.engine === 'kokoro' ? 'engine-badge' : 'badge';
-    tEng.textContent = v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
+    tEng.textContent = v.engine === 'macos' ? 'macOS' : v.engine === 'kokoro' ? 'Kokoro' : 'Piper';
     const t2 = document.createElement('span');
     t2.className = `badge ${v.installed ? 'ok' : 'warn'}`;
-    t2.textContent = v.installed ? tr('voice.installed', 'Installée') : `${v.sizeMb} ${mbUnit()}`;
+    t2.textContent = v.installed ? tr('voice.installed', 'Installée') : (v.engine === 'macos' ? (isEn() ? 'Install in macOS' : 'À installer dans macOS') : `${v.sizeMb} ${mbUnit()}`);
     tags.append(tEng, t1, tLic, t2);
     top.append(nm, tags);
 
@@ -3447,6 +3865,10 @@ document.getElementById('btn-test-av-start').addEventListener('click', async () 
 function getCommands() {
   const en = isEn();
   return [
+    [en ? 'Orvion Guardian (emergency pause, encrypted vault & log)' : 'Orvion Guardian (pause, coffre chiffré & journal)', () => document.getElementById('btn-guardian')?.click()],
+    [en ? 'Orvi Always-On (scheduled local tasks)' : 'Orvi Always-On (tâches locales planifiées)', () => document.getElementById('btn-alwayson')?.click()],
+    [en ? 'Local Intelligence (Autopilot, Swarm, Mesh & benchmarks)' : 'Intelligence locale (Autopilot, Swarm, Mesh & benchmarks)', () => document.getElementById('btn-intelligence-settings')?.click()],
+    [en ? 'Customize Orvi companion' : 'Personnaliser le compagnon Orvi', () => document.getElementById('btn-companion-profile')?.click()],
     [en ? 'Desktop mini-widget (clock, mic, CPU/VRAM)' : 'Mini-widget bureau (horloge, micro, CPU/VRAM)', () => window.iaLocale.toggleMiniWidget()],
     [en ? 'Prompt library & slash commands' : 'Bibliothèque de prompts & commandes slash', () => { const b = document.getElementById('btn-chat-prompts'); if (b) b.click(); }],
     [en ? 'Universal Windows dictation (Ctrl+Alt+D)' : 'Dictée universelle Windows (Ctrl+Alt+D)', () => window.iaLocale.toggleDictation()],
@@ -3493,6 +3915,73 @@ function renderCmdList(q) {
     list.appendChild(item);
   }
 }
+const isMacPlatform = /mac/i.test(
+  (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || ''
+);
+if (isMacPlatform) document.body.classList.add('platform-mac');
+
+const winMinBtn = document.getElementById('btn-win-min');
+const winMaxBtn = document.getElementById('btn-win-max');
+const winFsBtn = document.getElementById('btn-win-fullscreen');
+const winCloseBtn = document.getElementById('btn-win-close');
+if (winMinBtn) {
+  winMinBtn.addEventListener('click', () => {
+    if (window.iaLocale && window.iaLocale.windowMinimize) window.iaLocale.windowMinimize();
+  });
+}
+if (winMaxBtn) {
+  winMaxBtn.addEventListener('click', async () => {
+    if (window.iaLocale && window.iaLocale.windowToggleMaximize) {
+      const r = await window.iaLocale.windowToggleMaximize();
+      if (r && typeof r.maximized === 'boolean') winMaxBtn.classList.toggle('is-maximized', r.maximized);
+    }
+  });
+}
+if (winFsBtn) {
+  winFsBtn.addEventListener('click', async () => {
+    if (window.iaLocale && window.iaLocale.windowToggleFullscreen) {
+      const r = await window.iaLocale.windowToggleFullscreen();
+      if (r && typeof r.fullScreen === 'boolean') winFsBtn.classList.toggle('active', r.fullScreen);
+    }
+  });
+}
+if (winCloseBtn) {
+  winCloseBtn.addEventListener('click', () => {
+    if (window.iaLocale && window.iaLocale.windowClose) window.iaLocale.windowClose();
+  });
+}
+if (window.iaLocale && window.iaLocale.onWindowState) {
+  window.iaLocale.onWindowState((st) => {
+    if (winMaxBtn && st && typeof st.maximized === 'boolean') {
+      winMaxBtn.classList.toggle('is-maximized', st.maximized);
+    }
+    if (winFsBtn && st && typeof st.fullScreen === 'boolean') {
+      winFsBtn.classList.toggle('active', st.fullScreen);
+    }
+  });
+}
+
+function applyPlatformShortcuts() {
+  const shortLabel = isMacPlatform ? '⌘K' : 'Ctrl+K';
+  const btn = document.getElementById('btn-cmd-palette');
+  if (btn) {
+    btn.textContent = shortLabel;
+    const rawTitle = tr('sidebar.cmd', `Commandes (${shortLabel})`);
+    const title = isMacPlatform ? rawTitle.replace(/Ctrl\+K/g, '⌘K') : rawTitle.replace(/⌘K/g, 'Ctrl+K');
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+  }
+  if (isMacPlatform) {
+    const h2 = document.querySelector('#cmd-modal h2');
+    if (h2 && h2.textContent.includes('Ctrl+K')) {
+      h2.textContent = h2.textContent.replace(/Ctrl\+K/g, '⌘K');
+    }
+    const ctrlEnterBtn = document.querySelector('[data-set-sendkey="ctrl-enter"]');
+    if (ctrlEnterBtn) ctrlEnterBtn.textContent = ctrlEnterBtn.textContent.replace(/Ctrl\+/g, '⌘+');
+  }
+}
+
+applyPlatformShortcuts();
 document.getElementById('btn-cmd-palette').addEventListener('click', openCmdPalette);
 document.getElementById('cmd-close').addEventListener('click', () => document.getElementById('cmd-modal').classList.add('hidden'));
 document.getElementById('cmd-search').addEventListener('input', (e) => renderCmdList(e.target.value));
@@ -3576,7 +4065,8 @@ function renderMemoryList(mem) {
     del.textContent = '×';
     del.addEventListener('click', async () => {
       const r = await window.iaLocale.memoryDelete(item.id);
-      renderMemoryList(r.memory);
+      if (r && r.ok && r.memory) renderMemoryList(r.memory);
+      else if (r && r.error) showToast(r.error);
     });
     row.append(content, del);
     box.appendChild(row);
@@ -3626,7 +4116,8 @@ function renderRagDocs(summary) {
     del.textContent = '×';
     del.addEventListener('click', async () => {
       const r = await window.iaLocale.ragRemoveDoc(doc.id);
-      renderRagDocs(r.summary);
+      if (r && r.ok && r.summary) renderRagDocs(r.summary);
+      else if (r && r.error) showToast(r.error);
     });
     acts.append(openBtn, del);
     row.append(left, acts);
@@ -3662,7 +4153,8 @@ document.getElementById('memory-input').addEventListener('keydown', (e) => {
 document.getElementById('btn-memory-clear').addEventListener('click', async () => {
   if (!(await askConfirm('Effacer la mémoire longue', 'Supprimer tous les faits enregistrés ?'))) return;
   const r = await window.iaLocale.memoryClear();
-  renderMemoryList(r.memory);
+  if (r && r.ok && r.memory) renderMemoryList(r.memory);
+  else if (r && r.error) showToast(r.error);
 });
 document.getElementById('btn-rag-add-files').addEventListener('click', async () => {
   const r = await window.iaLocale.ragPickFiles();
@@ -3698,7 +4190,8 @@ document.getElementById('btn-rag-video').addEventListener('click', async () => {
 document.getElementById('btn-rag-clear').addEventListener('click', async () => {
   if (!(await askConfirm('Vider l’index RAG', 'Retirer tous les documents de l’index local (vos fichiers originaux ne sont pas supprimés) ?'))) return;
   const r = await window.iaLocale.ragClear();
-  renderRagDocs(r.summary);
+  if (r && r.ok && r.summary) renderRagDocs(r.summary);
+  else if (r && r.error) showToast(r.error);
 });
 document.getElementById('btn-rag-search').addEventListener('click', async () => {
   const q = document.getElementById('rag-search-input').value.trim();
@@ -4027,7 +4520,7 @@ async function runAuthorizedWebAction(url, mode) {
       `Orvion souhaite consulter « ${res.domain} » (${res.url}). Autoriser cet accès ?`
     );
     if (!ok) { out.textContent = 'Accès annulé par l’utilisateur.'; return; }
-    res = await call({ authorized: true, alwaysAllow: true });
+    res = await call({ authorized: true, alwaysAllow: false });
     refreshWebStatusUi();
   }
   if (!res || !res.ok) {
@@ -4484,8 +4977,8 @@ function bindDashboardControls() {
     pauseBtn.addEventListener('click', () => {
       dashState.chartsPaused = !dashState.chartsPaused;
       pauseBtn.textContent = dashState.chartsPaused
-        ? (window.orvionI18n ? window.orvionI18n.t('dash.charts.resume', '▶ Reprendre') : '▶ Reprendre')
-        : (window.orvionI18n ? window.orvionI18n.t('dash.charts.pause', '⏸ Pause') : '⏸ Pause');
+        ? (window.orvionI18n ? window.orvionI18n.t('dash.charts.resume', 'Reprendre') : 'Reprendre')
+        : (window.orvionI18n ? window.orvionI18n.t('dash.charts.pause', 'Pause') : 'Pause');
       resetMetricsPolling();
     });
   }
@@ -5121,7 +5614,30 @@ async function loadMcpUi(forcePresets = false) {
 }
 
 let arenaTargetsCache = [];
+let arenaUiActive = false;
 const arenaBuf = { a: '', b: '' };
+
+async function enterArenaUi(notify = true) {
+  arenaUiActive = true;
+  if (!window.iaLocale.arenaEnter) return loadArenaTargets();
+  const r = await window.iaLocale.arenaEnter().catch(() => null);
+  await loadArenaTargets();
+  if (notify && r && Array.isArray(r.started) && r.started.length) {
+    showToast(`Arena : ${r.started.join(' + ')} activé temporairement pour la comparaison.`);
+    refreshStatus(false);
+  }
+}
+
+async function leaveArenaUi() {
+  if (!arenaUiActive) return;
+  arenaUiActive = false;
+  if (!window.iaLocale.arenaLeave) return;
+  const r = await window.iaLocale.arenaLeave().catch(() => null);
+  if (r && Array.isArray(r.stopped) && r.stopped.length) {
+    showToast(`Arena fermée : ${r.stopped.join(' + ')} remis en veille.`);
+    refreshStatus(false);
+  }
+}
 
 async function loadArenaTargets() {
   const selA = document.getElementById('arena-model-a');
@@ -5229,7 +5745,7 @@ function bindCategory2V3Controls() {
 
   // Local Model Arena
   const arenaRefresh = document.getElementById('btn-arena-refresh');
-  if (arenaRefresh) arenaRefresh.addEventListener('click', loadArenaTargets);
+  if (arenaRefresh) arenaRefresh.addEventListener('click', () => enterArenaUi(true));
   const arenaStop = document.getElementById('btn-arena-stop');
   if (arenaStop) arenaStop.addEventListener('click', () => window.iaLocale.arenaAbort());
   if (window.iaLocale.onArenaChunk) {
@@ -5270,6 +5786,7 @@ function bindCategory2V3Controls() {
       arenaRun.disabled = true;
       arenaStop.classList.remove('hidden');
 
+      arenaUiActive = true;
       const r = await window.iaLocale.arenaRunCompare({ prompt: promptText, targetA, targetB });
       arenaRun.disabled = false;
       arenaStop.classList.add('hidden');
@@ -5638,7 +6155,108 @@ function bindCategory3V3Controls() {
   }
 }
 
+function bindAgSubtabs() {
+  document.querySelectorAll('.ag-subtabs[data-subscope]').forEach((bar) => {
+    const scopeId = bar.dataset.subscope;
+    const scopeEl = document.getElementById(scopeId);
+    if (!scopeEl) return;
+    bar.querySelectorAll('.ag-subtab-btn[data-subfilter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const filter = btn.dataset.subfilter || 'all';
+        bar.querySelectorAll('.ag-subtab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scopeEl.querySelectorAll('[data-subsec]').forEach((el) => {
+          const match = filter === 'all' || el.dataset.subsec === filter;
+          el.classList.toggle('subsec-hidden', !match);
+        });
+        if (scopeId === 'tab-models') {
+          if (filter === 'arena') enterArenaUi(true);
+          else leaveArenaUi();
+        }
+      });
+    });
+  });
+}
+
+function syncGeneralSettingsUi() {
+  const uiCfg = (currentConfig && currentConfig.ui) || {};
+  const isSimple = Boolean(uiCfg.simpleMode || document.body.classList.contains('simple-mode'));
+  document.querySelectorAll('[data-ui-mode]').forEach((c) => {
+    c.classList.toggle('selected', c.dataset.uiMode === (isSimple ? 'essential' : 'expert'));
+  });
+  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  document.querySelectorAll('[data-set-theme]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.setTheme === theme);
+  });
+  const lang = window.orvionI18n ? window.orvionI18n.getLang() : 'fr';
+  document.querySelectorAll('[data-set-lang]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.setLang === lang);
+  });
+  const sendKey = uiCfg.sendKey === 'ctrl-enter' ? 'ctrl-enter' : 'enter';
+  document.querySelectorAll('[data-set-sendkey]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.setSendkey === sendKey);
+  });
+}
+
+function bindGeneralSettingsControls() {
+  const searchInp = document.getElementById('settings-search-input');
+  const sidebar = document.getElementById('settings-subnav');
+  if (searchInp && sidebar) {
+    searchInp.addEventListener('input', () => {
+      const q = searchInp.value.trim().toLowerCase();
+      sidebar.querySelectorAll('.ag-settings-group').forEach((grp) => {
+        let anyVisible = false;
+        grp.querySelectorAll('button').forEach((b) => {
+          const match = !q || b.textContent.toLowerCase().includes(q);
+          b.style.display = match ? '' : 'none';
+          if (match) anyVisible = true;
+        });
+        grp.style.display = anyVisible ? '' : 'none';
+      });
+    });
+  }
+  document.querySelectorAll('[data-ui-mode]').forEach((card) => {
+    card.addEventListener('click', async () => {
+      const simple = card.dataset.uiMode === 'essential';
+      const layout = simple ? 'focus' : 'standard';
+      document.body.classList.toggle('simple-mode', simple);
+      const chk = document.getElementById('toggle-simple-mode');
+      if (chk) chk.checked = simple;
+      currentConfig = await window.iaLocale.saveConfig({ ui: { simpleMode: simple, dashLayout: layout } });
+      if (typeof applyDashboardPrefs === 'function') applyDashboardPrefs((currentConfig && currentConfig.ui) || { dashLayout: layout }, false);
+      syncGeneralSettingsUi();
+    });
+  });
+  document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const theme = btn.dataset.setTheme === 'light' ? 'light' : 'dark';
+      applyTheme(theme);
+      currentConfig = await window.iaLocale.saveConfig({ ui: { theme } });
+      syncGeneralSettingsUi();
+    });
+  });
+  document.querySelectorAll('[data-set-lang]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.setLang === 'en' ? 'en' : 'fr';
+      lastAppliedLang = next;
+      if (window.orvionI18n) window.orvionI18n.setLang(next);
+      refreshDynamicI18nViews();
+      currentConfig = await window.iaLocale.saveConfig({ language: next });
+      syncGeneralSettingsUi();
+      refreshStatus(false);
+    });
+  });
+  document.querySelectorAll('[data-set-sendkey]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const sendKey = btn.dataset.setSendkey === 'ctrl-enter' ? 'ctrl-enter' : 'enter';
+      currentConfig = await window.iaLocale.saveConfig({ ui: { sendKey } });
+      syncGeneralSettingsUi();
+    });
+  });
+}
+
 bindDashboardControls();
+bindAgSubtabs();
+bindGeneralSettingsControls();
 bindProductivityV3Controls();
 bindCategory2V3Controls();
 bindCategory3V3Controls();
@@ -5646,6 +6264,7 @@ refreshRoutinesUi();
 renderAgentSteps();
 
 newChat();
+loadChats();
 refreshWorkspaces();
 refreshRemindersUi();
 refreshStatus(true).then(() => {
@@ -5655,3 +6274,21 @@ refreshStatus(true).then(() => {
   resetMetricsPolling();
 });
 resetPolling();
+
+window.orvionGuardianStopMedia = () => {
+  try { stopLiveConversation(); } catch {}
+  try { stopChatWakeMode(); } catch {}
+  try { stopChatAudio(); } catch {}
+  try { stopChatCamera(); } catch {}
+  try { if (chatAv.micStream) chatAv.micStream.getTracks().forEach((t) => t.stop()); } catch {}
+  try { if (faceStream) { faceStream.getTracks().forEach((t) => t.stop()); faceStream = null; } } catch {}
+  try {
+    if (meetingState.active) {
+      meetingState.active = false;
+      releaseMeetingStreams();
+      document.getElementById('btn-meeting-start').classList.remove('hidden');
+      document.getElementById('btn-meeting-stop').classList.add('hidden');
+      document.getElementById('meeting-status').textContent = 'Guardian : enregistrement arrêté. Texte déjà transcrit conservé.';
+    }
+  } catch {}
+};

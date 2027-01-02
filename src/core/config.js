@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { macExecutable, macDataRoot } = require('./platform');
 
 function resolveOrvionSenseDir() {
   const devDir = path.join(__dirname, '..', '..', 'modules', 'orvion-sense');
@@ -14,7 +15,50 @@ function resolveOrvionSenseDir() {
   return devDir;
 }
 
-function getDefaultPaths() {
+function getDefaultPaths(platform = process.platform) {
+  if (platform === 'darwin') {
+    const home = os.homedir();
+    const appData = path.join(home, 'Library', 'Application Support');
+    const data = macDataRoot(home);
+    const sense = path.join(data, 'sense');
+    // Runtime packages are distinct from managed app data; never write into the app bundle.
+    const senseRuntime = process.env.ORVION_SENSE_RUNTIME_DIR || path.join(home, '.local', 'share', 'orvion', 'sense');
+    const hermesHome = path.join(home, '.hermes');
+    const unsupported = path.join(data, 'unsupported-windows');
+    const dir = resolveOrvionSenseDir();
+    return {
+      platform, home, appData, localAppData: path.dirname(data),
+      strataCmd: path.join(unsupported, 'strata.cmd'),
+      strataDesktop: path.join(unsupported, 'Strata.exe'),
+      strataDataDir: path.join(unsupported, 'Strata'),
+      strataModelsDir: path.join(home, '.ollama', 'models'),
+      strataLog: path.join(unsupported, 'strata.log'),
+      ollamaCmd: macExecutable('ollama'), hermesHome,
+      hermesCmd: macExecutable('hermes'),
+      hermesEnv: path.join(hermesHome, '.env'),
+      hermesConfig: path.join(hermesHome, 'config.yaml'),
+      hermesBriefingScript: path.join(hermesHome, 'scripts', 'briefing_data.py'),
+      hermesJobsJson: path.join(hermesHome, 'cron', 'jobs.json'),
+      hermesGatewayLog: path.join(hermesHome, 'logs', 'gateway.log'),
+      orvionDataDir: data, orvionStartScript: path.join(data, 'start-orvion.sh'),
+      orvionMemoryFile: path.join(data, 'memory.json'),
+      orvionRagIndexFile: path.join(data, 'rag_index.json'),
+      orvionRemindersFile: path.join(data, 'reminders.json'),
+      orvionDraftsDir: path.join(data, 'drafts'),
+      orvionMeetingsDir: path.join(data, 'meetings'),
+      orvionActiveWorkspaceFile: path.join(data, 'active_workspace.json'),
+      orvionSenseDir: dir,
+      orvionSenseStart: path.join(dir, 'scripts', 'setup.sh'),
+      orvionSenseStop: path.join(dir, 'scripts', 'stop.ps1'),
+      orvionSenseDataDir: sense, orvionSenseVenvDir: path.join(senseRuntime, '.venv'),
+      orvionSenseConfig: path.join(sense, 'config.toml'),
+      orvionSenseModelsDir: path.join(sense, 'models'),
+      orvionSenseLog: path.join(sense, 'logs', 'orvion-sense.log'),
+      openworkExe: path.join(unsupported, 'OpenWork.exe'),
+      startupLink: path.join(unsupported, 'startup.lnk'),
+      legacyStartupLink: path.join(unsupported, 'legacy.lnk'),
+    };
+  }
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const home = process.env.USERPROFILE || os.homedir();
@@ -81,13 +125,15 @@ function getDefaultConfig(customPaths = null) {
     onboardingDone: false,
     profile: 'full', // 'chat' | 'telegram' | 'full'
     language: 'fr',
-    engine: 'strata', // 'strata' | 'ollama' | 'lmstudio' | 'custom'
+    engine: p.platform === 'darwin' ? 'ollama' : 'strata', // 'strata' | 'ollama' | 'mlx' | 'lmstudio' | 'custom'
     strataPreset: 'Qwen4-NonCensure',
-    endpointUrl: 'http://127.0.0.1:8080/v1',
+    endpointUrl: p.platform === 'darwin' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:8080/v1',
     activeModel: '',
+    mlxProfileId: '',
+    mlxGoal: 'balanced',
     customApiKeyRef: '',
     adaptive: {
-      context: '64k',
+      context: p.platform === 'darwin' ? '8k' : '64k',
       kv: 'q4_0',
       vision: 'cpu',
       asrDevice: 'cpu',
@@ -109,7 +155,7 @@ function getDefaultConfig(customPaths = null) {
       lineId: '',
     },
     voice: {
-      activeVoice: 'fr_FR-siwis-medium',
+      activeVoice: p.platform === 'darwin' ? 'macos:fr-FR' : 'fr_FR-siwis-medium',
       lengthScale: 1.0,
       wakeWord: 'orvion',
       asrModel: 'small',
@@ -120,6 +166,7 @@ function getDefaultConfig(customPaths = null) {
     },
     style: {
       presetId: 'warm',
+      assistantName: 'Orvi',
       language: 'fr',
       addressForm: 'tu', // 'tu' | 'vous'
       customPrompt: '',
@@ -133,6 +180,8 @@ function getDefaultConfig(customPaths = null) {
       checkUpdates: false,
       pinHash: '',
       theme: 'dark', // 'dark' | 'light'
+      companionPalette: 'blue',
+      companionMotion: true,
       quickBarShortcut: 'Alt+Space',
       dashboardLayout: 'standard', // 'standard' | 'monitoring' | 'split' | 'focus'
       dashboardView: 'cards', // 'cards' | 'compact' | 'list'
@@ -158,7 +207,7 @@ function getDefaultConfig(customPaths = null) {
       embeddingModel: 'nomic-embed-text',
       watchEnabled: false,
       watchFolder: path.join(p.home, 'Documents', 'Orvion-RAG'),
-      ocrEnabled: true,
+      ocrEnabled: p.platform !== 'darwin',
     },
     web: {
       requireApproval: true,
@@ -349,6 +398,41 @@ function patchSenseConfigToml(cfgPath, updates = {}) {
   return cfgPath;
 }
 
+function readOfflineOllamaManifests(homeDir) {
+  const root = path.join(String(homeDir || ''), '.ollama', 'models', 'manifests');
+  const found = new Set();
+  if (!homeDir || !fs.existsSync(root)) return [];
+  let visited = 0;
+  const walk = (dir, relParts, depth) => {
+    if (depth > 6 || visited >= 100) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (visited >= 100) break;
+      const full = path.join(dir, entry.name);
+      try {
+        if (fs.lstatSync(full).isSymbolicLink()) continue;
+      } catch { continue; }
+      if (entry.isDirectory()) {
+        walk(full, [...relParts, entry.name], depth + 1);
+      } else if (entry.isFile()) {
+        visited += 1;
+        // Layout: manifests/<host>/<ns>/<model>/<tag>
+        if (relParts.length >= 3) {
+          const nsAndModel = relParts.slice(1);
+          const tag = entry.name;
+          const model = nsAndModel[0] === 'library' && nsAndModel.length === 2
+            ? nsAndModel[1]
+            : nsAndModel.join('/');
+          found.add(tag ? `${model}:${tag}` : model);
+        }
+      }
+    }
+  };
+  walk(root, [], 0);
+  return [...found].sort();
+}
+
 function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
   const psQuote = (s) => `'${String(s || '').replace(/'/g, "''")}'`;
   const ports = (cfg && cfg.ports) || {};
@@ -408,6 +492,11 @@ function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
       '        Start-Sleep -Seconds 3',
       `        if (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models") { break }`,
       '    }',
+      '}',
+      `# Secours automatique : si Strata est désactivé ou indisponible, lancer Ollama (port ${ollamaPort})`,
+      `$ollamaCmd = ${psQuote(paths.ollamaCmd)}`,
+      `if (-not (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models") -and -not (Test-HttpOk "http://127.0.0.1:${ollamaPort}/api/tags") -and (Test-Path $ollamaCmd)) {`,
+      "    Start-Process -FilePath $ollamaCmd -ArgumentList 'serve' -WindowStyle Hidden",
       '}',
       ''
     );
@@ -470,6 +559,7 @@ module.exports = {
   redactSecrets,
   deepMerge,
   patchSenseConfigToml,
+  readOfflineOllamaManifests,
   generateStartOrvionScript,
   compareSemver,
 };

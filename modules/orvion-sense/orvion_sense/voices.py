@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import sys
+from .macos_voice import VOICE_ID, find_french_voice
 from typing import Any
 
 import httpx
@@ -32,12 +34,16 @@ class VoiceSpec:
 
     @property
     def onnx_url(self) -> str:
+        if self.engine == "macos":
+            return ""
         if self.engine == "kokoro":
             return f"{KOKORO_BASE_URL}/{KOKORO_MODEL_FILE}"
         return f"{PIPER_BASE_URL}/{self.source_path}/{self.id}.onnx"
 
     @property
     def config_url(self) -> str:
+        if self.engine == "macos":
+            return ""
         if self.engine == "kokoro":
             return f"{KOKORO_BASE_URL}/{KOKORO_VOICES_FILE}"
         return f"{PIPER_BASE_URL}/{self.source_path}/{self.id}.onnx.json"
@@ -50,8 +56,11 @@ class VoiceSpec:
         return base / f"{self.id}.onnx", base / f"{self.id}.onnx.json"
 
     def to_status_dict(self, models_dir: Path) -> dict[str, Any]:
-        onnx_path, cfg_path = self.local_paths(models_dir)
-        installed = onnx_path.exists() and onnx_path.stat().st_size > 100_000 and cfg_path.exists()
+        if self.engine == "macos":
+            installed = find_french_voice() is not None
+        else:
+            onnx_path, cfg_path = self.local_paths(models_dir)
+            installed = onnx_path.exists() and onnx_path.stat().st_size > 100_000 and cfg_path.exists()
         data = asdict(self)
         data["speakers"] = list(self.speakers)
         data["installed"] = installed
@@ -145,7 +154,13 @@ KOKORO_VOICES: dict[str, VoiceSpec] = {
     ),
 }
 
-ALL_VOICES: dict[str, VoiceSpec] = {**FRENCH_PIPER_VOICES, **KOKORO_VOICES}
+MACOS_VOICES = {VOICE_ID: VoiceSpec(
+    id=VOICE_ID, label="Voix française macOS", gender="male", quality="system",
+    license="Voix système Apple (non redistribuée)", source_path="", size_mb=0,
+    engine="macos", description="Synthèse locale avec une voix française déjà installée, sans télécharger de modèle."
+)} if sys.platform == "darwin" else {}
+
+ALL_VOICES: dict[str, VoiceSpec] = {**FRENCH_PIPER_VOICES, **KOKORO_VOICES, **MACOS_VOICES}
 
 
 def list_voices_with_status(models_dir: Path, include_kokoro: bool = False) -> list[dict[str, Any]]:
@@ -176,6 +191,10 @@ def download_voice(voice_id: str, models_dir: Path, timeout: float = 240.0) -> d
     if voice_id not in ALL_VOICES:
         raise KeyError(f"Voix inconnue : {voice_id}")
     spec = ALL_VOICES[voice_id]
+    if spec.engine == "macos":
+        if not find_french_voice():
+            raise RuntimeError("Installez une voix française dans les réglages macOS.")
+        return spec.to_status_dict(models_dir)
     model_path, aux_path = spec.local_paths(models_dir)
 
     with httpx.Client(timeout=timeout) as client:

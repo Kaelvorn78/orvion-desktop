@@ -43,12 +43,13 @@ const ALLOWED_AGENT_APPS = new Set([
   'downloads', 'documents', 'desktop_dir',
   'settings', 'sound_settings', 'display_settings', 'bluetooth_settings', 'wifi_settings',
   'store', 'browser', 'edge', 'terminal', 'taskmgr',
+  'outlook', 'word', 'excel', 'powerpoint', 'chrome', 'firefox',
 ]);
 
 function validateAgentStep(step) {
   if (!step || typeof step !== 'object') return { ok: false, error: 'Étape invalide.' };
   const tool = String(step.tool || '').trim();
-  if (!AGENT_TOOLS[tool]) return { ok: false, error: `Outil non autorisé : ${tool}` };
+  if (!Object.hasOwn(AGENT_TOOLS,tool)) return { ok: false, error: `Outil non autorisé : ${tool}` };
   const args = (step.args && typeof step.args === 'object') ? step.args : {};
   const desc = String(step.description || AGENT_TOOLS[tool].label).trim().slice(0, 180);
 
@@ -140,7 +141,7 @@ function buildAgentPlanPrompt(goal, mcpTools = []) {
     '- web_fetch: { "url": "https://..." }\n' +
     '- web_open_browser: { "url": "https://..." }\n' +
     '- search_local_docs: { "query": "..." }\n' +
-    '- windows_action: { "action": "volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|task_view|snap_left|snap_right|window_maximize|window_minimize|show_desktop|edge_open|edge_search|edge_open_url|browser_new_tab|browser_close_tab|browser_reopen_tab|browser_next_tab|browser_prev_tab|browser_back|browser_forward|browser_refresh|browser_scroll_down|browser_scroll_up|browser_top|browser_bottom|browser_zoom_reset|browser_fullscreen|browser_read_aloud|browser_find|open_app", "arg": "calc|notepad|explorer|browser|edge|terminal|settings|taskmgr|url|query" }\n' +
+    '- windows_action: { "action": "volume_up|volume_down|volume_mute|media_play_pause|media_next|media_prev|task_view|snap_left|snap_right|window_maximize|window_minimize|show_desktop|edge_open|edge_search|edge_open_url|browser_new_tab|browser_close_tab|browser_reopen_tab|browser_next_tab|browser_prev_tab|browser_back|browser_forward|browser_refresh|browser_scroll_down|browser_scroll_up|browser_top|browser_bottom|browser_zoom_reset|browser_fullscreen|browser_read_aloud|browser_find|open_app", "arg": "calc|notepad|explorer|browser|edge|terminal|settings|taskmgr|outlook|word|excel|powerpoint|chrome|firefox|url|query" }\n' +
     '- create_reminder: { "text": "...", "delayMinutes": 10 }\n' +
     '- prepare_draft: { "title": "...", "content": "..." }\n' +
     '- speak_text: { "text": "..." }' + mcpBlock + '\n\n' +

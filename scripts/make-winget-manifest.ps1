@@ -1,7 +1,7 @@
 ﻿param(
-  [string]$Version = '3.0.0',
+  [string]$Version = (Get-Content -Raw (Join-Path $PSScriptRoot '../package.json') | ConvertFrom-Json).version,
   [string]$Sha256 = '',
-  [string]$InstallerPath = (Join-Path $PSScriptRoot '..\dist\Orvion-Setup-3.0.0.exe'),
+  [string]$InstallerPath = (Join-Path $PSScriptRoot "..\dist\Orvion-Setup-$Version.exe"),
   [string]$OutDir = (Join-Path $PSScriptRoot '..\packaging\winget')
 )
 $ErrorActionPreference = 'Stop'

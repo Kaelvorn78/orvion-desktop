@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -11,6 +12,8 @@ from typing import Any
 
 
 def default_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path(os.environ.get("ORVION_DATA_DIR") or Path.home() / "Library" / "Application Support" / "Orvion") / "sense"
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         return Path(local_app_data) / "Orvion" / "sense"
@@ -31,7 +34,7 @@ ALLOWED_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 class SenseConfig:
     host: str = "127.0.0.1"
     port: int = 8790
-    llm_base_url: str = "http://127.0.0.1:8080/v1"
+    llm_base_url: str = "http://127.0.0.1:11434/v1" if sys.platform == "darwin" else "http://127.0.0.1:8080/v1"
     llm_model: str = ""
     llm_api_key: str = "orvion-local"
     llm_reasoning_none: bool = True
@@ -48,14 +51,14 @@ class SenseConfig:
     asr_hotwords: str = ""
     asr_vad_threshold: float = 0.42
     wake_word: str = "orvion"
-    tts_voice: str = "fr_FR-siwis-medium"
+    tts_voice: str = "macos:fr-FR" if sys.platform == "darwin" else "fr_FR-siwis-medium"
     tts_speaker_id: int | None = None
     tts_length_scale: float = 1.0
     motion_threshold: float = 0.045
     web_search_enabled: bool = True
     web_search_auto: bool = True
     web_search_max_results: int = 5
-    windows_control_enabled: bool = True
+    windows_control_enabled: bool = sys.platform != 'darwin'
     gestures_enabled: bool = False
     offline_strict: bool = False
     theme: str = "dark"
@@ -113,10 +116,13 @@ def load_config(path: Path | None = None) -> SenseConfig:
                 pass
 
     cfg.host = _sanitize_host(cfg.host)
+    if sys.platform == 'darwin':
+        cfg.windows_control_enabled = False
+        cfg.gestures_enabled = False
     if not (1024 <= int(cfg.port) <= 65535):
         cfg.port = 8790
     cfg.port = int(cfg.port)
-    cfg.asr_device = "cuda" if cfg.asr_device == "cuda" else "cpu"
+    cfg.asr_device = "cuda" if sys.platform != "darwin" and cfg.asr_device == "cuda" else "cpu"
     cfg.asr_beam_size = max(1, min(5, int(cfg.asr_beam_size or 3)))
     cfg.asr_vad_threshold = max(0.15, min(0.85, float(cfg.asr_vad_threshold or 0.42)))
     cfg.llm_base_url = cfg.llm_base_url.rstrip("/")

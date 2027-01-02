@@ -1,6 +1,6 @@
 {
   "name": "orvion-desktop",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Application Windows universelle pour installer, adapter à votre matériel et piloter vos IA locales (Strata, Ollama, LM Studio, Telegram, Voix & Vision)",
   "main": "src/main.js",
   "author": "Kaelvorn78",
@@ -17,8 +17,13 @@
     "icon": "python scripts/make-icon.py",
     "start": "electron .",
     "test:core": "node scripts/test-core.js",
+    "test:guardian": "node scripts/test-guardian.js",
+    "test:always-on": "node scripts/test-always-on.js",
+    "test:intelligence": "node scripts/test-autopilot.js && node scripts/test-swarm.js && node --test scripts/test-mesh.js && node scripts/test-memory-retrieval.js && node scripts/test-intelligence.js",
     "test:e2e": "playwright test",
-    "build": "electron-builder --win nsis"
+    "build": "electron-builder --win nsis",
+    "build:mac": "electron-builder --mac dmg --arm64 --publish never",
+    "test:platform": "node --test tests/platform.test.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -79,6 +84,26 @@
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "uninstallDisplayName": "Orvion"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon-mac.png",
+      "artifactName": "Orvion-${version}-mac-arm64.${ext}",
+      "minimumSystemVersion": "15.0.0",
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Orvion transcrit votre voix localement à votre demande.",
+        "NSCameraUsageDescription": "Orvion utilise la caméra pour les fonctions de vision que vous activez.",
+        "NSScreenCaptureUsageDescription": "Orvion analyse un écran choisi lorsque vous le demandez."
+      }
     }
   }
 }

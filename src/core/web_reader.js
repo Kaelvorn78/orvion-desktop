@@ -1,6 +1,9 @@
 'use strict';
 
 const net = require('net');
+const dns = require('node:dns/promises');
+const http = require('node:http');
+const https = require('node:https');
 
 /**
  * Lecteur Web sécurisé & contrôlé (anti-SSRF strict + autorisation par domaine).
@@ -15,19 +18,18 @@ function isPrivateIp(host) {
     const [a, b] = parts;
     if (a === 10 || a === 127 || a === 0) return true;
     if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 192 && b === 0) return true;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && parts[2] === 100))) return true;
+    if (a === 203 && b === 0 && parts[2] === 113) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a >= 224) return true;
     return false;
   }
-  const lower = host.toLowerCase();
-  if (lower === '::1' || lower === '::' || lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) {
-    return true;
-  }
-  if (lower.startsWith('::ffff:')) {
-    return isPrivateIp(lower.slice(7));
-  }
-  return false;
+  // The reader deliberately accepts only public IPv4 destinations. No IPv6
+  // transition/mapped address may bypass the IPv4 checks.
+  return true;
 }
 
 function validatePublicUrl(rawUrl) {
@@ -46,10 +48,11 @@ function validatePublicUrl(rawUrl) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return { ok: false, error: 'Seuls les protocoles http:// et https:// sont autorisés.' };
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if(parsed.username||parsed.password||(parsed.port&&parsed.port!=='80'&&parsed.port!=='443'))return {ok:false,error:'Identifiants ou port non standard refusés.'};
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/,'');
   if (!host) return { ok: false, error: 'Nom d’hôte absent.' };
   if (
-    host === 'localhost' ||
+    host === 'localhost' || !host.includes('.') ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
     host.endsWith('.localhost') ||
@@ -113,55 +116,55 @@ function extractReadableHtml(html, fallbackUrl = '') {
   return { title: title || fallbackUrl, text };
 }
 
-async function fetchWebPage(rawUrl, { timeoutMs = 10000, maxBytes = 2 * 1024 * 1024 } = {}) {
-  const check = validatePublicUrl(rawUrl);
-  if (!check.ok) return check;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(check.url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Orvion-LocalReader/2.8 (+https://github.com/Kaelvorn78/orvion-desktop)',
-        Accept: 'text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.5',
-      },
+function publicAddress(host,lookup=dns.lookup){
+  if(net.isIP(host))return Promise.resolve(!isPrivateIp(host)?host:null);
+  return Promise.resolve(lookup(host,{all:true,verbatim:true})).then(results=>{
+    if(!Array.isArray(results)||!results.length)return null;
+    // Refuse private or special IPv4 endpoints in mixed results. IPv6 is
+    // deliberately not used by this reader; fall back only to a public A record.
+    if(results.some(r=>r.family===4&&isPrivateIp(r.address)))return null;
+    return results.find(r=>r.family===4&&net.isIP(r.address)===4&&!isPrivateIp(r.address))?.address||null;
+  });
+}
+function readPinned(url,ip,signal,maxBytes){
+  const u=new URL(url),client=u.protocol==='https:'?https:http;
+  return new Promise((resolve,reject)=>{
+    const req=client.request(u,{
+      method:'GET',agent:false,family:4,autoSelectFamily:false,signal,
+      ...(u.protocol==='https:'?{rejectUnauthorized:true}:{}),
+      lookup:(_hostname,opts,cb)=>opts?.all?cb(null,[{address:ip,family:4}]):cb(null,ip,4),
+      headers:{'User-Agent':'Orvion-LocalReader/3.0',Accept:'text/html,text/plain,application/xhtml+xml,application/json','Accept-Encoding':'identity'},
+    },res=>{
+      if(res.statusCode>=300&&res.statusCode<400){res.destroy();return reject(new Error('Redirection refusée : ouvrez et autorisez explicitement la nouvelle URL.'));}
+      if(res.statusCode<200||res.statusCode>=300){res.destroy();return reject(new Error('HTTP '+res.statusCode));}
+      const contentType=String(res.headers['content-type']||'').toLowerCase();
+      if((contentType&&!/text\/|xml|json/.test(contentType))||(res.headers['content-encoding']&&res.headers['content-encoding']!=='identity')||Number(res.headers['content-length']||0)>maxBytes){res.destroy();return reject(new Error('Contenu non textuel ou trop volumineux.'));}
+      const chunks=[];let total=0;
+      res.on('data',chunk=>{total+=chunk.length;if(total>maxBytes){res.destroy();req.destroy();reject(new Error('Page trop volumineuse.'));}else chunks.push(chunk);});
+      res.on('error',reject);res.on('aborted',()=>reject(new Error('Page interrompue.')));
+      res.on('end',()=>resolve({contentType,raw:Buffer.concat(chunks).toString('utf8')}));
     });
-    if (!resp.ok) {
-      return { ok: false, error: `Échec HTTP ${resp.status} sur ${check.domain}.` };
-    }
-    const finalCheck = validatePublicUrl(resp.url || check.url);
-    if (!finalCheck.ok) {
-      return { ok: false, error: 'Redirection bloquée vers une adresse locale/privée.' };
-    }
-    const ctype = String(resp.headers.get('content-type') || '').toLowerCase();
-    if (ctype && !/text\/|xml|json/.test(ctype)) {
-      return { ok: false, error: `Type de contenu non textuel ignoré (${ctype.split(';')[0]}).` };
-    }
-    const rawBuf = Buffer.from(await resp.arrayBuffer());
-    const sliced = rawBuf.subarray(0, maxBytes).toString('utf8');
-    const extracted = /html|xml/.test(ctype) || /<html/i.test(sliced)
-      ? extractReadableHtml(sliced, finalCheck.url)
-      : { title: finalCheck.domain, text: sliced.trim().slice(0, 18000) };
-
-    if (!extracted.text) {
-      return { ok: false, error: 'Aucun texte lisible extrait de cette page.' };
-    }
-    return {
-      ok: true,
-      url: finalCheck.url,
-      domain: finalCheck.domain,
-      title: extracted.title,
-      text: extracted.text,
-      charCount: extracted.text.length,
-    };
-  } catch (err) {
-    return { ok: false, error: `Lecture impossible : ${err.name === 'AbortError' ? 'délai dépassé' : err.message}` };
-  } finally {
-    clearTimeout(timer);
-  }
+    req.on('error',reject);req.end();
+  });
+}
+async function fetchWebPage(rawUrl,{timeoutMs=10000,maxBytes=2*1024*1024,signal,lookup=dns.lookup,transport=readPinned}={}){
+  const check=validatePublicUrl(rawUrl);
+  if(!check.ok)return check;
+  const deadline=AbortSignal.timeout(Math.max(100,Math.min(15000,Number(timeoutMs)||10000)));
+  const combined=signal?AbortSignal.any([signal,deadline]):deadline;
+  const cap=Math.max(1024,Math.min(2*1024*1024,Number(maxBytes)||2*1024*1024));
+  let abort;
+  try{
+    if(combined.aborted)throw new Error('Délai ou opération interrompue.');
+    const canceled=new Promise((_,reject)=>{abort=()=>reject(new Error('Délai ou opération interrompue.'));combined.addEventListener('abort',abort,{once:true});});
+    const ip=await Promise.race([publicAddress(check.domain,lookup),canceled]);
+    if(!ip||combined.aborted)return {ok:false,error:'Adresse DNS non publique ou opération interrompue.'};
+    const result=await Promise.race([transport(check.url,ip,combined,cap),canceled]);
+    const extracted=/html|xml/.test(result.contentType)||/<html/i.test(result.raw)?extractReadableHtml(result.raw,check.url):{title:check.domain,text:result.raw.trim().slice(0,18000)};
+    if(!extracted.text)return {ok:false,error:'Aucun texte lisible extrait de cette page.'};
+    return {ok:true,url:check.url,domain:check.domain,title:extracted.title,text:extracted.text,charCount:extracted.text.length};
+  }catch(e){return {ok:false,error:'Lecture impossible : '+String(e.message||'erreur').slice(0,240)};}
+  finally{if(abort)combined.removeEventListener('abort',abort);}
 }
 
 module.exports = {
@@ -169,4 +172,6 @@ module.exports = {
   isDomainAllowed,
   extractReadableHtml,
   fetchWebPage,
+  publicAddress,
+  readPinned,
 };
