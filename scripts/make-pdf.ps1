@@ -135,7 +135,7 @@ $html = @"
   <div class="cover-footer">
     <span>Licence GNU GPLv3 · Open-Source</span>
     <span>Windows 10 / 11 (x64)</span>
-    <span>Décembre 2026</span>
+    <span>Janvier 2027</span>
   </div>
 </div>
 
@@ -159,7 +159,7 @@ $html = @"
 <div class="arch">
   <svg width="620" height="170" viewBox="0 0 620 170" xmlns="http://www.w3.org/2000/svg">
     <rect x="130" y="8" width="360" height="44" rx="10" fill="#0f172a"/>
-    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v3.0 (Electron 45 + System Tray + FR/EN)</text>
+    <text x="310" y="28" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI" font-size="13" font-weight="bold">Orvion v$version (Electron 45 + UI Antigravity + FR/EN)</text>
     <text x="310" y="44" text-anchor="middle" fill="#7dd3fc" font-family="Segoe UI" font-size="10">Modes · Catalogue LLM · Voix &amp; Style · Chat · Doctor · Watchdog</text>
 
     <line x1="200" y1="52" x2="100" y2="86" stroke="#0284c7" stroke-width="2"/>
@@ -294,6 +294,7 @@ $html = @"
   <li><strong>Productivité quotidienne (v3.0.0)</strong> : <strong>Dictée universelle Windows (<code>Ctrl+Alt+D</code>)</strong> dans n'importe quelle application sans voler le focus (Whisper CPU + <code>SendInput</code> Unicode 1 200 car.), <strong>Compte-rendu de réunions 100 % local</strong> (WASAPI loopback + micro → synthèse structurée → auto-indexation RAG, sans bot externe), <strong>Routines &amp; Scénarios</strong> en 1 clic ou à la voix, et <strong>Alertes intelligentes ressources PC</strong> (VRAM, RAM, température GPU, CPU) avec action corrective 1 clic.</li>
   <li><strong>Intelligence, Agent &amp; RAG avancés (v3.0.0)</strong> : <strong>Serveurs MCP locaux supervisés</strong> (JSON-RPC 2.0 <code>stdio</code> pur Node.js — Filesystem, SQLite, Git, Obsidian, Home Assistant — validation humaine/vocale obligatoire), <strong>Watch Folder RAG + OCR local Windows WinRT</strong> (<code>fr-FR</code>/<code>en-GB</code>, 0 Mo VRAM), <strong>Mémoire longue assistée</strong> (suggestion 1 clic <em>« Mémoriser ? »</em> + expiration TTL 24 h / 7 j / 30 j), et <strong>Arena locale côte à côte</strong> (qualité, TTFT et <code>tok/s</code> entre 2 modèles locaux).</li>
   <li><strong>Confort UX &amp; Multi-écrans (v3.0.0)</strong> : réorganisation <strong>Drag &amp; Drop</strong> des catégories du tableau de bord + <strong>préréglages nommés</strong> (<em>Dev</em>, <em>Streaming</em>, <em>Monitoring</em> + profils perso), <strong>bibliothèque de prompts slash</strong> par espace (<code>/resume</code>, <code>/mail</code>, <code>/trad</code>, <code>/code-review</code>), <strong>export Markdown / PDF</strong> des discussions, <strong>choix d'écran cible</strong>, <strong>mini-widget bureau flottant</strong> (horloge, micro, CPU/VRAM) et <strong>choix au 1er lancement</strong> (<em>Interface Essentielle recommandée</em> vs <em>Complète Expert</em>).</li>
+  <li><strong>UI Antigravity, Guardian, Always-On &amp; Intelligence locale (v3.0.1)</strong> : nouvelle interface épurée style <strong>Antigravity</strong> (barre latérale conversations + sous-navigation Paramètres dédiée, thème clair/sombre, FR/EN temps réel), compagnon <strong>Orvi</strong>, courtier d'autorisation natif <strong>Guardian &amp; Coffre système</strong> (DPAPI / Keychain, arrêt d'urgence, pont Sense signé HMAC), planificateur local chiffré <strong>Orvi Always-On</strong>, <strong>Autopilot / Swarm / Mesh</strong> privé, orchestration intelligente <strong>Strata / Ollama</strong> (Ollama éteint tant que Strata tourne, bascule automatique et réveil commun dans l'Arena), et résolution directe <code>npx</code> / <code>.cmd</code> via <code>node.exe</code> pour les serveurs MCP Windows.</li>
 </ul>
 
 <h2 class="pb">9. Foire aux questions (FAQ) &amp; dépannage</h2>

@@ -1,6 +1,10 @@
 """Isolated Windows application policy tests; never launch any real application."""
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from orvion_sense import windows_control as wc
 

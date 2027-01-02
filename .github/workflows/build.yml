@@ -73,6 +73,20 @@ jobs:
       - name: Run core unit tests
         run: npm run test:core
 
+      - name: Run 3.0.1 Guardian, Always-On, Intelligence and renderer tests
+        shell: pwsh
+        run: |
+          npm run test:guardian
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run test:always-on
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run test:intelligence
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/test-workspace-renderer.js
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Run Playwright E2E tests
         run: npm run test:e2e
 

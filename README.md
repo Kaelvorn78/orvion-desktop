@@ -40,19 +40,21 @@ Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations 
 
 ## Aperçu de l'interface Windows
 
-### Démo continue (47 s — 100 % locale, sans coupure)
+### Démo continue (49 s — 100 % locale, sans coupure)
 
-![Démo Orvion v3.0.0 — 47 s sans coupure](docs/demo/orvion-v3-demo.gif)
+![Démo Orvion v3.0.1 — interface Antigravity, Guardian, Always-On, Swarm & MCP](docs/demo/orvion-v3-demo.gif)
 
-> [Télécharger / lire la vidéo HD 720p (MP4, 1,9 Mo)](docs/demo/orvion-v3-demo.mp4) — Dashboard & graphes PC en direct, Arena locale, Chat IA (Voix / AirControl / Slash Prompts), RAG BM25 + Réunions locales, MCP supervisé & Palette `Ctrl+K`.
+> [Télécharger / lire la vidéo HD 720p (MP4, 1,76 Mo)](docs/demo/orvion-v3-demo.mp4) — Chat IA style **Antigravity** (Orvi + `Autopilot / Swarm`), **Paramètres & Guardian** (DPAPI / Keychain, HMAC), **Intelligence locale & Always-On**, graphes PC en direct & Arena, RAG BM25/OCR + Réunions locales, MCP supervisé, Voix hors-ligne & Palette `Ctrl+K`.
 
-| Tableau de bord (4 services GPLv3) | Modèles & Adaptation matérielle |
+| Tableau de bord (graphes PC temps réel) | Modèles & Adaptation matérielle |
 |---|---|
 | ![Tableau de bord Orvion](docs/screenshots/01-dashboard.png) | ![Modèles et matériel](docs/screenshots/02-models.png) |
-| **Voix & Style (Piper + Whisper)** | **Mémoire longue & RAG local hors-ligne** |
+| **Voix & Style (Piper + Kokoro + Whisper)** | **Mémoire longue & RAG local hors-ligne** |
 | ![Voix et Style](docs/screenshots/03-voice-style.png) | ![Mémoire et RAG local](docs/screenshots/04-knowledge-rag.png) |
-| **Chat IA (Direct, Voice, Agent, RAG)** | **Agent supervisé, Lecteur Web & Visages** |
-| ![Chat IA](docs/screenshots/05-chat-ai.png) | ![Agent supervisé, Web et Visages](docs/screenshots/06-agent-web-faces.png) |
+| **Chat IA Antigravity (Orvi, Autopilot/Swarm, RAG)** | **Agent supervisé, Lecteur Web, Visages & MCP** |
+| ![Chat IA Antigravity](docs/screenshots/05-chat-ai.png) | ![Agent supervisé, Web, Visages et MCP](docs/screenshots/06-agent-web-faces.png) |
+| **Paramètres Antigravity (Général)** | **Guardian & Coffre système chiffré** |
+| ![Paramètres Antigravity](docs/screenshots/07-settings-antigravity.png) | ![Guardian et Coffre](docs/screenshots/08-guardian-alwayson.png) |
 
 ---
 
@@ -68,7 +70,9 @@ Chat IA, voix, vision, mémoire, recherche documentaire locale, automatisations 
 | **Productivité et interface** | Modes de travail, profils, espaces isolés, palette de commandes, export de conversations, tableau de bord modulable, FR/EN. |
 
 <details>
-<summary><strong>Liste détaillée des fonctionnalités de la version Windows 3.0.0</strong></summary>
+<summary><strong>Liste détaillée des fonctionnalités de la version Windows 3.0.1</strong></summary>
+
+- **Interface Antigravity, Guardian, Always-On & Intelligence locale (v3.0.1)** : nouvelle interface épurée style **Antigravity** (barre de titre unifiée, barre latérale conversations + sous-navigation Paramètres dédiée avec recherche, thème clair/sombre, réactivité FR/EN temps réel), compagnon **Orvi**, courtier d’autorisation natif **Guardian & Coffre système** (DPAPI / Keychain, arrêt d’urgence persistant, journal minimal, pont Sense signé HMAC), planificateur local chiffré **Orvi Always-On**, classement supervisé par copie vérifiée **SHA-256**, **Autopilot / Swarm / Mesh** privé, **orchestration intelligente Strata / Ollama** (Ollama maintenu éteint tant que Strata tourne, bascule automatique si Strata s’arrête, réveil commun uniquement dans l’Arena), et résolution directe `npx` / `.cmd` via `node.exe` (`shell: false`) pour les serveurs MCP Windows.
 
 - **100 % GPLv3, zéro jeton HF** : **Orvion Sense** (`modules/orvion-sense`) s'installe en **1 clic** depuis le tableau de bord (*Installer Sense*, barre de progression en direct + installation auto d'`uv` si absent + `.venv` persistant dans `%LOCALAPPDATA%\Orvion\sense\.venv`).
 - **Mémoire longue locale & RAG hors-ligne** :
@@ -180,7 +184,7 @@ node node_modules/electron/install.js
 npm run test:core
 npm run test:platform
 npm run build:mac -- --config.mac.identity=- --config.mac.notarize=false
-# dist/Orvion-3.0.0-mac-arm64.dmg (signature locale, non notarié)
+# dist/Orvion-3.0.1-mac-arm64.dmg (signature locale, non notarié)
 ```
 
 Le portage intègre un catalogue MLX adaptatif et conserve Ollama ; l'inférence MLX réelle reste à mesurer sur les modèles et les machines ciblés. Sense a été testé en local (ASR Whisper, synthèse française native et API vision sur données de test). Les autorisations micro/caméra et les opérations sensibles restent contrôlées par macOS. La parité avec les fonctions spécifiques à Windows (AirControl, dictée système, OCR WinRT, audio WASAPI, Hermes) n'est pas acquise.
