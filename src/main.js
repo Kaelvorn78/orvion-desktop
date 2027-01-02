@@ -2382,7 +2382,7 @@ function stopRagWatcher() {
 }
 
 function startRagWatcher() {
-  if(guardian().paused)return;
+  if (guardian().paused) return blockedByGuardian();
   stopRagWatcher();
   if (!config || !config.rag || !config.rag.watchEnabled) return { ok: false, disabled: true };
   const folder = String(config.rag.watchFolder || '').trim();
