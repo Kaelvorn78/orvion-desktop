@@ -243,6 +243,16 @@ async function main() {
       await page.click('#settings-subnav .nav-btn[data-tab="' + name + '"]');
       assert.equal(await page.locator('#tab-' + name).evaluate(el=>el.classList.contains('active')),true);
     }
+    for (const [trigger, dlgId, closeBtn] of [
+      ['btn-guardian', 'guardian-dialog', '#guardian-close'],
+      ['btn-intelligence-settings', 'intelligence-dialog', '#intelligence-close'],
+      ['btn-alwayson', 'alwayson-dialog', '#alwayson-close'],
+      ['btn-companion-profile', 'companion-dialog', '#companion-cancel'],
+    ]) {
+      await page.click('#settings-subnav [data-open-dialog="' + trigger + '"]');
+      assert.equal(await page.locator('#' + dlgId).evaluate(d=>d.open),true,dlgId + ' opens from Settings');
+      await page.click(closeBtn);
+    }
     await page.click('#settings-subnav [data-goto-tab="dashboard"]');
     assert.equal(await page.locator('#tab-dashboard').evaluate(el=>el.classList.contains('active')),true);
     await page.click('.nav-btn[data-tab="agent"]');

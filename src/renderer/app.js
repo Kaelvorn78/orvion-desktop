@@ -833,6 +833,12 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 document.querySelectorAll('[data-goto-tab]').forEach((btn) => {
   btn.addEventListener('click', () => activateTab(btn.dataset.gotoTab));
 });
+document.querySelectorAll('[data-open-dialog]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const trigger = document.getElementById(btn.dataset.openDialog);
+    if (trigger) trigger.click();
+  });
+});
 
 const sidebarSettingsBtn = document.getElementById('btn-sidebar-settings');
 if (sidebarSettingsBtn) {
