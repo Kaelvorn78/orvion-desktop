@@ -28,6 +28,9 @@ assert.equal(rankTargets([local('huge-loaded', 25, { loaded:true })], { hardware
 assert.equal(rankTargets([local('oversized', 12)], { hardware: win }).length, 0); // RAM + VRAM are not added.
 assert.equal(rankTargets([small], { hardware: win }).length, 1);
 assert.equal(rankTargets([local('strata', 11, {engine:'strata'})], { hardware: { ...win, totalRamGB: 64, freeRamGB: 55 } }).length, 0); // GPU-specific engine cannot silently count RAM.
+const tightGpu = { platform: 'win32', arch: 'x64', totalRamGB: 32, freeRamGB: 2.5, gpu: { exact: true, vendor: 'nvidia', freeMiB: 400, totalMiB: 16384 } };
+assert.equal(rankTargets([local('strata-unloaded', undefined, { engine: 'strata', sizeBytes: undefined })], { hardware: tightGpu }).length, 0);
+assert.equal(rankTargets([local('strata-loaded', undefined, { engine: 'strata', loaded: true, sizeBytes: undefined })], { hardware: tightGpu }).length, 1);
 assert.equal(rankTargets([local('mlx', 4, { engine: 'mlx' })], { hardware: win }).length, 0);
 assert.equal(rankTargets([local('mlx', 4, { engine: 'mlx' })], { hardware: mac }).length, 1);
 assert.equal(rankTargets([small, { ...big, loaded: true }], { task:'chat', hardware: mac })[0].id, big.id);

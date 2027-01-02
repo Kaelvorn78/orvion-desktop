@@ -193,6 +193,10 @@ function safeSize(value) {
   return Number.isSafeInteger(value) && value > 0 && value <= 16 * 1024 ** 4 ? value : undefined;
 }
 
+function safeContext(value) {
+  return Number.isSafeInteger(value) && value >= 256 && value <= 2097152 ? value : undefined;
+}
+
 function sanitizeNames(rows, ollama) {
   if (!Array.isArray(rows)) throw new Error('Catalogue de modèles invalide.');
   const seen = new Set();
@@ -208,7 +212,15 @@ function sanitizeNames(rows, ollama) {
     seen.add(name);
     const digest = typeof row.digest === 'string' && /^(?:sha256:)?[a-f0-9]{64}$/i.test(row.digest)
       ? row.digest.replace(/^sha256:/i, '').toLowerCase() : undefined;
-    models.push({ name, ...(sizeBytes ? { sizeBytes } : {}), ...(digest ? { digest } : {}) });
+    const isLoaded = !ollama && (row.status?.value === 'loaded' || row.loaded === true);
+    const contextLength = !ollama ? safeContext(row.context_length ?? row.max_model_len) : undefined;
+    models.push({
+      name,
+      ...(sizeBytes ? { sizeBytes } : {}),
+      ...(digest ? { digest } : {}),
+      ...(isLoaded ? { loaded: true } : {}),
+      ...(contextLength ? { contextLength } : {}),
+    });
     if (models.length >= MAX_MODELS) break;
   }
   return models;
@@ -257,7 +269,8 @@ async function discoverNodes(rawNodes, options = {}) {
           resourceId: endpoint.remote ? endpoint.host : 'local',
           ...(m.sizeBytes ? { sizeBytes: m.sizeBytes } : {}),
           ...(m.digest ? { digest: m.digest } : {}),
-          ...(loaded ? { loaded: loaded.has(m.name) } : {}),
+          ...(loaded ? { loaded: loaded.has(m.name) } : m.loaded ? { loaded: true } : {}),
+          ...(m.contextLength ? { contextLength: m.contextLength } : {}),
         }));
         reports[index] = { ...node, status: 'online', modelCount: models.length };
       } catch (error) {
@@ -329,6 +342,7 @@ async function generate(target, options = {}) {
   } : {
     model: target.model, messages, stream: false, max_tokens: maxTokens,
     ...(temperature === undefined ? {} : { temperature }),
+    ...(options.think === false && target.engine === 'strata' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     ...(format ? { response_format: { type: 'json_object' } } : {}),
   };
   const data = await transport(endpoint, ollama ? '/api/chat' : '/v1/chat/completions', { body, signal: options.signal, timeoutMs });

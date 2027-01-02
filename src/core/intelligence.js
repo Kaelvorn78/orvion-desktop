@@ -184,7 +184,9 @@ async function runIntelligence({
     const fitted=fitMessages(request.messages,cap);
     compacted=compacted||fitted.compacted;
     usedModels.add(canonical.label || canonical.model);
-    const fastQwen=canonical.engine==='ollama' && /^(?:qwen3(?:[.:/-]|$)|qwen-mac(?:[:/-]|$))/i.test(canonical.model) && (request.format || maxTokens<=256);
+    const fastQwen = ['ollama', 'strata'].includes(canonical.engine)
+      && /(?:^|[/:_-])(?:qwen[34](?:\.\d+)?(?:[.:/_-]|$)|qwen-mac(?:[:/_-]|$))/i.test(canonical.model)
+      && Boolean(request.format || maxTokens <= 768);
     const result = await generate(canonical,{...request,messages:fitted.messages,maxTokens,contextTokens,keepAlive:selected.profile?.keepAlive,...(fastQwen?{think:false}:{}),allowRemote:useMesh,offlineStrict:isOfflineStrict()});
     const n = result?.completionTokens ?? result?.metrics?.completionTokens ?? result?.metrics?.tokens;
     if (Number.isFinite(n) && n>=0) totalTokens += n; else countsKnown=false;

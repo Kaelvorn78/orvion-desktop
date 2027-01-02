@@ -550,7 +550,7 @@ function alwaysOn(){
       const reply=await mesh.generate(target,{
         messages:[{role:'system',content:'Tu es Orvi, assistant local. Produis du texte utile. Tu n’as accès à aucun outil, réseau externe, document, mémoire ou compte utilisateur. Ne prétends jamais exécuter des actions.'},{role:'user',content:prompt}],
         signal,allowRemote:false,offlineStrict:true,contextTokens,maxTokens,keepAlive:target.loaded?60:0,timeoutMs:100000,
-        ...(target.engine==='ollama'&&/^(?:qwen3(?:[.:/-]|$)|qwen-mac(?:[:/-]|$))/i.test(target.model)?{think:false}:{}),
+        ...(['ollama','strata'].includes(target.engine)&&/(?:^|[/:_-])(?:qwen[34](?:\.\d+)?(?:[.:/_-]|$)|qwen-mac(?:[:/_-]|$))/i.test(target.model)?{think:false}:{}),
       });
       return {ok:true,text:reply.text,model:target.label};
     },
@@ -3746,7 +3746,7 @@ ipcMain.handle('intelligence-benchmark',async(event,targetId)=>{
     if(!chosen) return {ok:false,error:'Mémoire insuffisante ou modèle non autorisé par Autopilot.'};
     const r=await intelligence.benchmarkTarget(chosen,{
       signal:controller.signal,
-      generate:(t,request)=>mesh.generate(t,{...request,temperature:0,...(/^(?:qwen3(?:[.:/-]|$)|qwen-mac(?:[:/-]|$))/i.test(t.model)?{think:false}:{}),contextTokens:chosen.profile.contextTokens,keepAlive:300,allowRemote:remote,offlineStrict:intelligenceOffline()}),
+      generate:(t,request)=>mesh.generate(t,{...request,temperature:0,...(/(?:^|[/:_-])(?:qwen[34](?:\.\d+)?(?:[.:/_-]|$)|qwen-mac(?:[:/_-]|$))/i.test(t.model)?{think:false}:{}),contextTokens:chosen.profile.contextTokens,keepAlive:300,allowRemote:remote,offlineStrict:intelligenceOffline()}),
     });
     if(r.ok && !controller.signal.aborted) {
       const current=getIntelligenceState();

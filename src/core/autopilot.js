@@ -117,7 +117,7 @@ function rankTargets(targets, { task, hardware = {}, metrics = {}, preferredId, 
     else if (target.engine === 'mlx') budget = mem.system;
     if (target.engine === 'mlx' && hw.platform && (hw.platform !== 'darwin' || (hw.arch && hw.arch !== 'arm64'))) continue;
     const headroom = budget === null ? null : budget - (isLoaded ? 0 : (requiredGB || 0));
-    if (budget !== null && (budget < 0.5 || (!isLoaded && requiredGB !== null && headroom < 0.5))) continue;
+    if (!isLoaded && budget !== null && (budget < 0.5 || (requiredGB !== null && headroom < 0.5))) continue;
     const capabilities = Array.isArray(target.capabilities) ? target.capabilities.map((v) => String(v).toLowerCase()) : [];
     if (kind === 'vision' && !capabilities.some((v) => /vision|image|multimodal/.test(v))) continue;
     seen.add(target.id);
@@ -126,7 +126,11 @@ function rankTargets(targets, { task, hardware = {}, metrics = {}, preferredId, 
     if (remote) { score -= 8; reasons.push('Nœud distant explicitement autorisé ; coût réseau possible.'); }
     else { score += 12; reasons.push('Traitement sur cette machine.'); }
     if (target.id === preferredId) { score += 7; reasons.push('Modèle actuellement préféré.'); }
-    if (isLoaded) { score += 12; reasons.push('Modèle déjà chargé (évite un rechargement).'); }
+    if (isLoaded) {
+      score += 12;
+      reasons.push('Modèle déjà chargé (évite un rechargement).');
+      if (budget !== null && budget < 0.5) reasons.push('Mémoire déjà occupée par le serveur actif ; aucun rechargement requis.');
+    }
     if (target.engine === 'mlx' && mem.unified && !remote) { score += 6; reasons.push('Moteur MLX natif Apple Silicon (préférence, pas mesure de vitesse).'); }
     if (sizeGB !== null && budget !== null && !isLoaded) {
       score += Math.min(7, Math.max(0, headroom / 2));

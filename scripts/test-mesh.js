@@ -91,15 +91,22 @@ test('catalog filtering drops cloud, zero-size, invalid names and duplicates; mu
       { name: '</script>', size: 42 },
     ] };
     if (suffix === '/api/ps') return { models: [{ name: 'qwen:7b' }] };
-    return { data: [{ id: 'mlx-community/test-4bit' }, { id: 'cloud' }, { id: 'bad\nname' }] };
+    return { data: [
+      { id: 'mlx-community/test-4bit' },
+      { id: 'qwen4-strata', status: { value: 'loaded' }, context_length: 65536 },
+      { id: 'cloud' },
+      { id: 'bad\nname' },
+    ] };
   };
   const res = await discoverNodes([local, { id: 'mlx', label: 'MLX', engine: 'mlx', baseUrl: 'http://127.0.0.1:8080/v1' }], { requestJson });
-  assert.deepEqual(res.targets.map(t => t.model), ['qwen:7b', 'mlx-community/test-4bit']);
+  assert.deepEqual(res.targets.map(t => t.model), ['qwen:7b', 'mlx-community/test-4bit', 'qwen4-strata']);
   assert.ok(res.targets.every(t => t.nodeId === 'local'));
   assert.equal(res.targets[0].loaded, true);
   assert.equal(res.targets[0].sizeBytes, 42);
   assert.equal(res.targets[0].digest, 'a'.repeat(64));
   assert.equal(res.targets[1].loaded, undefined);
+  assert.equal(res.targets[2].loaded, true);
+  assert.equal(res.targets[2].contextLength, 65536);
 });
 
 test('generation only sends text with bounded runtime options and reports real native metrics', async () => {
@@ -151,6 +158,15 @@ test('OpenAI-compatible targets use the fixed /v1 API and no fabricated throughp
   assert.equal(result.text, '{"answer":"Bonjour"}');
   assert.equal(result.completionTokens, 9);
   assert.equal(result.metrics.tokensPerSecond, undefined);
+  const strataRes = await generate({ engine: 'strata', baseUrl: 'http://127.0.0.1:8080/v1', model: 'qwen4-35b' }, {
+    messages: [{ role: 'user', content: '10' }], maxTokens: 48, think: false,
+    requestJson: async (_ep, suffix, { body }) => {
+      assert.equal(suffix, '/v1/chat/completions');
+      assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
+      return { choices: [{ message: { content: '10' } }], usage: { completion_tokens: 1 } };
+    },
+  });
+  assert.equal(strataRes.text, '10');
 });
 
 test('real loopback HTTP: fixed paths, no credentials/prompts at discovery, strict redirect rejection, bounded body and abort', async t => {
