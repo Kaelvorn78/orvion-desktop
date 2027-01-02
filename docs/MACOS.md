@@ -1,5 +1,5 @@
-# Orvion 3.0.0 — macOS ARM64, préversion
-Cette branche ajoute une cible Apple Silicon sans modifier le script de build Windows. Elle n'est ni une release stable ni une version notarizée. La CI macOS utilise un runner Apple Silicon macOS 26 ; la validation sur macOS 27 et M3 Max doit être faite séparément.
+# Orvion 3.0.1 — macOS ARM64, préversion
+Cette branche ajoute une cible Apple Silicon sans modifier le script de build Windows. Elle intègre désormais le socle **3.0.1** (interface **Antigravity**, compagnon **Orvi**, **Guardian & Coffre Trousseau/Keychain**, **Orvi Always-On**, **Autopilot / Swarm / Mesh privé** avec détection native de **MLX local** sur `127.0.0.1:11435/v1`). Elle n'est ni une release stable ni une version notarisée. La CI macOS utilise un runner Apple Silicon macOS 26 ; la validation sur macOS 27 et M3 Max doit être faite séparément.
 
 ## Démarrage en développement, sur un Mac Apple Silicon
 Prérequis : Node.js 22.12+ natif ARM64, Ollama déjà installé ou LM Studio via l'API personnalisée.

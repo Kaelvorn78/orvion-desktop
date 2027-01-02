@@ -22,7 +22,7 @@ function macExecutable(name, env = process.env, home = os.homedir()) {
 }
 
 function macDataRoot(home = os.homedir(), env = process.env) {
-  return env.ORVION_DATA_DIR || path.join(home, 'Library', 'Application Support', 'Orvion');
+  return env.ORVION_DATA_DIR || path.posix.join(home, 'Library', 'Application Support', 'Orvion');
 }
 
 function venvPython(dir, platform = process.platform) {

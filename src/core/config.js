@@ -166,6 +166,7 @@ function getDefaultConfig(customPaths = null) {
     },
     style: {
       presetId: 'warm',
+      assistantName: 'Orvi',
       language: 'fr',
       addressForm: 'tu', // 'tu' | 'vous'
       customPrompt: '',
@@ -179,6 +180,8 @@ function getDefaultConfig(customPaths = null) {
       checkUpdates: false,
       pinHash: '',
       theme: 'dark', // 'dark' | 'light'
+      companionPalette: 'blue',
+      companionMotion: true,
       quickBarShortcut: 'Alt+Space',
       dashboardLayout: 'standard', // 'standard' | 'monitoring' | 'split' | 'focus'
       dashboardView: 'cards', // 'cards' | 'compact' | 'list'
@@ -395,6 +398,41 @@ function patchSenseConfigToml(cfgPath, updates = {}) {
   return cfgPath;
 }
 
+function readOfflineOllamaManifests(homeDir) {
+  const root = path.join(String(homeDir || ''), '.ollama', 'models', 'manifests');
+  const found = new Set();
+  if (!homeDir || !fs.existsSync(root)) return [];
+  let visited = 0;
+  const walk = (dir, relParts, depth) => {
+    if (depth > 6 || visited >= 100) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (visited >= 100) break;
+      const full = path.join(dir, entry.name);
+      try {
+        if (fs.lstatSync(full).isSymbolicLink()) continue;
+      } catch { continue; }
+      if (entry.isDirectory()) {
+        walk(full, [...relParts, entry.name], depth + 1);
+      } else if (entry.isFile()) {
+        visited += 1;
+        // Layout: manifests/<host>/<ns>/<model>/<tag>
+        if (relParts.length >= 3) {
+          const nsAndModel = relParts.slice(1);
+          const tag = entry.name;
+          const model = nsAndModel[0] === 'library' && nsAndModel.length === 2
+            ? nsAndModel[1]
+            : nsAndModel.join('/');
+          found.add(tag ? `${model}:${tag}` : model);
+        }
+      }
+    }
+  };
+  walk(root, [], 0);
+  return [...found].sort();
+}
+
 function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
   const psQuote = (s) => `'${String(s || '').replace(/'/g, "''")}'`;
   const ports = (cfg && cfg.ports) || {};
@@ -454,6 +492,11 @@ function generateStartOrvionScript(cfg, paths, senseVenvPy = '') {
       '        Start-Sleep -Seconds 3',
       `        if (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models") { break }`,
       '    }',
+      '}',
+      `# Secours automatique : si Strata est désactivé ou indisponible, lancer Ollama (port ${ollamaPort})`,
+      `$ollamaCmd = ${psQuote(paths.ollamaCmd)}`,
+      `if (-not (Test-HttpOk "http://127.0.0.1:${strataPort}/v1/models") -and -not (Test-HttpOk "http://127.0.0.1:${ollamaPort}/api/tags") -and (Test-Path $ollamaCmd)) {`,
+      "    Start-Process -FilePath $ollamaCmd -ArgumentList 'serve' -WindowStyle Hidden",
       '}',
       ''
     );
@@ -516,6 +559,7 @@ module.exports = {
   redactSecrets,
   deepMerge,
   patchSenseConfigToml,
+  readOfflineOllamaManifests,
   generateStartOrvionScript,
   compareSemver,
 };

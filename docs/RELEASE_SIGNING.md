@@ -1,6 +1,8 @@
 # Signature Windows (SignPath Foundation) & soumission WinGet
 
-## 1. Supprimer l'alerte SmartScreen gratuitement avec SignPath Foundation
+Les compilations de test sur une pull request restent non signées. Elles ne publient aucune version. Une fois SignPath activé, vérifier la signature du fichier publié avant de préparer WinGet.
+
+## 1. Signature de code avec SignPath Foundation
 
 En tant que projet open-source sous licence **GNU GPLv3 (`GPL-3.0-only`)**, **Orvion** est éligible à la signature gratuite de code via [SignPath Foundation](https://signpath.org/apply).
 
@@ -30,14 +32,14 @@ En tant que projet open-source sous licence **GNU GPLv3 (`GPL-3.0-only`)**, **Or
    gh secret set SIGNPATH_ORGANIZATION_ID --repo Kaelvorn78/orvion-desktop
    gh variable set SIGNPATH_ENABLED --body "true" --repo Kaelvorn78/orvion-desktop
    ```
-3. Dès le prochain tag `v*`, les 3 étapes optionnelles de [`.github/workflows/build.yml`](../.github/workflows/build.yml) téléverseront l'installateur non signé, demanderont la signature via `signpath/github-action-submit-signing-request@v2`, remplaceront le `.exe` dans `dist/` **avant** le calcul de `SHA256SUMS.txt`, et publieront la Release signée.
+3. Dès le prochain tag `v*`, les 3 étapes optionnelles de [`.github/workflows/build.yml`](../.github/workflows/build.yml) téléverseront l'installateur non signé, demanderont la signature via `signpath/github-action-submit-signing-request@v3`, remplaceront le `.exe` dans `dist/` **avant** le calcul de `SHA256SUMS.txt`, et publieront la Release signée.
 
 ## 2. Publier sur WinGet (`winget install Kaelvorn78.Orvion`)
 
 À chaque nouvelle Release GitHub :
 1. Récupérer le SHA-256 du binaire **publié** dans `SHA256SUMS.txt` de la Release, puis régénérer les manifestes :
    ```powershell
-   powershell -File scripts/make-winget-manifest.ps1 -Version 3.0.0 -Sha256 <SHA256_DE_LA_RELEASE>
+   powershell -File scripts/make-winget-manifest.ps1 -Version 3.0.1 -Sha256 <SHA256_DE_LA_RELEASE>
    ```
 2. Valider la conformité :
    ```powershell

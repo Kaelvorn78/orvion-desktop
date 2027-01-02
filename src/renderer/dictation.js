@@ -83,7 +83,7 @@
       setUi('busy', `Insertion : « ${text.slice(0, 34)}${text.length > 34 ? '…' : ''} »`);
       const inj = await api.dictationInjectText(`${text} `);
       if (inj && inj.ok) {
-        setUi('ok', `✓ Dicté : ${text.slice(0, 42)}${text.length > 42 ? '…' : ''}`);
+        setUi('ok',inj.copied?'✓ Copié : collez dans votre application.':`✓ Dicté : ${text.slice(0, 42)}${text.length > 42 ? '…' : ''}`);
       } else {
         setUi('ok', (inj && inj.error) || 'Copié dans le presse-papiers.');
       }

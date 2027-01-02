@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { secureStorageAvailable } = require('./guardian');
 
 /**
  * Coffre-fort chiffre Windows DPAPI (via Electron safeStorage),
@@ -71,15 +72,17 @@ function vaultFile(userDataDir) {
 }
 
 function saveVaultSecret(userDataDir, safeStorage, key, value) {
-  if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
-    return { ok: false, error: 'Chiffrement système indisponible.' };
+  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(key)||['__proto__','constructor','prototype'].includes(key))return {ok:false,error:'Nom de secret invalide.'};
+  if (!secureStorageAvailable(safeStorage)) {
+    return { ok: false, error: 'Chiffrement système indisponible ; aucun repli en clair.' };
   }
   const file = vaultFile(userDataDir);
   let store = {};
   try {
     if (fs.existsSync(file)) store = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if(!store||typeof store!=='object'||Array.isArray(store))throw new Error('Coffre invalide.');
   } catch {
-    store = {};
+    return {ok:false,error:'Coffre illisible ; aucune donnée remplacée.'};
   }
   if (!value) {
     delete store[key];
@@ -87,12 +90,13 @@ function saveVaultSecret(userDataDir, safeStorage, key, value) {
     store[key] = safeStorage.encryptString(String(value)).toString('base64');
   }
   fs.mkdirSync(userDataDir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(store, null, 2), 'utf8');
+  const tmp=file+'.'+crypto.randomUUID()+'.tmp';
+  try{fs.writeFileSync(tmp,JSON.stringify(store,null,2),{flag:'wx',mode:0o600});fs.renameSync(tmp,file);}finally{try{fs.unlinkSync(tmp);}catch{}}
   return { ok: true, keys: Object.keys(store) };
 }
 
 function readVaultSecret(userDataDir, safeStorage, key) {
-  if (!safeStorage || !safeStorage.isEncryptionAvailable()) return '';
+  if (!secureStorageAvailable(safeStorage)) return '';
   try {
     const file = vaultFile(userDataDir);
     if (!fs.existsSync(file)) return '';

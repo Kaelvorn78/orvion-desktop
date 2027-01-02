@@ -331,9 +331,56 @@ function prepareDraft(draftsDir, { title = '', content = '', confirmed = false }
   return { ok: true, filename, path: targetPath };
 }
 
+// Exact, finite application names. Never interpret a spoken filename or shell command as an app.
+const VOICE_REGISTERED_APPS = Object.freeze({
+  outlook: 'outlook', 'microsoft outlook': 'outlook',
+  word: 'word', 'microsoft word': 'word',
+  excel: 'excel', 'microsoft excel': 'excel',
+  powerpoint: 'powerpoint', 'power point': 'powerpoint', 'microsoft powerpoint': 'powerpoint',
+  chrome: 'chrome', 'google chrome': 'chrome',
+  firefox: 'firefox', 'mozilla firefox': 'firefox',
+  'gestionnaire des taches': 'taskmgr', 'task manager': 'taskmgr',
+  edge: 'edge', 'microsoft edge': 'edge',
+  explorateur: 'explorer', 'explorateur de fichiers':'explorer','mes fichiers':'explorer', fichiers:'explorer', 'file explorer':'explorer', files:'explorer',
+  calculatrice:'calc', calculette:'calc', calculator:'calc',
+  'bloc notes':'notepad','bloc-notes':'notepad',notepad:'notepad',
+  paint:'paint', 'mes documents':'documents', documents:'documents', telechargements:'downloads', downloads:'downloads',
+  'outlook classique':'outlook', 'microsoft outlook classique':'outlook',
+});
+
+function parseRegisteredAppIntent(text) {
+  if (typeof text !== 'string' || text.length > 220) return null;
+  const clean = String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/^[\s]*(?:(?:dis|hey|salut)\s+)?(?:orvion|orvi)[\s,:]+/, '')
+    .replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
+  const match = clean.match(/^(?:ouvre|lance|demarre|open|launch|start)\s+(?:(?:le|la|the)\s+|l['’])?(.+?)(?:\s+s'il te plait|\s+please)?$/);
+  const name = match && match[1].trim();
+  const key = name && Object.hasOwn(VOICE_REGISTERED_APPS, name) ? VOICE_REGISTERED_APPS[name] : null;
+  return key === 'edge' ? { action:'edge_open' } : (key ? { action: 'open_app', arg: key } : null);
+}
+
+function parseFileOrganizeIntent(text) {
+  if (typeof text !== 'string' || text.length > 220) return false;
+  const clean = String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/^[\s]*(?:(?:dis|hey|salut)\s+)?(?:orvion|orvi)[\s,:]+/, '')
+    .replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
+  // Only a direct request opens a local folder chooser. No model or voice-provided path is accepted.
+  return /^(?:classe|trie|range|organise|organize|sort)\s+(?:(?:mes|les|my|the)\s+)?(?:fichiers|files|telechargements|downloads|documents)(?:\s+(?:s'il te plait|please))?$/.test(clean);
+}
+
+function parseSupervisedVoiceGoal(text) {
+  if (typeof text !== 'string' || text.length > 500) return null;
+  const clean=text.trim().replace(/^(?:(?:dis|hey|salut)\s+)?(?:orvion|orvi)[\s,:]+/i,'');
+  const match=clean.match(/^(?:pr[eé]pare un plan pour|planifie une action pour|planifie la t[aâ]che|plan a task to|prepare a plan to)\s*[:]?\s+(.+)$/i);
+  if (!match || match[1].trim().length<3) return null;
+  return match[1].trim();
+}
+
 function parseAudioControlCommand(text) {
   const raw = String(text || '').trim();
   if (!raw || raw.length > 220) return null;
+  const registeredApp = parseRegisteredAppIntent(raw);
+  if (registeredApp) return registeredApp;
   const t = raw
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -341,6 +388,7 @@ function parseAudioControlCommand(text) {
     .replace(/[!?.,;:]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  if (/^(?:ne\b|n['’]|non\b|don't\b|do not\b|comment\b|pourquoi\b|explique\b|how\b|why\b|explain\b)/.test(t)) return null;
 
   // --- Alimentation PC (avant standby_on pour éviter toute confusion) ---
   if (/(?:mets|passe)\s+(?:le\s+pc|l'ordinateur|windows|mon\s+pc)\s+en\s+veille|\bveille\s+windows\b|\bsleep\s+(?:pc|computer|windows)\b/.test(t)) return { action: 'sleep_pc' };
@@ -592,6 +640,9 @@ module.exports = {
   popDueReminders,
   parseReminderIntent,
   parseAudioControlCommand,
+  parseRegisteredAppIntent,
+  parseFileOrganizeIntent,
+  parseSupervisedVoiceGoal,
   matchWakeWord,
   parseIcsEvents,
   getUpcomingCalendarEvents,

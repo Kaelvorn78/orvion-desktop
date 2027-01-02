@@ -37,7 +37,7 @@ test('macOS ARM64 preview: existing Ollama, model catalogue and local chat', asy
       env:{...process.env,ORVION_USER_DATA_DIR:userData,ORVION_DATA_DIR:data}
     });
     const page = await app.firstWindow();
-    await expect(page).toHaveTitle(/Orvion v3\.0\.0/);
+    await expect(page).toHaveTitle(/Orvion v3\.0\.1/);
     await expect(page.locator('#wizard-modal')).toBeHidden();
     const status = await page.evaluate(() => window.iaLocale.getStatus(true));
     expect(status.platform).toBe('darwin');
@@ -66,7 +66,10 @@ test('macOS ARM64 preview: existing Ollama, model catalogue and local chat', asy
     expect(diagnostic.reply).not.toContain('Bonjour Mac');
 
   } finally {
-    if (app) await app.close();
+    if (app) {
+      await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+      await app.close().catch(() => {});
+    }
     if (server.listening) await new Promise(resolve=>server.close(resolve));
     fs.rmSync(root,{recursive:true,force:true});
   }
